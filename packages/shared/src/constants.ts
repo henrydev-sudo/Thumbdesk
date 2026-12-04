@@ -79,6 +79,13 @@ export const CANVAS_WIDTH = 1280;
 export const CANVAS_HEIGHT = 720;
 
 export const APPROVAL_THRESHOLD = 75;
+
+/** A criterion is "good" (green bar) from 80% of its max; under that, "Fix everything with AI" works on it. */
+export const GOOD_CRITERION_RATIO = 0.8;
+
+export function isCriterionGood(c: { score: number; max: number }): boolean {
+  return c.max > 0 && c.score / c.max >= GOOD_CRITERION_RATIO;
+}
 export const RUBRIC_VERSION = 1;
 
 export const RUBRIC_V1 = [

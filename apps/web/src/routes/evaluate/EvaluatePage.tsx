@@ -1,4 +1,4 @@
-import { APPROVAL_THRESHOLD, type AgentId, type ProjectBundle } from '@thumbdesk/shared';
+import { APPROVAL_THRESHOLD, isCriterionGood, type AgentId, type ProjectBundle } from '@thumbdesk/shared';
 import { ArrowLeft, ArrowRight, CheckCircle2, Wand2 } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { errorMessage } from '@/lib/api';
@@ -44,7 +44,7 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
   const total = isCurrent ? (evaluation?.total ?? null) : null;
   const isPass = total !== null && total >= APPROVAL_THRESHOLD;
   const isApproved = Boolean(option && bundle.project.approvedOptionId === option.id && bundle.project.approvedDocumentVersion === option.documentVersion && bundle.project.approvedAt);
-  const fixable = evaluation && isCurrent ? evaluation.criteria.filter((c) => c.fixAgent && c.score < c.max) : [];
+  const fixable = evaluation && isCurrent ? evaluation.criteria.filter((c) => c.fixAgent && !isCriterionGood(c)) : [];
 
   // Score each option once when it has no score for its current version: the selected one first,
   // then the others, so the option buttons and the A/B test can compare scores.

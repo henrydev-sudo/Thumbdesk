@@ -1,5 +1,5 @@
 import type { DocumentPatch, Layer, LayerChanges, TextLayer } from '@thumbdesk/shared';
-import { forwardRef, useEffect, useState } from 'react';
+import { forwardRef, useEffect, useRef, useState } from 'react';
 import { Checkbox, Input, Label } from '@/components/ui/field';
 
 type Props = { layer: Layer; onEdit: (patch: DocumentPatch, summary: string) => void; isReadOnly: boolean };
@@ -25,13 +25,34 @@ function NumberField({ id, label, value, min, max, step = 1, onCommit, disabled,
   );
 }
 
+/**
+ * The browser fires input events all the time while the colour picker is dragged. The field
+ * keeps that as a local draft and saves once, when the picker closes (the native change
+ * event) or the field loses focus, so one colour choice is one history row.
+ */
 function ColorField({ id, label, value, onCommit, disabled }: { id: string; label: string; value: string; onCommit: (v: string) => void; disabled: boolean }) {
+  const shown = value.length === 7 ? value : '#ffffff';
+  const [draft, setDraft] = useState(shown);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const latest = useRef({ value: shown, onCommit });
+  latest.current = { value: shown, onCommit };
+  useEffect(() => setDraft(shown), [shown]);
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!input) return undefined;
+    const commit = () => {
+      const picked = input.value.toLowerCase();
+      if (picked !== latest.current.value.toLowerCase()) latest.current.onCommit(picked);
+    };
+    input.addEventListener('change', commit);
+    return () => input.removeEventListener('change', commit);
+  }, []);
   return (
     <div>
       <Label htmlFor={id}>{label}</Label>
       <div className="flex h-7 items-center gap-1.5 rounded border border-border-strong bg-surface-2 px-1">
-        <input id={id} type="color" className="h-5 w-6 cursor-pointer border-0 bg-transparent p-0" value={value.length === 7 ? value : '#ffffff'} disabled={disabled} onChange={(e) => onCommit(e.target.value)} />
-        <span className="num text-xs uppercase text-text-2">{value}</span>
+        <input ref={inputRef} id={id} type="color" className="h-5 w-6 cursor-pointer border-0 bg-transparent p-0" value={draft} disabled={disabled} onChange={(e) => setDraft(e.target.value)} />
+        <span className="num text-xs uppercase text-text-2">{draft}</span>
       </div>
     </div>
   );

@@ -1,4 +1,4 @@
-import { APPROVAL_THRESHOLD, type CriterionResult, type Evaluation, type OptionLabel } from '@thumbdesk/shared';
+import { APPROVAL_THRESHOLD, isCriterionGood, type CriterionResult, type Evaluation, type OptionLabel } from '@thumbdesk/shared';
 import { Loader2, Wand2 } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { Button } from '@/components/ui/button';
@@ -8,7 +8,7 @@ import { StatusDot } from '@/components/ui/status';
 
 function CriterionRow({ c, onFix, canFix, isFixing }: { c: CriterionResult; onFix: () => void; canFix: boolean; isFixing: boolean }) {
   const ratio = c.max === 0 ? 0 : c.score / c.max;
-  const isGood = ratio >= 0.8;
+  const isGood = isCriterionGood(c);
   return (
     <li className="py-2">
       <div className="flex items-center gap-3">

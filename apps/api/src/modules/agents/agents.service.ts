@@ -15,7 +15,7 @@ import {
   type TeamId,
   type TeamRun,
 } from '@thumbdesk/shared';
-import { uuidv7 } from '@thumbdesk/shared';
+import { isCriterionGood, uuidv7 } from '@thumbdesk/shared';
 import { db, type DbOrTx } from '../../db/client.js';
 import { storage } from '../../deps.js';
 import { env } from '../../env.js';
@@ -339,7 +339,7 @@ export async function startTeamRun(input: { projectId: string; team: TeamId; opt
       const evaluation = option ? await findLatestEvaluationForVersion(db, optionId, option.documentVersion) : undefined;
       if (!evaluation) throw new AppError('EVALUATION_MISSING', 'Chấm điểm bản hiện tại trước khi sửa.');
       const agents = new Set(
-        evaluation.criteria.filter((c) => c.fixAgent && c.score / c.max < 0.8).map((c) => c.fixAgent as AgentId),
+        evaluation.criteria.filter((c) => c.fixAgent && !isCriterionGood(c)).map((c) => c.fixAgent as AgentId),
       );
       steps = TEAMS.fix.filter((a) => agents.has(a)).map((agentId) => ({ agentId, input: { mode: 'fix' } }));
       if (steps.length === 0) throw new AppError('CONFLICT', 'Không còn tiêu chí nào agent sửa được.');

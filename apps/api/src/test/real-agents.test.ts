@@ -128,7 +128,7 @@ test('create team: brief, cutout and three options from model answers', async ()
       label, text, fill, strokeColor: '#000000', textOnRight: label === 'B',
       backgroundId: idOf('background'), characterId: label === 'C' ? 'not-a-real-id' : idOf('character'), propId: idOf('prop'), why: 'Mặt to, chữ ngắn.',
     });
-    return { options: [plan('A', 'Nổ máy rồi sao', 'red'), plan('B', 'Sống lại', '#FFD400'), plan('C', 'Còn chạy', '#FFFFFF')], recommended: 'B' };
+    return { options: [plan('A', 'Nổ máy rồi sao', 'red'), plan('B', 'AI NGỜ ĐƯỢC', '#FFD400'), plan('C', 'Còn chạy', '#FFFFFF')], recommended: 'B' };
   });
 
   const team = await call<{ id: string }>('POST', `/projects/${pid}/team-runs`, { team: 'create' });
@@ -157,7 +157,11 @@ test('create team: brief, cutout and three options from model answers', async ()
   optionA = a.option;
   assert.equal(a.layer.text.split(/\s+/).length, 2, 'text cut to the brief word limit');
   assert.match(a.layer.fill, /^#[0-9A-F]{6}$/i, 'a colour name is replaced by a hex colour');
-  assert.equal(textOf('B').layer.fill.toUpperCase(), '#FFD400');
+  const b = textOf('B');
+  assert.equal(b.layer.fill.toUpperCase(), '#FFD400');
+  // Found in the first run with a real model: text on the right ran off the canvas.
+  const { textWidth } = await import('../modules/agents/shared/design-helpers.js');
+  assert.ok(b.layer.transform.x + textWidth(b.layer) <= 1280, 'text on the right stays inside the canvas');
   assert.ok(bundle.options.every((o) => o.document.layers.every((l) => l.provenance.origin !== 'user')), 'agent layers are never labelled as the user');
 
   // Idea references reach the model as notes, never as pictures.

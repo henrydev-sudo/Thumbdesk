@@ -20,6 +20,19 @@ export const OPTION_STYLE: Record<OptionLabel, { words: string[]; fill: string; 
 
 export const BASE_TEXT_SIZE = 128;
 
+/** Margin between the text and the canvas edge. */
+const TEXT_MARGIN = 56;
+
+/** Rough average glyph width per font, as a share of the font size (on the wide side). */
+const GLYPH_WIDTH: Record<string, number> = { Anton: 0.46, Inter: 0.56, 'JetBrains Mono': 0.6 };
+
+/** Estimated drawn width of a text layer, outline and scale included. */
+export function textWidth(layer: Pick<TextLayer, 'text' | 'fontFamily' | 'fontSize' | 'strokeWidth' | 'transform'>): number {
+  const perChar = GLYPH_WIDTH[layer.fontFamily] ?? 0.5;
+  const longest = Math.max(1, ...layer.text.split('\n').map((l) => l.length));
+  return (longest * perChar * layer.fontSize + (layer.strokeWidth ?? 0) * 2) * Math.abs(layer.transform.scaleX);
+}
+
 export function textLayers(doc: DesignDocument): TextLayer[] {
   return doc.layers.filter((l): l is TextLayer => l.kind === 'text');
 }
@@ -82,6 +95,11 @@ export function buildDocumentFromPlan(plan: OptionPlan, sources: SourceImage[]):
   const layers: Layer[] = [];
   const text = plan.text;
   const style = plan;
+  // Long words shrink until they fit; text on the right is right-aligned to the margin.
+  const usable = CANVAS_WIDTH - 2 * TEXT_MARGIN;
+  const measure = (size: number) => textWidth({ text, fontFamily: 'Anton', fontSize: size, strokeWidth: 8, transform: T(0, 0, 1) });
+  const fontSize = Math.max(48, Math.min(BASE_TEXT_SIZE, Math.floor((BASE_TEXT_SIZE * usable) / measure(BASE_TEXT_SIZE))));
+  const textX = style.isFlipped ? Math.max(TEXT_MARGIN, Math.round(CANVAS_WIDTH - TEXT_MARGIN - measure(fontSize))) : TEXT_MARGIN;
 
   layers.push({
     id: uuidv7(),
@@ -90,11 +108,11 @@ export function buildDocumentFromPlan(plan: OptionPlan, sources: SourceImage[]):
     isVisible: true,
     isLocked: false,
     opacity: 1,
-    transform: T(style.isFlipped ? 700 : 56, 40, 1),
+    transform: T(textX, 40, 1),
     provenance: { origin: 'agent', agentId: 'idea' },
     text,
     fontFamily: 'Anton',
-    fontSize: BASE_TEXT_SIZE,
+    fontSize,
     fill: style.fill,
     strokeColor: style.strokeColor,
     strokeWidth: 8,

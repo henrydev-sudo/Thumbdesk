@@ -12,7 +12,7 @@ import { findChannel } from '../../projects/projects.queries.js';
 import { listIdeaReferences } from '../../projects/projects.service.js';
 import type { AgentContext } from '../agent-types.js';
 import type { ProviderImage } from '../providers/index.js';
-import { imageSize } from './design-helpers.js';
+import { imageSize, textWidth } from './design-helpers.js';
 
 /**
  * What real agents tell the model: the request, the design as pictures, and the layers as
@@ -21,15 +21,6 @@ import { imageSize } from './design-helpers.js';
 
 /** Phone home-feed size of a thumbnail, used for the readability check. */
 export const PHONE_WIDTH = 320;
-
-/** Rough average glyph width per font, as a share of the font size. */
-const GLYPH_WIDTH: Record<string, number> = { Anton: 0.46, Inter: 0.56, 'JetBrains Mono': 0.6 };
-
-export function textWidth(layer: TextLayer): number {
-  const perChar = GLYPH_WIDTH[layer.fontFamily] ?? 0.5;
-  const longest = Math.max(1, ...layer.text.split('\n').map((l) => l.length));
-  return (longest * perChar * layer.fontSize + (layer.strokeWidth ?? 0) * 2) * Math.abs(layer.transform.scaleX);
-}
 
 function bounds(layer: Layer, ctx: AgentContext): { left: number; top: number; width: number; height: number } {
   const t = layer.transform;

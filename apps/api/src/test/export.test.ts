@@ -99,6 +99,11 @@ test('a seeded project goes from resources to a verifiable export', async () => 
   await waitIdle(pid);
   const bundle = (await call<import('@thumbdesk/shared').ProjectBundle>('GET', `/projects/${pid}`)).json.data;
   assert.equal(bundle.options.length, 3);
+  // The cutout agent is simulated here, and every label says so.
+  const cutSources = bundle.sourceImages.filter((s) => s.maskFileId);
+  assert.ok(cutSources.length > 0 && cutSources.every((s) => s.cutoutMethod === 'simulated'));
+  const notes = bundle.options.flatMap((o) => o.document.layers).map((l) => l.provenance.note).filter(Boolean);
+  assert.ok(notes.length > 0 && notes.every((n) => n === 'Simulated cut-out'), `cut-out notes: ${notes.join(', ')}`);
   const optionB = bundle.options.find((o) => o.label === 'B');
   const optionC = bundle.options.find((o) => o.label === 'C');
   assert.ok(optionB && optionC);

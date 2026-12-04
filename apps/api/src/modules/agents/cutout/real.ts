@@ -67,7 +67,7 @@ export const cutoutAgent = defineAgent<Record<string, unknown>, { cutCount: numb
       const size = { width: item.width, height: item.height };
       const maskFile = await saveFile(ctx.tx, ctx.storage, item.mask, 'image/png', 'system', size);
       const cutoutFile = await saveFile(ctx.tx, ctx.storage, cutout, 'image/png', 'system', size);
-      await setCutout(ctx.tx, source.id, cutoutFile.id, maskFile.id);
+      await setCutout(ctx.tx, source.id, cutoutFile.id, maskFile.id, 'model');
       cutCount += 1;
     }
     const total = ctx.sourceImages.length;

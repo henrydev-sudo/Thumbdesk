@@ -143,8 +143,13 @@ test('create team: brief, cutout and three options from model answers', async ()
   for (const image of bundle.sourceImages) {
     assert.equal(image.sha256, originals.get(image.id), 'original keeps its hash');
     if (image.layerKind === 'background') assert.equal(image.maskFileId, null);
-    else assert.ok(image.maskFileId && image.cutoutFileId, `${image.originalFileName} was cut out`);
+    else {
+      assert.ok(image.maskFileId && image.cutoutFileId, `${image.originalFileName} was cut out`);
+      assert.equal(image.cutoutMethod, 'model', 'a model made this mask');
+    }
   }
+  const cutLayers = bundle.options[0]?.document.layers.filter((l) => l.kind === 'image' && l.provenance.note) ?? [];
+  assert.ok(cutLayers.length > 0 && cutLayers.every((l) => l.provenance.note === 'AI cut-out'));
 
   // Options: word limit, colour check, unknown photo ids ignored.
   const textOf = (label: string) => {

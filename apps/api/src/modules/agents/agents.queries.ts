@@ -1,5 +1,5 @@
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
-import type { Brief } from '@thumbdesk/shared';
+import type { Brief, CutoutMethod } from '@thumbdesk/shared';
 import type { DbOrTx } from '../../db/client.js';
 import { agentRuns, benchmarks, evaluations, projects, sourceImages, teamRuns } from '../../db/schema.js';
 
@@ -115,10 +115,16 @@ export async function setProjectBrief(db: DbOrTx, projectId: string, brief: Brie
   await db.update(projects).set({ brief, updatedAt: new Date(), updatedBy: 'system' }).where(eq(projects.id, projectId));
 }
 
-export async function setCutout(db: DbOrTx, sourceImageId: string, cutoutFileId: string, maskFileId: string): Promise<void> {
+export async function setCutout(
+  db: DbOrTx,
+  sourceImageId: string,
+  cutoutFileId: string,
+  maskFileId: string,
+  cutoutMethod: CutoutMethod,
+): Promise<void> {
   await db
     .update(sourceImages)
-    .set({ cutoutFileId, maskFileId, updatedAt: new Date(), updatedBy: 'system' })
+    .set({ cutoutFileId, maskFileId, cutoutMethod, updatedAt: new Date(), updatedBy: 'system' })
     .where(eq(sourceImages.id, sourceImageId));
 }
 

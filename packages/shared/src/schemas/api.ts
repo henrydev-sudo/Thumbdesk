@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { EXPORT_FILE_IDS, LAYER_KINDS, TEAMS } from '../constants.js';
+import { CUTOUT_METHODS, EXPORT_FILE_IDS, LAYER_KINDS, TEAMS } from '../constants.js';
 import { agentIdSchema, designDocumentSchema, documentPatchSchema } from './design-document.js';
 
 const id = z.string().min(1);
@@ -55,6 +55,8 @@ export const sourceImageSchema = z.object({
   height: z.number().int(),
   cutoutFileId: z.string().nullable(),
   maskFileId: z.string().nullable(),
+  /** model: a background-removal model made the mask; simulated: the fake cutout agent did. */
+  cutoutMethod: z.enum(CUTOUT_METHODS).nullable(),
   uploadedAt: isoDate,
 });
 export type SourceImage = z.infer<typeof sourceImageSchema>;

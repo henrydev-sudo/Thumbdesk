@@ -1,5 +1,6 @@
 import {
   CANVAS_HEIGHT,
+  CUTOUT_NOTES,
   CANVAS_WIDTH,
   uuidv7,
   type AdjustmentLayer,
@@ -19,6 +20,13 @@ export const OPTION_STYLE: Record<OptionLabel, { words: string[]; fill: string; 
 };
 
 export const BASE_TEXT_SIZE = 128;
+
+/** Provenance note for a cut-out photo layer: says whether a model or the simulation made the mask. */
+function cutoutNote(source: SourceImage): string | undefined {
+  if (!source.maskFileId) return undefined;
+  // Masks made before cutout_method existed all came from the simulated agent.
+  return CUTOUT_NOTES[source.cutoutMethod ?? 'simulated'];
+}
 
 /** Margin between the text and the canvas edge. */
 const TEXT_MARGIN = 56;
@@ -131,7 +139,7 @@ export function buildDocumentFromPlan(plan: OptionPlan, sources: SourceImage[]):
       isLocked: false,
       opacity: 1,
       transform: T(style.isFlipped ? CANVAS_WIDTH - width - 40 : 40, CANVAS_HEIGHT - 560, scale),
-      provenance: { origin: 'user_photo', sourceImageId: character.id, agentId: 'cutout', note: character.maskFileId ? 'AI cut-out' : undefined },
+      provenance: { origin: 'user_photo', sourceImageId: character.id, agentId: 'cutout', note: cutoutNote(character) },
       fileId: character.fileId,
       ...(character.maskFileId ? { maskFileId: character.maskFileId } : {}),
     });
@@ -148,7 +156,7 @@ export function buildDocumentFromPlan(plan: OptionPlan, sources: SourceImage[]):
       isLocked: false,
       opacity: 1,
       transform: T(style.isFlipped ? 20 : CANVAS_WIDTH - 640, CANVAS_HEIGHT - prop.height * scale + 40, scale),
-      provenance: { origin: 'user_photo', sourceImageId: prop.id, agentId: 'cutout', note: prop.maskFileId ? 'AI cut-out' : undefined },
+      provenance: { origin: 'user_photo', sourceImageId: prop.id, agentId: 'cutout', note: cutoutNote(prop) },
       fileId: prop.fileId,
       ...(prop.maskFileId ? { maskFileId: prop.maskFileId } : {}),
     });

@@ -23,14 +23,14 @@ export const cutoutAgent = defineAgent({
       const cutout = await applyMask(data, mask);
       const maskFile = await saveFile(ctx.tx, ctx.storage, mask, 'image/png', 'system', { width: image.width, height: image.height });
       const cutoutFile = await saveFile(ctx.tx, ctx.storage, cutout, 'image/png', 'system', { width: image.width, height: image.height });
-      await setCutout(ctx.tx, image.id, cutoutFile.id, maskFile.id);
+      await setCutout(ctx.tx, image.id, cutoutFile.id, maskFile.id, 'simulated');
       cutCount += 1;
     }
     const total = ctx.sourceImages.length;
     return {
-      resultNote: `Đã cắt nền ${cutCount} ảnh, xếp ${total} ảnh vào 3 nhóm layer`,
+      resultNote: `Đã cắt nền giả lập ${cutCount} ảnh (mặt nạ thô), xếp ${total} ảnh vào 3 nhóm layer`,
       output: { cutCount, total },
-      event: { summary: `Cut out ${cutCount} photos and sorted ${total} photos into layer groups` },
+      event: { summary: `Simulated cut-out of ${cutCount} photos (rough placeholder masks, no background-removal model) and sorted ${total} photos into layer groups` },
     };
   },
 });

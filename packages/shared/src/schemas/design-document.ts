@@ -11,7 +11,7 @@ export const provenanceSchema = z.object({
   agentId: agentIdSchema.optional(),
   /** The user who pressed Keep on the agent's proposal. */
   approvedByUserId: z.string().optional(),
-  /** Short fixed label such as "AI cut-out". */
+  /** Short fixed label such as "AI cut-out" or "Simulated cut-out". */
   note: z.string().optional(),
   /** Who changed the layer after it was made, in order, without repeats. Server-managed. */
   editedBy: z.array(z.union([z.literal('user'), agentIdSchema])).optional(),

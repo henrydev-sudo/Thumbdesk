@@ -111,6 +111,7 @@ export async function listSourceImages(dbx: DbOrTx, projectId: string): Promise<
     height: file.height ?? 0,
     cutoutFileId: image.cutoutFileId,
     maskFileId: image.maskFileId,
+    cutoutMethod: image.cutoutMethod,
     uploadedAt: image.createdAt.toISOString(),
   }));
 }

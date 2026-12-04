@@ -72,7 +72,9 @@ if [ -d .git ]; then
   git fetch origin "$BRANCH"
   git checkout "$BRANCH"
   git pull --ff-only origin "$BRANCH" || echo "Không cập nhật được (bạn có sửa file?). Dùng bản hiện có."
-elif [ -z "$(ls -A)" ]; then
+elif [ -z "$(find . -mindepth 1 -maxdepth 1 ! -name .DS_Store)" ]; then
+  # Finder leaves .DS_Store in folders it has shown; it would stop git clone.
+  rm -f .DS_Store
   git clone --branch "$BRANCH" "$REPO_URL" .
 else
   fail "Thư mục $TARGET đã có file khác. Dùng một thư mục trống, ví dụ: bash setup-mac.sh ~/THUMBDESK"

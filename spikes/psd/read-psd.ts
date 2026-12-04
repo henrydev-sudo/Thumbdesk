@@ -11,7 +11,8 @@ initializeCanvas(
   (width, height) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }) as ImageData,
 );
 
-const buffer = readFileSync(new URL('./out/design.psd', import.meta.url));
+// Pass a path to check another file, e.g. a design.psd from an export zip.
+const buffer = readFileSync(process.argv[2] ?? new URL('./out/design.psd', import.meta.url));
 const psd = readPsd(buffer, { useImageData: true, skipThumbnail: true });
 
 function describe(layer: Layer, depth: number): void {

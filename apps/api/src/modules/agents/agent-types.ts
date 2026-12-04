@@ -32,13 +32,21 @@ export type AgentOutcome<O> = {
   event?: { summary: string; optionId?: string | null };
 };
 
-export type AgentHandler<I, O> = {
+export type AgentHandler<I, O, P = undefined> = {
   id: AgentId;
   /** Whether the run needs a design option (optionId) to work on. */
   needsOption: boolean;
-  inputSchema: z.ZodType<I>;
-  outputSchema: z.ZodType<O>;
-  run(input: I, ctx: AgentContext): Promise<AgentOutcome<O>>;
+  /** Fake agents wait FAKE_AGENT_DELAY_MS first so the UI shows them working. */
+  isFake?: boolean;
+  inputSchema: z.ZodType<I, z.ZodTypeDef, unknown>;
+  outputSchema: z.ZodType<O, z.ZodTypeDef, unknown>;
+  /**
+   * Slow outside work (model calls, image processing), run before the database transaction
+   * opens so no transaction waits on the network. Reads only: ctx.tx is the pool here.
+   */
+  prepare?(input: I, ctx: AgentContext): Promise<P>;
+  /** Writes the result inside one transaction. `prepared` is what prepare returned. */
+  run(input: I, ctx: AgentContext, prepared: P): Promise<AgentOutcome<O>>;
 };
 
 /** Thrown by a handler to fail with a message the user can act on (Vietnamese). */
@@ -47,8 +55,8 @@ export class AgentFailure extends Error {
 }
 
 // eslint-style helper to keep the registry strongly typed without `any`.
-export type AnyAgentHandler = AgentHandler<unknown, unknown>;
+export type AnyAgentHandler = AgentHandler<unknown, unknown, unknown>;
 
-export function defineAgent<I, O>(handler: AgentHandler<I, O>): AnyAgentHandler {
+export function defineAgent<I, O, P = undefined>(handler: AgentHandler<I, O, P>): AnyAgentHandler {
   return handler as unknown as AnyAgentHandler;
 }

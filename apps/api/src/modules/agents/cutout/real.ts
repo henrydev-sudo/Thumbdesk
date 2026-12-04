@@ -1,0 +1,80 @@
+import sharp from 'sharp';
+import { z } from 'zod';
+import { AgentFailure, defineAgent } from '../agent-types.js';
+import { setCutout } from '../agents.queries.js';
+import { applyMask } from '../../../lib/placeholder-images.js';
+import { readFileBytes, saveFile } from '../../files/files.service.js';
+import { getImageProvider } from '../providers/index.js';
+
+type CutResult = { sourceImageId: string; image: Buffer; mask: Buffer; width: number; height: number };
+
+/**
+ * Turns whatever the model returned (grey-on-black, or a picture with transparency) into
+ * the app's mask format: white pixels whose alpha is the subject, at the photo's size.
+ */
+async function toAlphaMask(modelMask: Buffer, width: number, height: number): Promise<Buffer> {
+  const resized = sharp(modelMask).resize(width, height, { fit: 'fill' });
+  const meta = await sharp(modelMask).metadata();
+  let alpha: Buffer;
+  if (meta.hasAlpha) {
+    const stats = await sharp(modelMask).stats();
+    const alphaStats = stats.channels[stats.channels.length - 1];
+    const usesAlpha = alphaStats !== undefined && alphaStats.min < 255;
+    alpha = usesAlpha ? await resized.extractChannel('alpha').raw().toBuffer() : await resized.removeAlpha().greyscale().raw().toBuffer();
+  } else {
+    alpha = await resized.greyscale().raw().toBuffer();
+  }
+  if (alpha.length !== width * height) throw new AgentFailure('Mặt nạ cắt nền có kích thước lạ. Chạy lại.');
+  const white = Buffer.alloc(width * height * 3, 255);
+  return sharp(white, { raw: { width, height, channels: 3 } })
+    .joinChannel(alpha, { raw: { width, height, channels: 1 } })
+    .png()
+    .toBuffer();
+}
+
+/**
+ * Real cutout: a background-removal model returns a subject mask for each character and
+ * prop photo. The original stays untouched; the mask and the cut-out are new files that
+ * point back to it (docs/02 §7). Background photos are never cut.
+ */
+export const cutoutAgent = defineAgent<Record<string, unknown>, { cutCount: number; total: number }, CutResult[]>({
+  id: 'cutout',
+  needsOption: false,
+  inputSchema: z.object({}).passthrough(),
+  outputSchema: z.object({ cutCount: z.number().int(), total: z.number().int() }),
+  async prepare(_input, ctx) {
+    if (ctx.sourceImages.length === 0) throw new AgentFailure('Chưa có ảnh gốc nào. Thêm ảnh ở thẻ 2 rồi chạy lại.');
+    const results: CutResult[] = [];
+    for (const source of ctx.sourceImages) {
+      if (source.layerKind === 'background' || source.maskFileId) continue;
+      const { data } = await readFileBytes(ctx.tx, ctx.storage, source.fileId);
+      // Oriented like the browser shows it, so the mask lines up with the photo on screen.
+      const oriented = await sharp(data).rotate().png().toBuffer({ resolveWithObject: true });
+      const { width, height } = oriented.info;
+      const modelMask = await getImageProvider().subjectMask(oriented.data);
+      const mask = await toAlphaMask(modelMask, width, height);
+      results.push({ sourceImageId: source.id, image: oriented.data, mask, width, height });
+    }
+    return results;
+  },
+  async run(_input, ctx, prepared) {
+    let cutCount = 0;
+    for (const item of prepared) {
+      const source = ctx.sourceImages.find((s) => s.id === item.sourceImageId);
+      // Removed or already cut by another run in the meantime: leave it alone.
+      if (!source || source.maskFileId) continue;
+      const cutout = await applyMask(item.image, item.mask);
+      const size = { width: item.width, height: item.height };
+      const maskFile = await saveFile(ctx.tx, ctx.storage, item.mask, 'image/png', 'system', size);
+      const cutoutFile = await saveFile(ctx.tx, ctx.storage, cutout, 'image/png', 'system', size);
+      await setCutout(ctx.tx, source.id, cutoutFile.id, maskFile.id);
+      cutCount += 1;
+    }
+    const total = ctx.sourceImages.length;
+    return {
+      resultNote: `Đã cắt nền ${cutCount} ảnh, xếp ${total} ảnh vào 3 nhóm layer`,
+      output: { cutCount, total },
+      event: { summary: `Cut out ${cutCount} photos with the background-removal model and sorted ${total} photos into layer groups` },
+    };
+  },
+});

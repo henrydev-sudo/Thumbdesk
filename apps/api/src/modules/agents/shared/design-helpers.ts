@@ -52,16 +52,36 @@ function stem(fileName: string): string {
   return fileName.replace(/\.[^.]+$/, '');
 }
 
+/** What an option is made of: the words, their colours, which photos, which side. */
+export type OptionPlan = {
+  text: string;
+  fill: string;
+  strokeColor: string;
+  /** Text on the right and the character on the right edge, instead of the left. */
+  isFlipped: boolean;
+  backgroundId?: string;
+  characterId?: string;
+  propId?: string;
+};
+
 /** Builds one option document from the uploaded photos (Idea agent, step 1). */
 export function buildOptionDocument(label: OptionLabel, sources: SourceImage[], maxWords: number): DesignDocument {
   const style = OPTION_STYLE[label];
   const backgrounds = sources.filter((s) => s.layerKind === 'background');
-  const characters = sources.filter((s) => s.layerKind === 'character');
-  const props = sources.filter((s) => s.layerKind === 'prop');
   const bg = label === 'A' ? (backgrounds[1] ?? backgrounds[0]) : label === 'C' ? (backgrounds[2] ?? backgrounds[0]) : backgrounds[0];
-  const layers: Layer[] = [];
   const word = style.words[0] ?? 'Watch';
   const text = word.split(' ').slice(0, Math.max(1, maxWords)).join(' ');
+  return buildDocumentFromPlan({ text, fill: style.fill, strokeColor: '#000000', isFlipped: style.isFlipped, backgroundId: bg?.id }, sources);
+}
+
+/** Lays out a plan with fixed positions; ids that are not this project's photos are ignored. */
+export function buildDocumentFromPlan(plan: OptionPlan, sources: SourceImage[]): DesignDocument {
+  const pick = (kind: SourceImage['layerKind'], id: string | undefined) =>
+    sources.find((s) => s.layerKind === kind && s.id === id) ?? sources.find((s) => s.layerKind === kind);
+  const bg = pick('background', plan.backgroundId);
+  const layers: Layer[] = [];
+  const text = plan.text;
+  const style = plan;
 
   layers.push({
     id: uuidv7(),
@@ -76,12 +96,12 @@ export function buildOptionDocument(label: OptionLabel, sources: SourceImage[], 
     fontFamily: 'Anton',
     fontSize: BASE_TEXT_SIZE,
     fill: style.fill,
-    strokeColor: '#000000',
+    strokeColor: style.strokeColor,
     strokeWidth: 8,
     shadow: { color: 'rgba(0,0,0,0.55)', blur: 0, x: 0, y: 8 },
   });
 
-  const character = characters[0];
+  const character = pick('character', plan.characterId);
   if (character) {
     const scale = 560 / character.height;
     const width = character.width * scale;
@@ -99,7 +119,7 @@ export function buildOptionDocument(label: OptionLabel, sources: SourceImage[], 
     });
   }
 
-  const prop = props[0];
+  const prop = pick('prop', plan.propId);
   if (prop) {
     const scale = 620 / prop.width;
     layers.push({

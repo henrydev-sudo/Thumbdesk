@@ -1,13 +1,8 @@
 import { z } from 'zod';
-import { uuidv7, type DocumentPatch, type OptionLabel } from '@thumbdesk/shared';
+import type { DesignDocument, DocumentPatch, OptionLabel } from '@thumbdesk/shared';
 import { AgentFailure, defineAgent } from '../agent-types.js';
 import { buildOptionDocument, mainText, OPTION_STYLE } from '../shared/design-helpers.js';
-import { findOptions } from '../../projects/projects.queries.js';
-import { insertOptions } from '../../design/design.queries.js';
-import { appendEvent } from '../../history/history.service.js';
-import { updateProjectRow } from '../../projects/projects.queries.js';
-
-const LABELS: OptionLabel[] = ['A', 'B', 'C'];
+import { existingOptionsOutcome, insertThreeOptions, OPTION_LABELS } from './create-options.js';
 
 /**
  * Fake. Step 1 (no option): builds three options from the uploaded photos.
@@ -21,47 +16,14 @@ export const ideaAgent = defineAgent({
   outputSchema: z.object({ optionIds: z.array(z.string()).optional() }),
   async run(_input, ctx) {
     if (!ctx.option || !ctx.document) {
-      const existing = await findOptions(ctx.tx, ctx.project.id);
-      if (existing.length > 0) {
-        return {
-          resultNote: '3 phương án đã có ở bước Design. Dùng Idea agent ở bước Design để đề xuất hướng khác',
-          output: { optionIds: existing.map((o) => o.id) },
-        };
-      }
+      const existing = await existingOptionsOutcome(ctx);
+      if (existing) return existing;
       if (!ctx.sourceImages.some((s) => s.layerKind === 'background')) {
         throw new AgentFailure('Cần ít nhất một ảnh Background để dựng phương án.');
       }
       const maxWords = ctx.project.brief?.maxWords ?? 3;
-      const rows = await insertOptions(
-        ctx.tx,
-        LABELS.map((label) => ({
-          id: uuidv7(),
-          projectId: ctx.project.id,
-          label,
-          document: buildOptionDocument(label, ctx.sourceImages, maxWords),
-          documentVersion: 1,
-          updatedBy: 'system',
-        })),
-      );
-      for (const row of rows) {
-        await appendEvent(ctx.tx, {
-          projectId: ctx.project.id,
-          optionId: row.id,
-          actorType: 'agent',
-          agentId: 'idea',
-          action: 'options_created',
-          summary: `Proposed option ${row.label}: "${mainText(row.document)?.text ?? ''}"`,
-          documentAfter: row.document,
-          documentVersion: row.documentVersion,
-        });
-      }
-      const defaultOption = rows.find((r) => r.label === 'B') ?? rows[0];
-      if (defaultOption) await updateProjectRow(ctx.tx, ctx.project.id, { selectedOptionId: defaultOption.id, updatedBy: 'system' });
-      return {
-        resultNote: '3 phương án đã sẵn sàng ở bước Design',
-        output: { optionIds: rows.map((r) => r.id) },
-        event: { summary: 'Proposed 3 options (A, B, C) from your photos and brief' },
-      };
+      const documents = Object.fromEntries(OPTION_LABELS.map((label) => [label, buildOptionDocument(label, ctx.sourceImages, maxWords)])) as Record<OptionLabel, DesignDocument>;
+      return insertThreeOptions(ctx, documents, 'B', 'Proposed 3 options (A, B, C) from your photos and brief');
     }
     const doc = ctx.document;
     const text = mainText(doc);

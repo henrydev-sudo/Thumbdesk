@@ -1,0 +1,139 @@
+import {
+  AGENT_META,
+  CANVAS_HEIGHT,
+  CANVAS_WIDTH,
+  type DesignDocument,
+  type Layer,
+  type TextLayer,
+} from '@thumbdesk/shared';
+import { renderDocumentPng, resizePng } from '../../../lib/render/render-document.js';
+import { readFileBytes } from '../../files/files.service.js';
+import { findChannel } from '../../projects/projects.queries.js';
+import { listIdeaReferences } from '../../projects/projects.service.js';
+import type { AgentContext } from '../agent-types.js';
+import type { ProviderImage } from '../providers/index.js';
+import { imageSize } from './design-helpers.js';
+
+/**
+ * What real agents tell the model: the request, the design as pictures, and the layers as
+ * data with ids, so answers can be checked and turned into a patch by code.
+ */
+
+/** Phone home-feed size of a thumbnail, used for the readability check. */
+export const PHONE_WIDTH = 320;
+
+/** Rough average glyph width per font, as a share of the font size. */
+const GLYPH_WIDTH: Record<string, number> = { Anton: 0.46, Inter: 0.56, 'JetBrains Mono': 0.6 };
+
+export function textWidth(layer: TextLayer): number {
+  const perChar = GLYPH_WIDTH[layer.fontFamily] ?? 0.5;
+  const longest = Math.max(1, ...layer.text.split('\n').map((l) => l.length));
+  return (longest * perChar * layer.fontSize + (layer.strokeWidth ?? 0) * 2) * Math.abs(layer.transform.scaleX);
+}
+
+function bounds(layer: Layer, ctx: AgentContext): { left: number; top: number; width: number; height: number } {
+  const t = layer.transform;
+  if (layer.kind === 'image') {
+    const size = imageSize(layer, ctx.sourceImages);
+    return { left: Math.round(t.x), top: Math.round(t.y), width: Math.round(size.width * Math.abs(t.scaleX)), height: Math.round(size.height * Math.abs(t.scaleY)) };
+  }
+  if (layer.kind === 'text') {
+    const lines = layer.text.split('\n').length;
+    return { left: Math.round(t.x), top: Math.round(t.y), width: Math.round(textWidth(layer)), height: Math.round(lines * layer.fontSize * 1.12 * Math.abs(t.scaleY)) };
+  }
+  return { left: 0, top: 0, width: CANVAS_WIDTH, height: CANVAS_HEIGHT };
+}
+
+/** The layer list as plain data, top layer first. Rotation is ignored in the bounds. */
+export function describeLayers(doc: DesignDocument, ctx: AgentContext): string {
+  const rows = doc.layers.map((layer) => {
+    const base = {
+      id: layer.id,
+      kind: layer.kind,
+      name: layer.name,
+      isVisible: layer.isVisible,
+      isLocked: layer.isLocked,
+      opacity: layer.opacity,
+      madeBy: layer.provenance.origin,
+      box: bounds(layer, ctx),
+      rotation: layer.transform.rotation,
+    };
+    if (layer.kind === 'text') {
+      return { ...base, text: layer.text, fontFamily: layer.fontFamily, fontSize: layer.fontSize, scale: layer.transform.scaleY, fill: layer.fill, strokeColor: layer.strokeColor, strokeWidth: layer.strokeWidth };
+    }
+    if (layer.kind === 'adjustment') {
+      return { ...base, brightness: layer.brightness, contrast: layer.contrast, saturation: layer.saturation, hue: layer.hue };
+    }
+    if (layer.kind === 'image') return { ...base, scale: layer.transform.scaleX, isCutOut: Boolean(layer.maskFileId) };
+    return base;
+  });
+  return JSON.stringify(rows, null, 1);
+}
+
+/** Title, request, brief and channel, as the opening of every prompt. */
+export async function describeProject(ctx: AgentContext): Promise<string> {
+  const channel = await findChannel(ctx.tx, ctx.project.channelId);
+  const brief = ctx.project.brief;
+  return [
+    `Channel: ${channel?.name ?? 'unknown'}`,
+    `Video title: ${ctx.project.videoTitle || '(none yet)'}`,
+    `The user's request (Vietnamese): ${ctx.project.description || '(empty)'}`,
+    brief
+      ? `Brief: emotion ${brief.emotion}; at most ${brief.maxWords} words of text; main colour ${brief.mainColor}; must show: ${brief.mustHave.join(', ') || 'nothing specific'}.`
+      : 'Brief: not written yet.',
+  ].join('\n');
+}
+
+/** Idea references reach agents as written notes only, never as pictures (docs/02 §7). */
+export async function describeIdeaNotes(ctx: AgentContext): Promise<string> {
+  const refs = await listIdeaReferences(ctx.tx, ctx.project.id);
+  if (refs.length === 0) return 'Idea references: none.';
+  return `Idea references (notes written by the user about what to learn; you do not see the pictures and must not copy them):\n${refs
+    .map((r, i) => `${i + 1}. ${r.learnNote}`)
+    .join('\n')}`;
+}
+
+export function loadFile(ctx: AgentContext): (fileId: string) => Promise<Buffer> {
+  return async (fileId) => (await readFileBytes(ctx.tx, ctx.storage, fileId)).data;
+}
+
+/** The design at full size and at phone size, rendered on the server. */
+export async function designImages(doc: DesignDocument, ctx: AgentContext, what = 'The current design'): Promise<{ images: ProviderImage[]; full: Buffer }> {
+  const full = await renderDocumentPng(doc, loadFile(ctx));
+  const phone = await resizePng(full, PHONE_WIDTH);
+  return {
+    full,
+    images: [
+      { caption: `${what}, full size (1280 × 720):`, mediaType: 'image/png', data: full },
+      { caption: `${what} at phone home-feed size (${PHONE_WIDTH} px wide):`, mediaType: 'image/png', data: phone },
+    ],
+  };
+}
+
+/** Up to `limit` competitor and own-channel thumbnails with their numbers. */
+export async function benchmarkImages(ctx: AgentContext, limit = 4): Promise<ProviderImage[]> {
+  const picked = [...ctx.benchmarks].sort((a, b) => (b.scoreTotal ?? 0) - (a.scoreTotal ?? 0)).slice(0, limit);
+  const out: ProviderImage[] = [];
+  for (const b of picked) {
+    const { row, data } = await readFileBytes(ctx.tx, ctx.storage, b.thumbnailFileId);
+    const metric = b.metricKind === 'ctr' ? `CTR ${(b.metricValueBp / 100).toFixed(1)}%` : `${(b.metricValueBp / 10000).toFixed(1)}× the channel's average views`;
+    const mediaType = row.mimeType === 'image/jpeg' || row.mimeType === 'image/webp' ? row.mimeType : 'image/png';
+    out.push({ caption: `Benchmark (${b.source === 'tubeiq' ? 'competitor' : 'our channel'}) "${b.label}", ${metric}:`, mediaType, data });
+  }
+  return out;
+}
+
+/** The user's chat message, when the run came from the Design screen's chat box. */
+export function userRequest(input: { request?: unknown }): string {
+  return typeof input.request === 'string' && input.request.trim() ? `\nThe user asked for this change (Vietnamese): "${input.request.trim()}"` : '';
+}
+
+export const SYSTEM_BASE = `You are one agent in ThumbDesk, a YouTube thumbnail design tool used by a Vietnamese video team.
+The canvas is ${CANVAS_WIDTH} × ${CANVAS_HEIGHT} design units; x grows right, y grows down; a layer's box starts at its top-left corner.
+Layers are listed top first. Locked layers must not be changed.
+You never edit the design yourself: you answer with structured data, the app turns it into a proposal, and the user keeps or discards it.
+Write every sentence meant for the user in Vietnamese, addressing the user as "bạn", plain and short, without exclamation marks.`;
+
+export function agentLabel(agentId: keyof typeof AGENT_META, what: string): string {
+  return `${AGENT_META[agentId].label} · ${what}`;
+}

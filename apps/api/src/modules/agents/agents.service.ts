@@ -11,6 +11,7 @@ import {
   type DesignDocument,
   type DocumentPatch,
   type Proposal,
+  type ProposalAgentId,
   type TeamId,
   type TeamRun,
 } from '@thumbdesk/shared';
@@ -44,7 +45,7 @@ import {
   type AgentRunRow,
   type TeamRunRow,
 } from './agents.queries.js';
-import { keywordRouter, type MessageRouter } from './chat-router.js';
+import { keywordRouter, modelRouter, type MessageRouter } from './chat-router.js';
 import { AGENTS } from './registry.js';
 
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
@@ -108,16 +109,30 @@ async function buildContext(tx: DbOrTx, run: AgentRunRow, userId: string, docume
 
 /** Runs one agent to completion. Never throws: failures are stored on the run. */
 async function executeRun(runId: string, userId: string, document?: DesignDocument): Promise<AgentRunRow> {
-  await delay(env.FAKE_AGENT_DELAY_MS);
   try {
+    const started = await findAgentRun(db, runId);
+    if (!started) throw new Error('Run disappeared');
+    const handler = AGENTS[started.agentId];
+    if (handler.isFake) await delay(env.FAKE_AGENT_DELAY_MS);
+    const input = handler.inputSchema.parse(started.input);
+    let prepared: unknown;
+    let preparedVersion: number | undefined;
+    if (handler.prepare) {
+      const readCtx = await buildContext(db, started, userId, document);
+      if (handler.needsOption && (!readCtx.option || !readCtx.document)) throw new AgentFailure('Chưa chọn phương án để làm việc.');
+      preparedVersion = readCtx.option?.documentVersion;
+      prepared = await handler.prepare(input, readCtx);
+    }
     return await db.transaction(async (tx) => {
       const run = await findAgentRun(tx, runId);
       if (!run) throw new Error('Run disappeared');
-      const handler = AGENTS[run.agentId];
       const ctx = await buildContext(tx, run, userId, document);
       if (handler.needsOption && (!ctx.option || !ctx.document)) throw new AgentFailure('Chưa chọn phương án để làm việc.');
-      const input = handler.inputSchema.parse(run.input);
-      const outcome = await handler.run(input, ctx);
+      // Outside work was done on the document as it was then; refuse if it changed meanwhile.
+      if (preparedVersion !== undefined && ctx.option?.documentVersion !== preparedVersion) {
+        throw new AgentFailure('Thiết kế đã đổi trong lúc agent làm việc. Chạy lại agent.');
+      }
+      const outcome = await handler.run(input, ctx, prepared);
       handler.outputSchema.parse(outcome.output);
       let proposal: Proposal | null = null;
       if (outcome.proposal) {
@@ -461,11 +476,22 @@ export async function getAgentState(projectId: string): Promise<AgentState> {
   };
 }
 
+function defaultRouter(): MessageRouter {
+  return env.REAL_AGENTS.includes('chat') ? modelRouter : keywordRouter;
+}
+
 /** Free-text request from the Design screen. The request itself is evidence and is logged. */
-export async function chat(input: { projectId: string; optionId: string; message: string; userId: string }, router: MessageRouter = keywordRouter): Promise<AgentRun> {
+export async function chat(input: { projectId: string; optionId: string; message: string; userId: string }, router: MessageRouter = defaultRouter()): Promise<AgentRun> {
   await requireProject(db, input.projectId);
   await ensureIdle(input.projectId);
-  const agentId = await router(input.message);
+  let agentId: ProposalAgentId;
+  try {
+    agentId = await router(input.message);
+  } catch (error) {
+    // The model router is a convenience; when it fails, the keyword rules still route.
+    if (router === keywordRouter) throw error;
+    agentId = await keywordRouter(input.message);
+  }
   await db.transaction((tx) =>
     appendEvent(tx, {
       projectId: input.projectId,
@@ -476,7 +502,7 @@ export async function chat(input: { projectId: string; optionId: string; message
       summary: `Asked: ${input.message}`,
     }),
   );
-  return startAgentRun({ projectId: input.projectId, agentId, optionId: input.optionId, input: agentId === 'critic' ? { mode: 'check' } : {}, userId: input.userId });
+  return startAgentRun({ projectId: input.projectId, agentId, optionId: input.optionId, input: agentId === 'critic' ? { mode: 'check', request: input.message } : { request: input.message }, userId: input.userId });
 }
 
 export async function recoverInterruptedRuns(): Promise<number> {

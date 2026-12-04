@@ -35,7 +35,7 @@ export const criticAgent = defineAgent({
         updatedBy: 'system',
       });
       return {
-        resultNote: `Scored ${total}`,
+        resultNote: `Option ${ctx.option.label}: ${total}/100`,
         output: { evaluationId: row.id, total },
         event: { summary: `Scored option ${ctx.option.label}: ${total} of 100 on 8 criteria (rubric v${RUBRIC_VERSION})`, optionId: ctx.option.id },
       };

@@ -13,6 +13,7 @@ import {
 import type { z } from 'zod';
 import type { updateProjectRequestSchema } from '@thumbdesk/shared';
 import { db, type DbOrTx } from '../../db/client.js';
+import { env } from '../../env.js';
 import { AppError, notFound } from '../../lib/app-error.js';
 import {
   findBenchmarks,
@@ -163,5 +164,6 @@ export async function getProjectBundle(projectId: string, userId: string): Promi
     benchmarksPartial: research?.status === 'done' && researchOutput?.isPartial === true,
     ideaReferences,
     options: options.map(toOptionDto),
+    limits: { maxImageBytes: env.MAX_IMAGE_BYTES, maxImagesPerZone: env.MAX_IMAGES_PER_ZONE },
   };
 }

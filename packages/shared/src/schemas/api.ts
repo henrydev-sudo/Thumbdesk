@@ -268,6 +268,8 @@ export const projectBundleSchema = z.object({
   benchmarksPartial: z.boolean(),
   ideaReferences: z.array(ideaReferenceSchema),
   options: z.array(designOptionSchema),
+  /** Upload limits from the server configuration, shown in the Resources screen. */
+  limits: z.object({ maxImageBytes: z.number().int(), maxImagesPerZone: z.number().int() }),
 });
 export type ProjectBundle = z.infer<typeof projectBundleSchema>;
 

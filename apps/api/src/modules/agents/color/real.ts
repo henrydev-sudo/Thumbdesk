@@ -1,10 +1,10 @@
 import { z } from 'zod';
 import * as z4 from 'zod/v4';
-import { uuidv7, type DocumentPatch } from '@thumbdesk/shared';
+import { uuidv7, type DocumentPatch, type Layer, type SourceImage } from '@thumbdesk/shared';
 import { AgentFailure, defineAgent } from '../agent-types.js';
 import { getTextProvider } from '../providers/index.js';
 import { agentLabel, benchmarkImages, describeLayers, describeProject, designImages, SYSTEM_BASE, userRequest } from '../shared/agent-inputs.js';
-import { adjustment, textLayers } from '../shared/design-helpers.js';
+import { adjustment } from '../shared/design-helpers.js';
 import { clamp, editableLayer, hexOrUndefined } from '../shared/patch-guards.js';
 
 const inputSchema = z.object({ mode: z.enum(['design', 'fix']).default('design'), request: z.string().optional() }).passthrough();
@@ -12,11 +12,38 @@ const inputSchema = z.object({ mode: z.enum(['design', 'fix']).default('design')
 const answerSchema = z4.object({
   label: z4.string(),
   note: z4.string(),
-  adjustment: z4.object({ brightness: z4.number(), contrast: z4.number(), saturation: z4.number(), hue: z4.number() }).nullable(),
+  adjustment: z4
+    .object({
+      /** background: only the background photo changes; under_text: the whole picture. */
+      appliesTo: z4.enum(['background', 'under_text']),
+      brightness: z4.number(),
+      contrast: z4.number(),
+      saturation: z4.number(),
+      hue: z4.number(),
+    })
+    .nullable(),
   textColors: z4.array(z4.object({ layerId: z4.string(), fill: z4.string().nullable(), strokeColor: z4.string().nullable() })),
 });
 
 type Prepared = { label: string; note: string; patch: DocumentPatch | null };
+
+/**
+ * Where the adjustment layer goes (layers[0] is the top): right above the background photo,
+ * so the person and props keep their light, or right under the lowest text layer.
+ * `layers` must not contain the adjustment layer itself (reorder takes it out first).
+ */
+function adjustmentIndex(layers: Layer[], appliesTo: 'background' | 'under_text', sources: SourceImage[]): number {
+  if (appliesTo === 'background') {
+    const backgroundFiles = new Set(sources.filter((s) => s.layerKind === 'background').map((s) => s.fileId));
+    const i = layers.findIndex((l) => l.kind === 'image' && backgroundFiles.has(l.fileId));
+    if (i >= 0) return i;
+  }
+  let lastText = -1;
+  layers.forEach((l, i) => {
+    if (l.kind === 'text') lastText = i;
+  });
+  return lastText + 1;
+}
 
 /** Real color agent: tunes the "light and color" adjustment layer and text colours. */
 export const colorAgent = defineAgent<z.infer<typeof inputSchema>, Record<string, never>, Prepared>({
@@ -38,7 +65,7 @@ export const colorAgent = defineAgent<z.infer<typeof inputSchema>, Record<string
       system: `${SYSTEM_BASE}\nYou are the color agent. You change only the adjustment layer and text colours.`,
       images: [...images, ...benchmarks],
       prompt: `${await describeProject(ctx)}\n\nLayers:\n${describeLayers(doc, ctx)}\n\n${task}
-The adjustment layer applies to everything under it: brightness, contrast and saturation from -100 to 100, hue rotation from -180 to 180 degrees; null means do not touch it. Small values (under 30) usually look best. Text colours as #RRGGBB, null to keep. label: 2 to 5 English words. note: one sentence in Vietnamese.${userRequest(input)}`,
+The adjustment layer applies to everything under it. appliesTo: "background" puts it right above the background photo, so only the background changes and the person and props keep their light; "under_text" puts it under the text, so the whole picture changes. Brightness, contrast and saturation from -100 to 100, hue rotation from -180 to 180 degrees; null means do not touch it. Small values (under 30) usually look best. Text colours as #RRGGBB, null to keep. label: 2 to 5 English words. note: one sentence in Vietnamese.${userRequest(input)}`,
       schema: answerSchema,
       effort: 'medium',
     });
@@ -51,16 +78,20 @@ The adjustment layer applies to everything under it: brightness, contrast and sa
         hue: Math.round(clamp(answer.adjustment.hue, -180, 180)),
       };
       const existing = adjustment(doc);
-      if (existing && !existing.isLocked) patch.push({ op: 'updateLayer', layerId: existing.id, changes: values });
-      else if (!existing) {
+      const { appliesTo } = answer.adjustment;
+      if (existing && !existing.isLocked) {
+        patch.push({ op: 'updateLayer', layerId: existing.id, changes: values });
+        const others = doc.layers.filter((l) => l.id !== existing.id);
+        const toIndex = adjustmentIndex(others, appliesTo, ctx.sourceImages);
+        if (doc.layers.indexOf(existing) !== toIndex) patch.push({ op: 'reorderLayer', layerId: existing.id, toIndex });
+      } else if (!existing) {
         patch.push({
           op: 'addLayer',
-          // Under the text layers, so it changes the picture and not the words.
-          index: textLayers(doc).length,
+          index: adjustmentIndex(doc.layers, appliesTo, ctx.sourceImages),
           layer: {
             id: uuidv7(),
             kind: 'adjustment',
-            name: 'Adjustment · light and color',
+            name: appliesTo === 'background' ? 'Adjustment · background light' : 'Adjustment · light and color',
             isVisible: true,
             isLocked: false,
             opacity: 1,

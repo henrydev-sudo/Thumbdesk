@@ -226,6 +226,27 @@ test('chat: the model picks the agent; answers about unknown or locked layers ar
   assert.equal((await call('POST', `/agent-runs/${run.id}/decision`, { decision: 'discarded' })).status, 200);
 });
 
+test('color: a background-only adjustment sits right above the background photo', async () => {
+  answers.set('color.design', () => ({
+    label: 'Darker background',
+    note: 'Nền tối hơn để người nổi lên.',
+    adjustment: { appliesTo: 'background', brightness: -25, contrast: 10, saturation: 0, hue: 0 },
+    textColors: [],
+  }));
+  const run = await runAgent(pid, { agentId: 'color', optionId: optionA.id });
+  assert.equal(run.status, 'done', run.errorMessage ?? '');
+  const option = (await call<DesignOption>('GET', `/design-options/${optionA.id}`)).json.data;
+  assert.ok(run.proposal?.patch);
+  const after = shared.applyPatch(option.document, run.proposal.patch);
+  const bundle = (await call<ProjectBundle>('GET', `/projects/${pid}`)).json.data;
+  const backgroundFiles = new Set(bundle.sourceImages.filter((s) => s.layerKind === 'background').map((s) => s.fileId));
+  const bgIndex = after.layers.findIndex((l) => l.kind === 'image' && backgroundFiles.has(l.fileId));
+  const adjIndex = after.layers.findIndex((l) => l.kind === 'adjustment');
+  assert.ok(bgIndex > 0 && adjIndex === bgIndex - 1, `adjustment at ${adjIndex}, background at ${bgIndex}`);
+  assert.ok(after.layers.slice(0, adjIndex).some((l) => l.kind === 'image'), 'the person stays above the adjustment');
+  assert.equal((await call('POST', `/agent-runs/${run.id}/decision`, { decision: 'discarded' })).status, 200);
+});
+
 test('a run fails when the design changed while the model was thinking', async () => {
   const option = (await call<DesignOption>('GET', `/design-options/${optionA.id}`)).json.data;
   const text = option.document.layers.find((l): l is TextLayer => l.kind === 'text');

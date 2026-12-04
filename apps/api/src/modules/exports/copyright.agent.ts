@@ -3,13 +3,13 @@ import { z } from 'zod';
 import {
   AGENT_META,
   OWNER_NAME,
-  RUBRIC_VERSION,
   slugify,
   type AgentId,
   type Manifest,
 } from '@thumbdesk/shared';
 import { sha256 } from '../../lib/hash.js';
 import { AgentFailure, defineAgent } from '../agents/agent-types.js';
+import { describeScoredOn } from '../standards/standards.service.js';
 import { readFileBytes, saveFile } from '../files/files.service.js';
 import { countHumanWork, listProjectEvents, verifyChain, type EventRow } from '../history/history.service.js';
 import { findChannel, findIdeaReferences } from '../projects/projects.queries.js';
@@ -60,6 +60,7 @@ export const copyrightAgent = defineAgent({
     if (!option || project.approvedDocumentVersion === null) throw new AgentFailure('Thiết kế chưa được duyệt.');
     const evaluation = await findLatestEvaluationForVersion(ctx.tx, option.id, project.approvedDocumentVersion);
     if (!evaluation) throw new AgentFailure('Thiếu điểm của bản đã duyệt.');
+    const scoredOn = await describeScoredOn(ctx.tx, evaluation.standardVersionId);
     const [events, users, channel, references] = await Promise.all([
       listProjectEvents(ctx.tx, project.id),
       listUsers(ctx.tx),
@@ -145,7 +146,7 @@ export const copyrightAgent = defineAgent({
           ['Created', fmt(project.createdAt)],
           ['Approved', project.approvedAt ? fmt(project.approvedAt) : '—'],
           ['Exported', fmt(exportedAt)],
-          ['Score', `${evaluation.total} of 100 (rubric v${evaluation.rubricVersion})`],
+          ['Score', `${evaluation.total} of 100 (${scoredOn})`],
         ]);
         w.heading('Tuyên bố');
         w.paragraph(`${OWNER_NAME} là chủ sở hữu thumbnail này. Thumbnail được dựng từ ${human.originalPhotos} ảnh gốc do người của ${OWNER_NAME} tải lên, qua ${human.manualEdits} thao tác tay và ${human.decisions} quyết định của người, cùng ${human.agentSteps} bước do AI agent làm theo yêu cầu và được người duyệt.`);
@@ -171,7 +172,7 @@ export const copyrightAgent = defineAgent({
         );
         if (references.length === 0) w.muted('Dự án không dùng thumbnail mẫu nào.');
         w.heading('Thumbnail đối chiếu');
-        w.paragraph(`Thumbnail của đối thủ (từ TubeIQ) và của kênh chỉ dùng để so sánh điểm theo cùng bộ tiêu chí (rubric v${RUBRIC_VERSION}). Chúng không được đưa vào thiết kế.`);
+        w.paragraph(`Ảnh tham chiếu của bộ tiêu chuẩn chủ đề chỉ dùng để so sánh điểm theo cùng bộ tiêu chí. Chúng không được đưa vào thiết kế.`);
       });
       entries.push({ path: 'reference-note.pdf', data: pdf });
     }

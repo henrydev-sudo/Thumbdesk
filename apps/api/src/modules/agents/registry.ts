@@ -29,7 +29,6 @@ type Pair = { fake: AnyAgentHandler; real?: AnyAgentHandler };
 const PAIRS: Record<ActiveAgentId, Pair> = {
   brief: { fake: fakeBrief, real: realBrief },
   cutout: { fake: fakeCutout, real: realCutout },
-  // Reads TubeIQ through the model bridge until TubeIQ has an API address.
   research: { fake: fakeResearch, real: realResearch },
   idea: { fake: fakeIdea, real: realIdea },
   layout: { fake: fakeLayout, real: realLayout },

@@ -9,6 +9,7 @@ import { filesRoutes } from './modules/files/files.routes.js';
 import { modelBridgeRoutes } from './modules/model-bridge/model-bridge.routes.js';
 import { projectsRoutes } from './modules/projects/projects.routes.js';
 import { resourcesRoutes } from './modules/resources/resources.routes.js';
+import { standardsRoutes } from './modules/standards/standards.routes.js';
 import { registerCurrentUser } from './plugins/current-user.js';
 import { registerErrorHandler } from './plugins/error-handler.js';
 
@@ -35,6 +36,7 @@ export async function buildApp(options: { logger?: boolean } = {}): Promise<Fast
       await api.register(projectsRoutes);
       await api.register(resourcesRoutes);
       await api.register(filesRoutes);
+      await api.register(standardsRoutes);
       await api.register(agentsRoutes);
       await api.register(designRoutes);
       await api.register(evaluationsRoutes);

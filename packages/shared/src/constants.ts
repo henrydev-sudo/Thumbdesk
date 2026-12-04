@@ -37,7 +37,7 @@ export type ProposalAgentId = (typeof PROPOSAL_AGENT_IDS)[number];
 export const AGENT_META: Record<AgentId, { label: string; job: string }> = {
   brief: { label: 'Brief agent', job: 'Đọc yêu cầu và tiêu đề, rút ra cảm xúc, số từ, màu chính.' },
   cutout: { label: 'Cutout agent', job: 'Cắt nền từng ảnh gốc, tách thành layer nhân vật, bối cảnh, đạo cụ.' },
-  research: { label: 'Research agent', job: 'Lấy thumbnail đối chiếu cùng chủ đề từ TubeIQ và từ kênh.' },
+  research: { label: 'Research agent', job: 'Chấm ảnh tham chiếu của chủ đề theo cùng bộ tiêu chí với thiết kế.' },
   idea: { label: 'Idea agent', job: 'Đề xuất phương án bố cục và chữ.' },
   layout: { label: 'Layout agent', job: 'Sắp xếp bố cục.' },
   text: { label: 'Text agent', job: 'Viết và dàn chữ.' },
@@ -100,6 +100,43 @@ export const RUBRIC_V1 = [
 ] as const satisfies ReadonlyArray<{ id: string; label: string; max: number; fixAgent: AgentId | null }>;
 
 export type CriterionId = (typeof RUBRIC_V1)[number]['id'];
+
+export const CRITERION_IDS = RUBRIC_V1.map((c) => c.id) as [CriterionId, ...CriterionId[]];
+
+/** Every rubric and every topic standard adds up to this. */
+export const RUBRIC_TOTAL = 100;
+
+/** Reference pictures one topic standard holds. */
+export const MAX_REFERENCES_PER_STANDARD = 24;
+
+/**
+ * Starting guidance for a new topic standard. The user rewrites it per topic; the critic and
+ * the research agent read it next to each criterion.
+ */
+export const DEFAULT_GUIDANCE: Record<CriterionId, string> = {
+  focal_point: 'Mắt người xem dừng ở một chủ thể trước tiên, không có hai thứ tranh nhau.',
+  phone_readable: 'Ở cỡ điện thoại vẫn đọc được chữ và nhận ra chủ thể.',
+  curiosity: 'Ảnh và tiêu đề cùng gợi một câu hỏi, không lặp lại nhau.',
+  contrast: 'Chủ thể tách rõ khỏi nền nhờ sáng tối hoặc màu.',
+  face_emotion: 'Có khuôn mặt với cảm xúc rõ, đủ lớn ở cỡ nhỏ.',
+  different: 'Khác các thumbnail cùng chủ đề về màu, bố cục hoặc góc nhìn.',
+  channel_style: 'Đúng font, màu và kiểu viền chữ của kênh.',
+  technical: '1280 × 720, nét, không bị nhãn thời lượng che chữ hay mặt.',
+};
+
+/** One criterion as a design is scored on it: the fixed label and fix agent, the topic's max and guidance. */
+export type RubricCriterion = { id: CriterionId; label: string; max: number; guidance: string; fixAgent: AgentId | null };
+
+/**
+ * The rubric a design is scored on. With no topic standard it is rubric v1 as built in;
+ * with one, the same 8 criteria take the standard's max points and guidance.
+ */
+export function buildRubric(criteria?: ReadonlyArray<{ id: string; max: number; guidance: string }> | null): RubricCriterion[] {
+  return RUBRIC_V1.map((c) => {
+    const own = criteria?.find((x) => x.id === c.id);
+    return { id: c.id, label: c.label, max: own ? own.max : c.max, guidance: own ? own.guidance : '', fixAgent: c.fixAgent };
+  });
+}
 
 export const ERROR_CODES = [
   'VALIDATION_FAILED',

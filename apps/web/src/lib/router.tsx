@@ -1,10 +1,14 @@
 import { useCallback, useSyncExternalStore, type AnchorHTMLAttributes, type MouseEvent } from 'react';
 
-/** Tiny history router: four screens per project do not need a routing library. */
+/** Tiny history router: four screens per project and the Standards page do not need a routing library. */
 export const SCREENS = ['resources', 'design', 'evaluate', 'export'] as const;
 export type Screen = (typeof SCREENS)[number];
 
-export type Route = { name: 'home' } | { name: 'project'; projectId: string; screen: Screen } | { name: 'not-found' };
+export type Route =
+  | { name: 'home' }
+  | { name: 'project'; projectId: string; screen: Screen }
+  | { name: 'standards'; standardId: string | null }
+  | { name: 'not-found' };
 
 function subscribe(onChange: () => void): () => void {
   window.addEventListener('popstate', onChange);
@@ -17,6 +21,8 @@ function getPath(): string {
 
 export function parseRoute(path: string): Route {
   if (path === '/' || path === '') return { name: 'home' };
+  const standards = /^\/standards(?:\/([0-9a-f-]{36}))?\/?$/.exec(path);
+  if (standards) return { name: 'standards', standardId: standards[1] ?? null };
   const match = /^\/projects\/([0-9a-f-]{36})(?:\/([a-z]+))?\/?$/.exec(path);
   if (!match?.[1]) return { name: 'not-found' };
   const screen = (match[2] ?? 'resources') as Screen;
@@ -30,7 +36,7 @@ export function useRoute(): Route {
 }
 
 export function navigate(to: string, options: { replace?: boolean } = {}): void {
-  if (to === window.location.pathname) return;
+  if (to === window.location.pathname + window.location.search) return;
   if (options.replace) window.history.replaceState(null, '', to);
   else window.history.pushState(null, '', to);
   window.dispatchEvent(new PopStateEvent('popstate'));
@@ -39,6 +45,16 @@ export function navigate(to: string, options: { replace?: boolean } = {}): void 
 
 export function screenPath(projectId: string, screen: Screen): string {
   return `/projects/${projectId}/${screen}`;
+}
+
+/** The Standards page; `from` is the project to go back to. */
+export function standardsPath(standardId?: string | null, from?: string | null): string {
+  return `/standards${standardId ? `/${standardId}` : ''}${from ? `?from=${from}` : ''}`;
+}
+
+export function useSearchParam(name: string): string | null {
+  const search = useSyncExternalStore(subscribe, () => window.location.search);
+  return new URLSearchParams(search).get(name);
 }
 
 export function Link({ href, onClick, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) {

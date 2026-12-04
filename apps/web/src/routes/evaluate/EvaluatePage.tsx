@@ -1,4 +1,4 @@
-import { APPROVAL_THRESHOLD, isCriterionGood, type AgentId, type ProjectBundle } from '@thumbdesk/shared';
+import { APPROVAL_THRESHOLD, isCriterionGood, type AgentId, type Benchmark, type ProjectBundle } from '@thumbdesk/shared';
 import { ArrowLeft, ArrowRight, CheckCircle2, Wand2 } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { errorMessage } from '@/lib/api';
@@ -22,6 +22,18 @@ import { YoutubePreview } from './youtube-preview';
 
 const STRIP: AgentId[] = ['critic', 'text', 'color', 'research', 'test'];
 
+/** Mean score per criterion over the reference pictures that have one. */
+function averageByCriterion(list: Benchmark[]): Map<string, number> {
+  const sums = new Map<string, { total: number; n: number }>();
+  for (const b of list) {
+    for (const c of b.criteria ?? []) {
+      const entry = sums.get(c.id) ?? { total: 0, n: 0 };
+      sums.set(c.id, { total: entry.total + c.score, n: entry.n + 1 });
+    }
+  }
+  return new Map([...sums].map(([id, { total, n }]) => [id, total / n]));
+}
+
 export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
   const projectId = bundle.project.id;
   const option = selectedOption(bundle);
@@ -38,6 +50,9 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
   const pending = pendingProposal(state, option?.id);
   const isBusy = agentState.isWorking || score.isPending || runAgent.isPending || runTeam.isPending || select.isPending;
   const canAct = !isBusy && !pending;
+  // Reference pictures scored on the current topic version; older rows when there is no topic.
+  const comparable = bundle.standard ? bundle.benchmarks.filter((b) => b.standardVersionId === bundle.standard?.versionId) : bundle.benchmarks;
+  const referenceAverages = averageByCriterion(comparable);
   const current = evaluations.data?.find((e) => e.optionId === option?.id);
   const evaluation = current?.evaluation ?? null;
   const isCurrent = Boolean(current?.isCurrent);
@@ -195,6 +210,8 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
         </div>
         <ScoreCard
           label={option.label}
+          standard={bundle.standard}
+          referenceAverages={referenceAverages}
           evaluation={evaluation}
           isCurrent={isCurrent}
           isLoading={evaluations.isLoading}
@@ -209,8 +226,8 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
             yours={option.document}
             yoursLabel={`Yours · option ${option.label}`}
             yourScore={total}
-            benchmarks={bundle.benchmarks}
-            isPartial={bundle.benchmarksPartial}
+            benchmarks={comparable}
+            standard={bundle.standard}
             onRefresh={() => runAgent.mutate({ agentId: 'research' })}
             canRefresh={canAct}
           />

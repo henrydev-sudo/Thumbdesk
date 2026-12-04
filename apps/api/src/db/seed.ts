@@ -1,17 +1,17 @@
 import { eq } from 'drizzle-orm';
-import { uuidv7 } from '@thumbdesk/shared';
+import { DEFAULT_GUIDANCE, RUBRIC_V1, uuidv7 } from '@thumbdesk/shared';
 import { storage } from '../deps.js';
 import { env } from '../env.js';
 import { barnPhoto, mechanicPhoto, thumbnailCard, truckPhoto } from '../lib/placeholder-images.js';
 import { saveImage } from '../modules/files/files.service.js';
 import { appendEvent } from '../modules/history/history.service.js';
 import { db, sqlClient } from './client.js';
-import { channels, ideaReferences, projects, sourceImages, users } from './schema.js';
+import { channels, ideaReferences, projects, sourceImages, standards, standardVersions, users } from './schema.js';
 
 /**
  * Development seed: the fictional channel Garage Zero (competitors TorqueLab, Apex Archive),
- * the dev user, and one sample project with six photos and two idea references.
- * No real logos or faces. Safe to run twice.
+ * the dev user, one topic standard without reference pictures, and one sample project with
+ * six photos and two idea references. No real logos or faces. Safe to run twice.
  */
 const [existing] = await db.select().from(channels).where(eq(channels.name, 'Garage Zero'));
 if (existing) {
@@ -39,8 +39,20 @@ const [channel] = await db
   .returning();
 if (!channel) throw new Error('no channel');
 
+// The user adds the reference pictures; the seed only sets up the criteria.
+const standardId = uuidv7();
+await db.insert(standards).values({ id: standardId, name: 'Car restoration', description: 'Xe cũ, nổ máy lại, phục hồi.', updatedBy: userId });
+await db.insert(standardVersions).values({
+  id: uuidv7(),
+  standardId,
+  version: 1,
+  criteria: RUBRIC_V1.map((c) => ({ id: c.id, max: c.max, guidance: DEFAULT_GUIDANCE[c.id] })),
+  updatedBy: userId,
+});
+
 const projectId = uuidv7();
 await db.insert(projects).values({
+  standardId,
   id: projectId,
   channelId: channel.id,
   fileName: 'barn-first-start',

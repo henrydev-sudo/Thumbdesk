@@ -15,12 +15,14 @@ import type { updateProjectRequestSchema } from '@thumbdesk/shared';
 import { db, type DbOrTx } from '../../db/client.js';
 import { env } from '../../env.js';
 import { AppError, notFound } from '../../lib/app-error.js';
+import { softDeleteBenchmarks } from '../agents/agents.queries.js';
+import { appendEvent } from '../history/history.service.js';
+import { loadStandard } from '../standards/standards.service.js';
 import {
   findBenchmarks,
   findChannel,
   findFirstChannel,
   findIdeaReferences,
-  findLatestRun,
   findOptions,
   findProject,
   findRecentProjects,
@@ -43,6 +45,7 @@ export function toProjectDto(row: ProjectRow): Project {
     description: row.description,
     videoTitle: row.videoTitle,
     youtubeVideoId: row.youtubeVideoId,
+    standardId: row.standardId,
     brief: row.brief ?? null,
     selectedOptionId: row.selectedOptionId,
     approvedAt: iso(row.approvedAt),
@@ -92,8 +95,34 @@ export async function updateProject(
   userId: string,
   changes: z.infer<typeof updateProjectRequestSchema>,
 ): Promise<Project> {
-  await requireProject(db, projectId);
-  const row = await updateProjectRow(db, projectId, { ...changes, updatedBy: userId });
+  const project = await requireProject(db, projectId);
+  const { standardId, ...fields } = changes;
+  if (standardId === undefined || standardId === project.standardId) {
+    const row = await updateProjectRow(db, projectId, { ...fields, updatedBy: userId });
+    return toProjectDto(row);
+  }
+  const standard = standardId ? await loadStandard(db, standardId) : null;
+  if (standardId && (!standard || standard.isDeleted)) throw notFound('Standard');
+  const row = await db.transaction(async (tx) => {
+    const wasApproved = project.approvedAt !== null;
+    const updated = await updateProjectRow(tx, projectId, {
+      ...fields,
+      standardId,
+      // Scores on another standard no longer count, so neither does an approval made with them.
+      ...(wasApproved ? { approvedAt: null, approvedBy: null, approvedOptionId: null, approvedDocumentVersion: null } : {}),
+      updatedBy: userId,
+    });
+    // The pictures scored for the old topic go; the research agent scores the new topic's.
+    await softDeleteBenchmarks(tx, projectId);
+    await appendEvent(tx, {
+      projectId,
+      actorType: 'user',
+      actorUserId: userId,
+      action: 'standard_chosen',
+      summary: `${standard ? `Chose topic standard "${standard.name}" (v${standard.version})` : 'Removed the topic standard (scored on rubric v1)'}${wasApproved ? '; approval cleared, score again' : ''}`,
+    });
+    return updated;
+  });
   return toProjectDto(row);
 }
 
@@ -127,6 +156,9 @@ export async function listBenchmarks(dbx: DbOrTx, projectId: string): Promise<Be
     metricValueBp: b.metricValueBp,
     scoreTotal: b.scoreTotal,
     rubricVersion: b.rubricVersion,
+    criteria: b.criteria,
+    standardVersionId: b.standardVersionId,
+    standardReferenceId: b.standardReferenceId,
     youtubeVideoId: b.youtubeVideoId,
     channelTitle: b.channelTitle,
     viewCount: b.viewCount,
@@ -146,27 +178,26 @@ export async function listUsers(dbx: DbOrTx): Promise<User[]> {
 
 export async function getProjectBundle(projectId: string, userId: string): Promise<ProjectBundle> {
   const project = await requireProject(db, projectId);
-  const [channel, users, sourceImages, benchmarks, ideaReferences, options, research] = await Promise.all([
+  const [channel, users, sourceImages, benchmarks, ideaReferences, options, standard] = await Promise.all([
     findChannel(db, project.channelId),
     listUsers(db),
     listSourceImages(db, projectId),
     listBenchmarks(db, projectId),
     listIdeaReferences(db, projectId),
     findOptions(db, projectId),
-    findLatestRun(db, projectId, 'research'),
+    project.standardId ? loadStandard(db, project.standardId) : Promise.resolve(null),
   ]);
   if (!channel) throw notFound('Channel');
   const me = users.find((u) => u.id === userId);
   if (!me) throw notFound('User');
-  const researchOutput = research?.output as { isPartial?: boolean } | null | undefined;
   return {
     project: toProjectDto(project),
     channel: toChannelDto(channel),
     me,
     users,
     sourceImages,
+    standard,
     benchmarks,
-    benchmarksPartial: research?.status === 'done' && researchOutput?.isPartial === true,
     ideaReferences,
     options: options.map(toOptionDto),
     limits: { maxImageBytes: env.MAX_IMAGE_BYTES, maxImagesPerZone: env.MAX_IMAGES_PER_ZONE },

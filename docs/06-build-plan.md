@@ -122,8 +122,9 @@ verifies the hash chain and the manifest hashes for a seeded project.
 
 Làm từng cái một, mỗi cái thay một agent giả:
 
-1. `research` → TubeIQ: đã làm, đọc qua MCP model bridge (chỉ dùng khi phát triển) cho tới
-   khi TubeIQ có địa chỉ API. CTR của kênh mình vẫn chờ YouTube Analytics (việc #7).
+1. `research` → chấm ảnh tham chiếu của bộ tiêu chuẩn chủ đề bằng mô hình nhìn ảnh. Bản
+   đọc TubeIQ qua MCP model bridge đã làm rồi bỏ (12/2026): anh Henry chọn tự đưa bộ tiêu
+   chuẩn và ảnh tham chiếu cho từng chủ đề (trang Standards, `01-product-spec.md` mục 3a).
 2. ~~`upload` → `thumbnails.set`~~: đã bỏ. Màn Export xuất ảnh tối ưu cho YouTube, người
    dùng tự đăng trong YouTube Studio.
 3. `test` → bộ chạy Take turns thật: đổi thumbnail theo ngày, đọc số liệu hôm trước.
@@ -146,6 +147,11 @@ Làm từng cái một, mỗi cái thay một agent giả:
 | 9 | YouTube chấp nhận loại bằng chứng nào khi xét nội dung gốc | Người phụ trách chính sách kênh | Không chặn code |
 | 10 | Có cần dấu thời gian từ bên thứ ba cho bộ hồ sơ không | Anh Henry | Không chặn |
 | 11 | Bộ tiêu chí chấm điểm và ngưỡng 75 là bản tạm, cần chuyên gia thumbnail của công ty rà lại | Anh Henry | 3 |
+
+## Ngoài phạm vi bốn màn, đã được duyệt
+
+- Trang Standards (bộ tiêu chuẩn theo chủ đề): anh Henry yêu cầu và duyệt 12/2026, dù
+  `CLAUDE.md` chỉ cho bốn màn. Spec ở `01-product-spec.md` mục 3a.
 
 ## Không làm ở bản đầu
 

@@ -1,6 +1,8 @@
 /** Every query of a project starts with ['p', projectId] so one call refreshes them all. */
 export const keys = {
   projects: ['projects'] as const,
+  standards: ['standards'] as const,
+  standard: (standardId: string) => ['standards', standardId] as const,
   project: (projectId: string) => ['p', projectId, 'bundle'] as const,
   projectAll: (projectId: string) => ['p', projectId] as const,
   agentState: (projectId: string) => ['p', projectId, 'agent-state'] as const,

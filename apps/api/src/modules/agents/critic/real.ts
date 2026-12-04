@@ -1,15 +1,15 @@
 import { z } from 'zod';
 import * as z4 from 'zod/v4';
-import { RUBRIC_V1, RUBRIC_VERSION, uuidv7, type CriterionResult, type DocumentPatch } from '@thumbdesk/shared';
+import { CRITERION_IDS, RUBRIC_VERSION, uuidv7, type CriterionResult, type DocumentPatch } from '@thumbdesk/shared';
 import { AgentFailure, defineAgent } from '../agent-types.js';
 import { insertEvaluation } from '../agents.queries.js';
 import { getTextProvider } from '../providers/index.js';
+import { resolveProjectRubric, rubricName } from '../../standards/standards.service.js';
+import { rubricText } from '../shared/rubric-text.js';
 import { agentLabel, benchmarkImages, describeLayers, describeProject, designImages, PHONE_WIDTH, SYSTEM_BASE, userRequest } from '../shared/agent-inputs.js';
 import { mainText } from '../shared/design-helpers.js';
 
 const inputSchema = z.object({ mode: z.enum(['check', 'score']).default('check'), request: z.string().optional() }).passthrough();
-
-const CRITERION_IDS = RUBRIC_V1.map((c) => c.id) as [string, ...string[]];
 
 const scoreAnswer = z4.object({
   criteria: z4.array(
@@ -28,15 +28,13 @@ const checkAnswer = z4.object({
   note: z4.string(),
 });
 
-const RUBRIC_TEXT = RUBRIC_V1.map((c) => `- ${c.id} (max ${c.max}): ${c.label}`).join('\n');
-
 type Prepared =
-  | { mode: 'score'; criteria: CriterionResult[] }
+  | { mode: 'score'; criteria: CriterionResult[]; standardVersionId: string | null; rubricName: string }
   | { mode: 'check'; patch: DocumentPatch | null; note: string; isReadable: boolean };
 
 /**
- * Real critic: a vision model scores the rendered design on the 8-criteria rubric with a
- * reason for each, and checks readability at phone size (docs/02 §1, §7).
+ * Real critic: a vision model scores the rendered design on the 8 criteria, with the topic
+ * standard's max points and guidance, and a reason for each; and checks readability at phone size (docs/02 §1, §7).
  */
 export const criticAgent = defineAgent<z.infer<typeof inputSchema>, { evaluationId?: string; total?: number }, Prepared>({
   id: 'critic',
@@ -49,21 +47,22 @@ export const criticAgent = defineAgent<z.infer<typeof inputSchema>, { evaluation
     const { images } = await designImages(doc, ctx, `Option ${ctx.option.label}`);
     const project = await describeProject(ctx);
     if (input.mode === 'score') {
+      const rubric = await resolveProjectRubric(ctx.tx, ctx.project.standardId);
       const benchmarks = await benchmarkImages(ctx);
       const answer = await getTextProvider().generate({
         purpose: 'critic.score',
         system: `${SYSTEM_BASE}\nYou are the critic agent. You score thumbnails honestly against a fixed rubric; a weak design must get a low score.`,
         images: [...images, ...benchmarks],
-        prompt: `${project}\n\nScore the design on every criterion of rubric v${RUBRIC_VERSION}, using whole numbers from 0 to the criterion's max:\n${RUBRIC_TEXT}\n\nJudge readability on the phone-size picture. Compare with the benchmark pictures for "different" when there are any. Give each criterion one short reason in Vietnamese that names what you see, so the user knows what to fix. Return each criterion exactly once.`,
+        prompt: `${project}\n\nScore the design on every criterion of ${rubricName(rubric)}, using whole numbers from 0 to the criterion's max, and follow each criterion's guidance for this topic:\n${rubricText(rubric.criteria)}\n\nJudge readability on the phone-size picture. Compare with the reference pictures for "different" when there are any. Give each criterion one short reason in Vietnamese that names what you see, so the user knows what to fix. Return each criterion exactly once.`,
         schema: scoreAnswer,
         effort: 'high',
       });
-      const criteria = RUBRIC_V1.map((c): CriterionResult => {
+      const criteria = rubric.criteria.map((c): CriterionResult => {
         const found = answer.criteria.find((a) => a.id === c.id);
         if (!found || !found.reason.trim()) throw new AgentFailure('Critic trả điểm thiếu tiêu chí hoặc thiếu lý do. Chạy lại.');
         return { id: c.id, label: c.label, max: c.max, score: Math.max(0, Math.min(c.max, found.score)), reason: found.reason.trim(), fixAgent: c.fixAgent };
       });
-      return { mode: 'score', criteria };
+      return { mode: 'score', criteria, standardVersionId: rubric.standardVersionId, rubricName: rubricName(rubric) };
     }
     const text = mainText(doc);
     const answer = await getTextProvider().generate({
@@ -88,6 +87,7 @@ export const criticAgent = defineAgent<z.infer<typeof inputSchema>, { evaluation
         optionId: ctx.option.id,
         documentVersion: ctx.option.documentVersion,
         rubricVersion: RUBRIC_VERSION,
+        standardVersionId: prepared.standardVersionId,
         criteria: prepared.criteria,
         total,
         updatedBy: 'system',
@@ -95,7 +95,7 @@ export const criticAgent = defineAgent<z.infer<typeof inputSchema>, { evaluation
       return {
         resultNote: `Option ${ctx.option.label}: ${total}/100`,
         output: { evaluationId: row.id, total },
-        event: { summary: `Scored option ${ctx.option.label}: ${total} of 100 on 8 criteria (rubric v${RUBRIC_VERSION})`, optionId: ctx.option.id },
+        event: { summary: `Scored option ${ctx.option.label}: ${total} of 100 on 8 criteria (${prepared.rubricName})`, optionId: ctx.option.id },
       };
     }
     return {

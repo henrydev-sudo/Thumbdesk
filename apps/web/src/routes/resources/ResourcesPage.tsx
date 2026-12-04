@@ -7,10 +7,10 @@ import { latestRun, useAgentState, useRunAgent, useRunTeam } from '@/data/use-ag
 import { AgentCard, agentStatus } from '@/components/agent-card';
 import { Button } from '@/components/ui/button';
 import { Banner, SkeletonRows } from '@/components/ui/feedback';
-import { BenchmarksCard } from './benchmarks-card';
 import { DescribeCard, type DescribeDraft } from './describe-card';
 import { IdeaReferencesCard } from './idea-references-card';
 import { SourceImagesCard } from './source-images-card';
+import { TopicStandardCard } from './topic-standard-card';
 import { useUpdateProject } from './useResources';
 
 const STEP_AGENTS = TEAMS.create;
@@ -97,7 +97,7 @@ export function ResourcesPage({ bundle }: { bundle: ProjectBundle }) {
         <div className="grid grid-cols-2 gap-4">
           <DescribeCard bundle={bundle} draft={draft} onDraft={setDraft} />
           <SourceImagesCard bundle={bundle} disabled={isBusy} />
-          <BenchmarksCard bundle={bundle} onResearch={() => void run('research')} isResearching={state?.runningAgentId === 'research'} canRun={!isBusy} />
+          <TopicStandardCard bundle={bundle} onResearch={() => void run('research')} isResearching={state?.runningAgentId === 'research'} canRun={!isBusy} />
           <IdeaReferencesCard bundle={bundle} disabled={isBusy} />
         </div>
       </div>

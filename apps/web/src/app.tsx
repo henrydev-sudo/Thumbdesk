@@ -12,6 +12,7 @@ import { ResourcesPage } from '@/routes/resources/ResourcesPage';
 const DesignPage = lazy(() => import('@/routes/design/DesignPage').then((m) => ({ default: m.DesignPage })));
 const EvaluatePage = lazy(() => import('@/routes/evaluate/EvaluatePage').then((m) => ({ default: m.EvaluatePage })));
 const ExportPage = lazy(() => import('@/routes/export/ExportPage').then((m) => ({ default: m.ExportPage })));
+const StandardsPage = lazy(() => import('@/routes/standards/StandardsPage').then((m) => ({ default: m.StandardsPage })));
 
 function ScreenSkeleton() {
   return (
@@ -102,6 +103,13 @@ function ProjectShell({ projectId, screen }: { projectId: string; screen: Screen
 export function App() {
   const route = useRoute();
   if (route.name === 'home') return <Home />;
+  if (route.name === 'standards') {
+    return (
+      <Suspense fallback={<ScreenSkeleton />}>
+        <StandardsPage standardId={route.standardId} />
+      </Suspense>
+    );
+  }
   if (route.name === 'not-found') {
     return (
       <FullScreenMessage>

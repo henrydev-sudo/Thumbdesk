@@ -3,6 +3,7 @@ import { bigint, boolean, check, integer, jsonb, pgTable, text, timestamp, uniqu
 import type {
   AgentId,
   Brief,
+  CriterionId,
   CriterionResult,
   DesignDocument,
   DocumentPatch,
@@ -10,6 +11,7 @@ import type {
   Manifest,
   Proposal,
   PsdOptions,
+  StandardCriterion,
   YoutubeImageOptions,
 } from '@thumbdesk/shared';
 import { DEFAULT_YOUTUBE_OPTIONS } from '@thumbdesk/shared';
@@ -37,6 +39,45 @@ export const channels = pgTable('channels', {
   styleNotes: text('style_notes').notNull().default(''),
 });
 
+/** A topic standard: how thumbnails on one topic are scored, and pictures to compare with. */
+export const standards = pgTable('standards', {
+  ...audit,
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  deletedAt: ts('deleted_at'),
+});
+
+/**
+ * The criteria of a topic standard. Rows are never changed: saving the criteria adds a new
+ * version, so an evaluation always points at the exact maxes and guidance it was scored on.
+ */
+export const standardVersions = pgTable(
+  'standard_versions',
+  {
+    ...audit,
+    standardId: uuid('standard_id').notNull().references(() => standards.id),
+    version: integer('version').notNull(),
+    criteria: jsonb('criteria').$type<StandardCriterion[]>().notNull(),
+  },
+  (t) => [uniqueIndex('standard_versions_unique').on(t.standardId, t.version)],
+);
+
+/** Reference pictures of a topic standard, uploaded by the user, with the real results they know. */
+export const standardReferences = pgTable(
+  'standard_references',
+  {
+    ...audit,
+    standardId: uuid('standard_id').notNull().references(() => standards.id),
+    fileId: uuid('file_id').notNull().references(() => files.id),
+    label: text('label').notNull(),
+    channelTitle: text('channel_title'),
+    viewCount: bigint('view_count', { mode: 'number' }),
+    ctrBp: integer('ctr_bp'),
+    deletedAt: ts('deleted_at'),
+  },
+  (t) => [index('standard_references_standard_idx').on(t.standardId)],
+);
+
 export const projects = pgTable('projects', {
   ...audit,
   channelId: uuid('channel_id').notNull().references(() => channels.id),
@@ -44,6 +85,7 @@ export const projects = pgTable('projects', {
   description: text('description').notNull().default(''),
   videoTitle: text('video_title').notNull().default(''),
   youtubeVideoId: text('youtube_video_id'),
+  standardId: uuid('standard_id').references(() => standards.id),
   brief: jsonb('brief').$type<Brief>(),
   selectedOptionId: uuid('selected_option_id'),
   approvedAt: ts('approved_at'),
@@ -90,13 +132,16 @@ export const benchmarks = pgTable(
   {
     ...audit,
     projectId: uuid('project_id').notNull().references(() => projects.id),
-    source: text('source', { enum: ['tubeiq', 'own_channel'] }).notNull(),
+    source: text('source', { enum: ['standard', 'tubeiq', 'own_channel'] }).notNull(),
     label: text('label').notNull(),
     thumbnailFileId: uuid('thumbnail_file_id').notNull().references(() => files.id),
-    metricKind: text('metric_kind', { enum: ['views_multiple', 'ctr'] }).notNull(),
-    metricValueBp: integer('metric_value_bp').notNull(),
+    metricKind: text('metric_kind', { enum: ['views_multiple', 'ctr'] }),
+    metricValueBp: integer('metric_value_bp'),
     scoreTotal: integer('score_total'),
     rubricVersion: integer('rubric_version'),
+    criteria: jsonb('criteria').$type<Array<{ id: CriterionId; score: number }>>(),
+    standardVersionId: uuid('standard_version_id').references(() => standardVersions.id),
+    standardReferenceId: uuid('standard_reference_id').references(() => standardReferences.id),
     /** The video on YouTube, when the benchmark is a real video (TubeIQ). */
     youtubeVideoId: text('youtube_video_id'),
     channelTitle: text('channel_title'),
@@ -213,6 +258,7 @@ export const evaluations = pgTable(
     optionId: uuid('option_id').notNull().references(() => designOptions.id),
     documentVersion: integer('document_version').notNull(),
     rubricVersion: integer('rubric_version').notNull(),
+    standardVersionId: uuid('standard_version_id').references(() => standardVersions.id),
     criteria: jsonb('criteria').$type<CriterionResult[]>().notNull(),
     total: integer('total').notNull(),
   },

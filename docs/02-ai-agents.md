@@ -8,7 +8,7 @@ Mười ba agent, mỗi agent một việc. Người dùng chỉ đưa yêu cầ
 |---|---|---|---|---|---|
 | `brief` | 1 | Đọc mô tả và tiêu đề, rút thành brief | mô tả, tiêu đề, kênh | `Brief`: cảm xúc, số từ tối đa, màu chính, thứ bắt buộc có | Gõ mô tả |
 | `cutout` | 1 | Tách nền ảnh gốc, xếp vào nhóm layer | ảnh gốc | ảnh đã tách nền + mask, ảnh gốc giữ nguyên | Tải ảnh |
-| `research` | 1, 3 | Lấy thumbnail đối chiếu và chỉ số | kênh, chủ đề | danh sách `Benchmark` từ TubeIQ và từ kênh | Không |
+| `research` | 1, 3 | Chấm ảnh tham chiếu của chủ đề theo cùng bộ tiêu chí | bộ tiêu chuẩn của dự án, ảnh tham chiếu | danh sách `Benchmark` kèm điểm từng tiêu chí | Không |
 | `idea` | 1, 2 | Đề xuất phương án bố cục và chữ | brief, layer, benchmark, mẫu ý tưởng | 3 `DesignOption` (bước 1) hoặc 1 đề xuất đổi phương án (bước 2) | Chọn 1 |
 | `layout` | 2 | Sắp bố cục | thiết kế hiện tại | đề xuất đổi vị trí, cỡ, lật bố cục | Keep / Discard |
 | `text` | 2, 3 | Viết và dàn chữ | thiết kế, brief | đề xuất đổi nội dung, cỡ, vị trí chữ | Keep / Discard |
@@ -100,11 +100,14 @@ giả bằng agent thật mà không đổi giao diện.
   không ghép hình ảnh của mẫu vào thiết kế.
 - Agent `cutout` không sửa ảnh gốc; kết quả là file mới trỏ về ảnh gốc.
 - Agent `critic` phải trả lý do cho từng tiêu chí; điểm không có lý do bị coi là lỗi.
-- Agent `research` chỉ chép số liệu từ TubeIQ. Mô hình không tính hay ước lượng số nào:
-  code kiểm mã video và số view, rồi tự tính "× view" = view của video chia view trung vị
-  của các video gần đây trên kênh đó. TubeIQ không có CTR. Mô hình chấm ảnh thumbnail theo
-  cùng bộ tiêu chí, không được xem tiêu đề và số view. Mẫu của agent giả ghi rõ là mẫu giả
-  lập (`isSimulated`).
-- Khi `research` lỗi trong đội "Create with AI" (TubeIQ không trả lời, quá ít video), thẻ
-  research báo lỗi, thumbnail đối chiếu cũ giữ nguyên và đội vẫn làm tiếp các bước sau.
+- Agent `research` không lấy ảnh hay số liệu ở đâu cả: ảnh tham chiếu và kết quả thật
+  (kênh, lượt xem, CTR) do người dùng đưa vào bộ tiêu chuẩn của chủ đề. Mô hình chỉ chấm
+  ảnh theo 8 tiêu chí với điểm tối đa và hướng dẫn của chủ đề, không được xem tên ảnh và
+  số liệu. Code giữ điểm trong khoảng 0 đến tối đa; ảnh thiếu tiêu chí không có tổng. Điểm
+  của agent giả ghi rõ là giả lập (`isSimulated`).
+- `critic` chấm theo bộ tiêu chuẩn của dự án ở phiên bản mới nhất và ghi `standardVersionId`
+  vào lần chấm. Dự án chưa chọn chủ đề thì chấm bằng bộ tiêu chí mặc định v1.
+- Khi `research` lỗi trong đội "Create with AI" (mô hình không trả lời), thẻ research báo
+  lỗi, điểm ảnh tham chiếu cũ giữ nguyên và đội vẫn làm tiếp các bước sau. Dự án chưa chọn
+  chủ đề hoặc chủ đề chưa có ảnh thì research xong ngay và nói rõ lý do.
 - Mọi thứ agent tạo ra mang `provenance.origin = 'agent'` và `agentId`. Không đổi được.

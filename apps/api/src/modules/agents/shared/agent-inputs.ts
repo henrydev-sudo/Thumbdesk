@@ -101,15 +101,20 @@ export async function designImages(doc: DesignDocument, ctx: AgentContext, what 
   };
 }
 
-/** Up to `limit` competitor and own-channel thumbnails with their numbers. */
+/** Up to `limit` scored reference pictures, best first, with the real results the user entered. */
 export async function benchmarkImages(ctx: AgentContext, limit = 4): Promise<ProviderImage[]> {
   const picked = [...ctx.benchmarks].sort((a, b) => (b.scoreTotal ?? 0) - (a.scoreTotal ?? 0)).slice(0, limit);
   const out: ProviderImage[] = [];
   for (const b of picked) {
     const { row, data } = await readFileBytes(ctx.tx, ctx.storage, b.thumbnailFileId);
-    const metric = b.metricKind === 'ctr' ? `CTR ${(b.metricValueBp / 100).toFixed(1)}%` : `${(b.metricValueBp / 10000).toFixed(1)}× the channel's usual views`;
+    const results = [
+      b.metricKind === 'ctr' && b.metricValueBp !== null ? `CTR ${(b.metricValueBp / 100).toFixed(1)}%` : null,
+      b.metricKind === 'views_multiple' && b.metricValueBp !== null ? `${(b.metricValueBp / 10000).toFixed(1)}× the channel's usual views` : null,
+      b.viewCount !== null ? `${b.viewCount} views` : null,
+    ].filter(Boolean);
+    const kind = b.source === 'standard' ? 'topic reference' : b.isSimulated ? 'made-up sample' : b.source === 'tubeiq' ? 'competitor' : 'our channel';
     const mediaType = row.mimeType === 'image/jpeg' || row.mimeType === 'image/webp' ? row.mimeType : 'image/png';
-    out.push({ caption: `Benchmark (${b.isSimulated ? 'made-up sample' : b.source === 'tubeiq' ? 'competitor' : 'our channel'}) "${b.label}", ${metric}:`, mediaType, data });
+    out.push({ caption: `Reference (${kind}) "${b.label}"${results.length > 0 ? `, ${results.join(', ')}` : ''}:`, mediaType, data });
   }
   return out;
 }

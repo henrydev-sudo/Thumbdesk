@@ -40,9 +40,12 @@ Bốn thẻ, xếp lưới 2 × 2, cột phải là đội agent của bước n
 2. **Source images, by layer.** Ba vùng thả ảnh: Character, Background, Props. Mỗi vùng
    tối đa 4 ảnh ở bản thử; bản thật đề xuất giới hạn 12 ảnh mỗi vùng, mỗi ảnh tối đa 25 MB (con số tạm, chỉnh được),
    nhận JPG, PNG, WebP. Ảnh gốc được lưu nguyên vẹn (xem luật "Originals are immutable").
-3. **Benchmark thumbnails.** Thumbnail đối chiếu chất lượng, mỗi cái kèm một chỉ số và
-   nguồn: đối thủ lấy từ TubeIQ (số view so với trung bình kênh), kênh của mình lấy từ
-   YouTube (CTR). Nút "Get more from TubeIQ" lấy thêm.
+3. **Topic standard.** Người dùng chọn chủ đề của thumbnail từ danh sách bộ tiêu chuẩn
+   (trang Standards, mục 3a). Chủ đề quyết định điểm tối đa và hướng dẫn chấm của 8 tiêu
+   chí, và mang theo ảnh tham chiếu của chủ đề. Thẻ hiện ảnh tham chiếu kèm điểm Research
+   agent chấm, kênh, lượt xem, CTR nếu đã nhập. Nút "Score references" / "Score again" chạy
+   Research agent. Không chọn chủ đề thì chấm bằng bộ tiêu chí mặc định v1, không có ảnh
+   tham chiếu. Đổi chủ đề thì điểm cũ hết hiệu lực; dự án đã duyệt phải chấm và duyệt lại.
 4. **Idea references.** Thumbnail mẫu để học ý tưởng. Mỗi mẫu bắt buộc có một dòng ghi
    "học điều gì" (bố cục, kiểu chữ, màu). AI không được sao chép hình ảnh của mẫu.
 
@@ -56,14 +59,39 @@ Bốn thẻ, xếp lưới 2 × 2, cột phải là đội agent của bước n
 - Trống: chưa có ảnh nào, vùng thả ảnh hiện một câu hướng dẫn và nút chọn file.
 - Đang tải ảnh: thanh tiến độ trên từng ảnh.
 - Lỗi: ảnh sai định dạng hoặc quá lớn thì báo ngay tại ảnh đó, nói rõ lý do và giới hạn.
-- Thiếu: không lấy được dữ liệu TubeIQ thì hiện dải báo "Không lấy được thumbnail đối
-  thủ. Thử lại" và vẫn cho đi tiếp bằng thumbnail của kênh.
+- Thiếu: chủ đề chưa có ảnh tham chiếu, hoặc có ảnh chưa được chấm theo phiên bản tiêu chí
+  hiện tại, thì thẻ 3 nói rõ và chỉ nút cần bấm. Vẫn đi tiếp được khi chưa có ảnh tham chiếu.
 - Một agent lỗi: thẻ agent hiện Failed kèm lý do và nút Run again; các agent sau nó dừng.
 
 **Nghiệm thu:**
 - Không bấm được "Create with AI" khi chưa có mô tả hoặc chưa có ảnh nào.
 - Sau khi tải lên, ảnh gốc có sha256 và thời điểm tải trong cơ sở dữ liệu.
 - Mẫu ý tưởng không có dòng "học điều gì" thì không lưu được.
+
+## 3a. Trang Standards (ngoài bốn màn)
+
+Anh Henry duyệt thêm trang này ngoài phạm vi bốn màn của `CLAUDE.md` (12/2026). Mở từ nút
+"Standards" trên thanh trên cùng hoặc "Manage standards" ở thẻ 3.
+
+**Việc:** giữ bộ tiêu chuẩn chấm thumbnail cho từng chủ đề.
+
+- Cột trái: danh sách chủ đề (tên, phiên bản, số ảnh tham chiếu) và ô "New topic".
+- **Scoring criteria:** luôn đủ 8 tiêu chí của mục 5, nhãn không đổi. Mỗi chủ đề đặt điểm
+  tối đa riêng (tổng phải bằng 100) và một câu hướng dẫn chấm riêng. Critic agent và
+  Research agent đọc hướng dẫn khi chấm. Nút chính "Save as version N" lưu thành phiên bản
+  mới; phiên bản cũ không bao giờ đổi, nên mỗi lần chấm luôn trỏ đúng bộ điểm đã dùng. Điểm
+  chấm theo phiên bản cũ hiện là "đã cũ, chấm lại".
+- **Reference pictures:** tối đa 24 thumbnail tốt của chủ đề do người dùng tải lên. Mỗi ảnh
+  có tên, và kênh, lượt xem, CTR không bắt buộc. Không nhập thì cột Real result ở màn
+  Evaluate để trống.
+- Bỏ một chủ đề khỏi danh sách: dự án đã chọn chủ đề đó vẫn đọc được, nhưng không chọn mới
+  được nữa.
+
+**Nghiệm thu:**
+- Không lưu được bộ tiêu chí có tổng khác 100 hoặc thiếu tiêu chí, kể cả khi gọi thẳng API.
+- Ngưỡng duyệt vẫn là 75/100 với mọi chủ đề.
+- Lưu tiêu chí mới hay đổi chủ đề của dự án làm điểm cũ hết hiệu lực; API không cho duyệt
+  bằng điểm chấm theo chủ đề hoặc phiên bản khác.
 
 ## 4. Màn 2 · Design
 
@@ -123,10 +151,12 @@ Bên dưới ba cột:
 - **Cột giữa · Score:** tổng điểm trên 100, nhãn Pass hoặc Below 75, và tám tiêu chí. Mỗi
   tiêu chí có điểm, thanh mức, một câu giải thích lý do. Tiêu chí sửa được có nút
   "Fix with AI".
-- **Cột phải:** bảng so với thumbnail đối chiếu (cùng bộ tiêu chí, kèm chỉ số thật của
-  từng cái và thứ hạng của bản đang xét); thẻ A/B test.
+- **Cột phải:** bảng so với ảnh tham chiếu của chủ đề (cùng bộ tiêu chí và phiên bản, kèm
+  CTR hoặc lượt xem người dùng nhập, và thứ hạng của bản đang xét); thẻ A/B test. Ở cột
+  giữa, mỗi tiêu chí còn hiện điểm trung bình của ảnh tham chiếu ("refs") để so từng tiêu chí.
 
-**Bộ tiêu chí (phiên bản 1, tổng 100):**
+**Bộ tiêu chí mặc định (phiên bản 1, tổng 100).** Bộ tiêu chuẩn của chủ đề giữ 8 tiêu chí
+này và đổi điểm tối đa, hướng dẫn chấm (mục 3a):
 
 | # | Tiêu chí | Điểm tối đa | Sửa bằng agent |
 |---|---|---|---|

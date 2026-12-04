@@ -1,7 +1,6 @@
 import { and, asc, desc, eq, isNull } from 'drizzle-orm';
 import type { DbOrTx } from '../../db/client.js';
 import {
-  agentRuns,
   benchmarks,
   channels,
   designOptions,
@@ -86,14 +85,4 @@ export async function findIdeaReferences(db: DbOrTx, projectId: string) {
 
 export async function findOptions(db: DbOrTx, projectId: string): Promise<OptionRow[]> {
   return db.select().from(designOptions).where(eq(designOptions.projectId, projectId)).orderBy(asc(designOptions.label));
-}
-
-export async function findLatestRun(db: DbOrTx, projectId: string, agentId: string) {
-  const [row] = await db
-    .select()
-    .from(agentRuns)
-    .where(and(eq(agentRuns.projectId, projectId), eq(agentRuns.agentId, agentId as never)))
-    .orderBy(desc(agentRuns.createdAt))
-    .limit(1);
-  return row;
 }

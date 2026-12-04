@@ -49,15 +49,18 @@ type DesignDocument = { width: 1280; height: 720; layers: Layer[] }; // layers[0
 | Bảng | Cột chính | Ghi chú |
 |---|---|---|
 | `channels` | `name`, `youtube_channel_id`, `style_notes` | Kênh đang làm thumbnail |
-| `projects` | `channel_id`, `file_name`, `description`, `video_title`, `youtube_video_id`, `brief` (jsonb), `selected_option_id`, `approved_at`, `approved_by` | Một dự án là một thumbnail |
+| `projects` | `channel_id`, `file_name`, `description`, `video_title`, `youtube_video_id`, `standard_id`, `brief` (jsonb), `selected_option_id`, `approved_at`, `approved_by` | Một dự án là một thumbnail. `standard_id` null nghĩa là bộ tiêu chí mặc định v1 |
+| `standards` | `name`, `description`, `deleted_at` | Bộ tiêu chuẩn của một chủ đề |
+| `standard_versions` | `standard_id`, `version`, `criteria` (jsonb: 8 × `{ id, max, guidance }`, tổng `max` = 100) | Không sửa, không xoá (trigger chặn). Lưu tiêu chí mới là thêm một phiên bản |
+| `standard_references` | `standard_id`, `file_id`, `label`, `channel_title`, `view_count`, `ctr_bp`, `deleted_at` | Ảnh tham chiếu người dùng tải lên; kênh, lượt xem, CTR không bắt buộc |
 | `files` | `storage_key`, `mime_type`, `byte_size`, `sha256`, `width`, `height` | Mọi file nhị phân. Không sửa, không ghi đè |
 | `source_images` | `project_id`, `file_id`, `layer_kind` (`character` \| `background` \| `prop`), `original_file_name`, `cutout_file_id`, `mask_file_id` | Ảnh gốc và kết quả tách nền |
-| `benchmarks` | `project_id`, `source` (`tubeiq` \| `own_channel`), `label`, `thumbnail_file_id`, `metric_kind` (`views_multiple` \| `ctr`), `metric_value_bp`, `score_total`, `youtube_video_id`, `channel_title`, `view_count`, `is_simulated` | Chỉ số lưu dạng số nguyên phần vạn. `views_multiple` = view chia view trung vị của kênh. `is_simulated` đánh dấu mẫu của agent giả |
+| `benchmarks` | `project_id`, `source` (`standard`; `tubeiq` \| `own_channel` là dòng cũ), `label`, `thumbnail_file_id`, `metric_kind` (`views_multiple` \| `ctr`, null khi chưa nhập), `metric_value_bp`, `score_total`, `criteria` (jsonb: điểm từng tiêu chí), `standard_version_id`, `standard_reference_id`, `channel_title`, `view_count`, `is_simulated` | Ảnh tham chiếu của chủ đề đã được chấm cho dự án. Chỉ số lưu dạng số nguyên phần vạn. `is_simulated` đánh dấu điểm của agent giả |
 | `idea_references` | `project_id`, `file_id`, `learn_note` (bắt buộc) | Mẫu ý tưởng |
 | `design_options` | `project_id`, `label` (`A` \| `B` \| `C`), `document` (jsonb), `document_version` | Ba phương án |
 | `design_events` | `option_id`, `seq`, `actor_type` (`user` \| `agent`), `actor_user_id`, `agent_id`, `action`, `summary`, `patch` (jsonb), `approved_by`, `prev_hash`, `hash` | Chỉ thêm, không sửa, không xoá |
 | `agent_runs` | `project_id`, `agent_id`, `status` (`idle` \| `running` \| `done` \| `failed`), `input` (jsonb), `output` (jsonb), `proposal` (jsonb), `decision` (`kept` \| `discarded`), `decided_by`, `error_message`, `started_at`, `finished_at` | Mỗi lần agent chạy |
-| `evaluations` | `option_id`, `document_version`, `rubric_version`, `criteria` (jsonb), `total` | Mỗi lần chấm là một dòng mới |
+| `evaluations` | `option_id`, `document_version`, `rubric_version`, `standard_version_id`, `criteria` (jsonb), `total` | Mỗi lần chấm là một dòng mới. Điểm chỉ còn hiệu lực khi `document_version` và `standard_version_id` khớp với hiện tại |
 | `ab_tests` | `project_id`, `method` (`take_turns` \| `youtube_test`), `option_a_id`, `option_b_id`, `option_c_id`, `duration_days`, `status`, `is_simulated`, `started_at`, `finished_at`, `winner_option_id`, `results_entered_at` | |
 | `ab_test_arms` | `ab_test_id`, `option_id`, `image_file_id`, `watch_time_share_bp`, `impressions`, `ctr_bp` | YouTube test: ảnh cho từng phương án và kết quả người dùng nhập |
 | `ab_test_days` | `ab_test_id`, `day`, `option_id`, `impressions`, `ctr_bp`, `watch_time_share_bp` | Số liệu từng ngày |
@@ -81,11 +84,25 @@ qua Zod. Tiền tố `/api`.
 |---|---|---|
 | POST | `/projects` | Tạo dự án |
 | GET | `/projects/:id` | Lấy dự án kèm tài nguyên |
-| PATCH | `/projects/:id` | Sửa mô tả, tiêu đề, video |
+| PATCH | `/projects/:id` | Sửa mô tả, tiêu đề, video, `standardId` (đổi chủ đề: xoá điểm ảnh tham chiếu cũ, bỏ duyệt nếu đã duyệt, ghi lịch sử) |
 | POST | `/projects/:id/source-images` | Tải ảnh gốc (multipart), tham số `layerKind` |
 | DELETE | `/source-images/:id` | Gỡ ảnh khỏi dự án (xoá mềm, file gốc vẫn giữ) |
 | POST | `/projects/:id/idea-references` | Thêm mẫu ý tưởng, bắt buộc `learnNote` |
-| GET | `/projects/:id/benchmarks` | Danh sách thumbnail đối chiếu |
+| GET | `/projects/:id/benchmarks` | Ảnh tham chiếu đã chấm của dự án |
+
+**Bộ tiêu chuẩn theo chủ đề**
+
+| Phương thức | Đường dẫn | Việc |
+|---|---|---|
+| GET | `/standards` | Danh sách chủ đề (phiên bản mới nhất, số ảnh) |
+| POST | `/standards` | `{ name, description? }`; tạo phiên bản 1 từ điểm mặc định |
+| GET | `/standards/:id` | Chủ đề ở phiên bản mới nhất, kèm ảnh tham chiếu |
+| PATCH | `/standards/:id` | Đổi tên, mô tả |
+| DELETE | `/standards/:id` | Bỏ khỏi danh sách (xoá mềm) |
+| POST | `/standards/:id/versions` | `{ criteria }`: 8 tiêu chí, tổng 100; thêm một phiên bản |
+| POST | `/standards/:id/references` | `{ fileId, label, channelTitle?, viewCount?, ctrBp? }`; ảnh tải trước qua `POST /files` |
+| PATCH | `/standard-references/:id` | Sửa tên, kênh, lượt xem, CTR |
+| DELETE | `/standard-references/:id` | Bỏ ảnh khỏi chủ đề (file vẫn giữ) |
 
 **Agent**
 
@@ -136,8 +153,6 @@ tải lại rồi áp lại.
 
 | Hệ thống | Dùng để | Ghi chú |
 |---|---|---|
-| TubeIQ | Video cùng chủ đề và số view, để làm thumbnail đối chiếu | Nội bộ. Chỉ đọc. Hiện đọc qua MCP trong phiên Claude Code (model bridge) vì chưa có địa chỉ API. Không có CTR |
-| YouTube image host (`i.ytimg.com`) | Tải ảnh thumbnail của video đối chiếu | Chỉ dựng URL từ mã video đã kiểm, không nhận URL từ câu trả lời của mô hình |
 | YouTube Data API v3 | `thumbnails.set` để đổi thumbnail khi chạy A/B Take turns | Khoảng 50 đơn vị quota mỗi lần; có giới hạn số lần đặt, lỗi `uploadRateLimitExceeded`. Không dùng để đăng thumbnail khi xuất |
 | YouTube Analytics API | CTR hiển thị thumbnail, watch time theo ngày | Có metric `videoThumbnailImpressionsClickRate`; phải thử xem lấy được theo ngày, theo video không |
 | Nhà cung cấp AI | Tách nền, tạo ảnh, mô hình ngôn ngữ | Chưa chốt |

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, errorMessage } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { formatDateTime } from '@/lib/format';
-import { Link, navigate, screenPath, SCREENS, type Screen } from '@/lib/router';
+import { Link, navigate, screenPath, SCREENS, standardsPath, type Screen } from '@/lib/router';
 import { useRecentProjects } from '@/data/use-project';
 import { keys } from '@/data/keys';
 
@@ -118,6 +118,9 @@ export function AppBar({ projectId, fileName, screen, userInitials, userName }: 
           );
         })}
       </nav>
+      <Link href={standardsPath(null, projectId)} className="flex h-8 items-center rounded px-3 text-sm text-text-2 hover:bg-surface-2 hover:text-text">
+        Standards
+      </Link>
       <div className="flex items-center gap-2" title={userName}>
         <span className="text-xs text-text-2">{userName}</span>
         <span className="flex h-8 w-8 items-center justify-center rounded-full border border-border-strong bg-surface-2 text-xs font-semibold" aria-hidden>

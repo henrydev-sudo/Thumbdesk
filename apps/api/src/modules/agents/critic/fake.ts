@@ -5,6 +5,7 @@ import { insertEvaluation } from '../agents.queries.js';
 import { mainText } from '../shared/design-helpers.js';
 import { findChannel } from '../../projects/projects.queries.js';
 import { scoreDocument } from './scoring.js';
+import { resolveProjectRubric, rubricName } from '../../standards/standards.service.js';
 
 const inputSchema = z.object({ mode: z.enum(['check', 'score']).default('check') }).passthrough();
 
@@ -22,7 +23,8 @@ export const criticAgent = defineAgent({
     if (!doc || !ctx.option) throw new AgentFailure('Chưa có thiết kế để chấm.');
     if (input.mode === 'score') {
       const channel = await findChannel(ctx.tx, ctx.project.channelId);
-      const criteria = scoreDocument(ctx.option.label, doc, ctx.sourceImages, channel?.name ?? 'kênh');
+      const rubric = await resolveProjectRubric(ctx.tx, ctx.project.standardId);
+      const criteria = scoreDocument(ctx.option.label, doc, ctx.sourceImages, channel?.name ?? 'kênh', rubric.criteria);
       if (criteria.some((c) => !c.reason.trim())) throw new AgentFailure('Critic trả điểm thiếu lý do.');
       const total = criteria.reduce((sum, c) => sum + c.score, 0);
       const row = await insertEvaluation(ctx.tx, {
@@ -30,6 +32,7 @@ export const criticAgent = defineAgent({
         optionId: ctx.option.id,
         documentVersion: ctx.option.documentVersion,
         rubricVersion: RUBRIC_VERSION,
+        standardVersionId: rubric.standardVersionId,
         criteria,
         total,
         updatedBy: 'system',
@@ -37,7 +40,7 @@ export const criticAgent = defineAgent({
       return {
         resultNote: `Option ${ctx.option.label}: ${total}/100`,
         output: { evaluationId: row.id, total },
-        event: { summary: `Scored option ${ctx.option.label}: ${total} of 100 on 8 criteria (rubric v${RUBRIC_VERSION})`, optionId: ctx.option.id },
+        event: { summary: `Scored option ${ctx.option.label}: ${total} of 100 on 8 criteria (${rubricName(rubric)})`, optionId: ctx.option.id },
       };
     }
     const text = mainText(doc);

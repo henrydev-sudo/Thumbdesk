@@ -1,4 +1,4 @@
-import { RUBRIC_V1, type CriterionResult, type DesignDocument, type OptionLabel, type SourceImage } from '@thumbdesk/shared';
+import { RUBRIC_V1, type CriterionResult, type DesignDocument, type OptionLabel, type RubricCriterion, type SourceImage } from '@thumbdesk/shared';
 import { adjustment, characterLayer, imageSize, mainText } from '../shared/design-helpers.js';
 
 /** Seed scores from the prototype: A 81, B 84, C 72. */
@@ -10,9 +10,10 @@ const BASE: Record<OptionLabel, number[]> = {
 
 /**
  * Fake critic: the seed scores plus the effect of applied fixes, each with a reason.
+ * Scores are kept on rubric v1's scale, then scaled to the topic standard's max points.
  * The real critic is a vision model scoring the same rubric (docs/06 phase 5).
  */
-export function scoreDocument(label: OptionLabel, doc: DesignDocument, sources: SourceImage[], channelName: string): CriterionResult[] {
+export function scoreDocument(label: OptionLabel, doc: DesignDocument, sources: SourceImage[], channelName: string, rubric: RubricCriterion[]): CriterionResult[] {
   const base = [...BASE[label]];
   const text = mainText(doc);
   const hasText = Boolean(text?.isVisible && text.text.trim());
@@ -53,12 +54,9 @@ export function scoreDocument(label: OptionLabel, doc: DesignDocument, sources: 
   // 8 technical
   reasons.push('1280 × 720, dưới 2 MB khi xuất JPG, không bị nhãn thời lượng che.');
 
-  return RUBRIC_V1.map((c, i) => ({
-    id: c.id,
-    label: c.label,
-    max: c.max,
-    score: Math.max(0, Math.min(c.max, base[i] ?? 0)),
-    reason: reasons[i] ?? '—',
-    fixAgent: c.fixAgent,
-  }));
+  return RUBRIC_V1.map((v1, i) => {
+    const c = rubric.find((r) => r.id === v1.id) ?? { ...v1, guidance: '' };
+    const onV1 = Math.max(0, Math.min(v1.max, base[i] ?? 0));
+    return { id: c.id, label: c.label, max: c.max, score: Math.round((onV1 / v1.max) * c.max), reason: reasons[i] ?? '—', fixAgent: c.fixAgent };
+  });
 }

@@ -1,9 +1,10 @@
 import { z } from 'zod';
-import { CUTOUT_METHODS, DEFAULT_YOUTUBE_OPTIONS, EXPORT_FILE_IDS, LAYER_KINDS, TEAMS, YOUTUBE_IMAGE_FORMATS, YOUTUBE_IMAGE_SIZES, YOUTUBE_SIZE_TARGETS } from '../constants.js';
+import { CRITERION_IDS, CUTOUT_METHODS, DEFAULT_YOUTUBE_OPTIONS, EXPORT_FILE_IDS, LAYER_KINDS, RUBRIC_TOTAL, TEAMS, YOUTUBE_IMAGE_FORMATS, YOUTUBE_IMAGE_SIZES, YOUTUBE_SIZE_TARGETS } from '../constants.js';
 import { activeAgentIdSchema, agentIdSchema, designDocumentSchema, documentPatchSchema } from './design-document.js';
 
 const id = z.string().min(1);
 const isoDate = z.string();
+const percentBp = z.number().int().min(0).max(10000);
 
 // ---------- Shared objects ----------
 
@@ -29,6 +30,8 @@ export const projectSchema = z.object({
   description: z.string(),
   videoTitle: z.string(),
   youtubeVideoId: z.string().nullable(),
+  /** The topic standard the project is scored on; null means the built-in rubric v1. */
+  standardId: z.string().nullable(),
   brief: briefSchema.nullable(),
   selectedOptionId: z.string().nullable(),
   approvedAt: isoDate.nullable(),
@@ -61,16 +64,29 @@ export const sourceImageSchema = z.object({
 });
 export type SourceImage = z.infer<typeof sourceImageSchema>;
 
+export const criterionIdSchema = z.enum(CRITERION_IDS);
+
+/**
+ * A scored picture to compare with. 'standard': a reference picture of the project's topic
+ * standard, scored by the research agent. 'tubeiq' and 'own_channel' are older rows from
+ * before topic standards; they stay readable.
+ */
 export const benchmarkSchema = z.object({
   id,
-  source: z.enum(['tubeiq', 'own_channel']),
+  source: z.enum(['standard', 'tubeiq', 'own_channel']),
   label: z.string(),
   thumbnailFileId: id,
-  metricKind: z.enum(['views_multiple', 'ctr']),
+  /** The real result, when known. Null when the user entered none. */
+  metricKind: z.enum(['views_multiple', 'ctr']).nullable(),
   /** Integer, 1/10000 units: 4.2× = 42000, CTR 9.8% = 980. */
-  metricValueBp: z.number().int(),
+  metricValueBp: z.number().int().nullable(),
   scoreTotal: z.number().int().nullable(),
   rubricVersion: z.number().int().nullable(),
+  /** Score per criterion, for the per-criterion comparison; null on older rows. */
+  criteria: z.array(z.object({ id: criterionIdSchema, score: z.number().int() })).nullable(),
+  /** The topic standard version the score used, and the reference it came from. */
+  standardVersionId: z.string().nullable(),
+  standardReferenceId: z.string().nullable(),
   /** The video on YouTube, for benchmarks read from TubeIQ. */
   youtubeVideoId: z.string().nullable(),
   channelTitle: z.string().nullable(),
@@ -79,6 +95,57 @@ export const benchmarkSchema = z.object({
   isSimulated: z.boolean(),
 });
 export type Benchmark = z.infer<typeof benchmarkSchema>;
+
+// ---------- Topic standards ----------
+
+export const standardCriterionSchema = z.object({
+  id: criterionIdSchema,
+  max: z.number().int().min(0).max(RUBRIC_TOTAL),
+  guidance: z.string().trim().max(600),
+});
+export type StandardCriterion = z.infer<typeof standardCriterionSchema>;
+
+/** The 8 criteria, each once, adding up to 100. */
+export const standardCriteriaSchema = z.array(standardCriterionSchema).superRefine((list, ctx) => {
+  const ids = list.map((c) => c.id);
+  if (ids.length !== CRITERION_IDS.length || CRITERION_IDS.some((cid) => !ids.includes(cid))) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Cần đủ ${CRITERION_IDS.length} tiêu chí, mỗi tiêu chí một lần.` });
+  }
+  const total = list.reduce((sum, c) => sum + c.max, 0);
+  if (total !== RUBRIC_TOTAL) ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Tổng điểm tối đa phải là ${RUBRIC_TOTAL}, đang là ${total}.` });
+});
+
+export const rubricCriterionSchema = standardCriterionSchema.extend({ label: z.string(), fixAgent: agentIdSchema.nullable() });
+
+export const standardReferenceSchema = z.object({
+  id,
+  standardId: id,
+  fileId: id,
+  label: z.string(),
+  channelTitle: z.string().nullable(),
+  viewCount: z.number().int().nonnegative().nullable(),
+  ctrBp: percentBp.nullable(),
+  createdAt: isoDate,
+});
+export type StandardReference = z.infer<typeof standardReferenceSchema>;
+
+/** A topic standard at its latest version, with its reference pictures. */
+export const standardSchema = z.object({
+  id,
+  name: z.string(),
+  description: z.string(),
+  versionId: id,
+  version: z.number().int(),
+  criteria: z.array(rubricCriterionSchema),
+  references: z.array(standardReferenceSchema),
+  isDeleted: z.boolean(),
+  createdAt: isoDate,
+  updatedAt: isoDate,
+});
+export type Standard = z.infer<typeof standardSchema>;
+
+export const standardSummarySchema = z.object({ id, name: z.string(), version: z.number().int(), referenceCount: z.number().int(), updatedAt: isoDate });
+export type StandardSummary = z.infer<typeof standardSummarySchema>;
 
 export const ideaReferenceSchema = z.object({ id, fileId: id, learnNote: z.string(), createdAt: isoDate });
 export type IdeaReference = z.infer<typeof ideaReferenceSchema>;
@@ -177,6 +244,8 @@ export const evaluationSchema = z.object({
   optionId: id,
   documentVersion: z.number().int(),
   rubricVersion: z.number().int(),
+  /** The topic standard version the score used; null for the built-in rubric v1. */
+  standardVersionId: z.string().nullable(),
   criteria: z.array(criterionResultSchema),
   total: z.number().int(),
   createdAt: isoDate,
@@ -290,8 +359,9 @@ export const projectBundleSchema = z.object({
   me: userSchema,
   users: z.array(userSchema),
   sourceImages: z.array(sourceImageSchema),
+  /** The project's topic standard at its latest version, or null. */
+  standard: standardSchema.nullable(),
   benchmarks: z.array(benchmarkSchema),
-  benchmarksPartial: z.boolean(),
   ideaReferences: z.array(ideaReferenceSchema),
   options: z.array(designOptionSchema),
   /** Upload limits from the server configuration, shown in the Resources screen. */
@@ -322,8 +392,38 @@ export const updateProjectRequestSchema = z
     description: z.string().max(2000),
     videoTitle: z.string().max(100),
     youtubeVideoId: z.string().max(32).nullable(),
+    /** Choosing another topic standard makes earlier scores out of date. */
+    standardId: z.string().uuid().nullable(),
   })
   .partial();
+
+export const createStandardRequestSchema = z.object({
+  name: z.string().trim().min(1, 'Đặt tên chủ đề').max(80),
+  description: z.string().trim().max(1000).default(''),
+});
+
+export const updateStandardRequestSchema = z
+  .object({ name: z.string().trim().min(1, 'Đặt tên chủ đề').max(80), description: z.string().trim().max(1000) })
+  .partial();
+
+export const createStandardVersionRequestSchema = z.object({ criteria: standardCriteriaSchema });
+
+const referenceFields = {
+  label: z.string().trim().min(1, 'Đặt tên ảnh').max(80),
+  channelTitle: z.string().trim().max(80).nullable(),
+  viewCount: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).nullable(),
+  ctrBp: percentBp.nullable(),
+};
+
+export const addStandardReferenceRequestSchema = z.object({
+  fileId: id,
+  label: referenceFields.label,
+  channelTitle: referenceFields.channelTitle.default(null),
+  viewCount: referenceFields.viewCount.default(null),
+  ctrBp: referenceFields.ctrBp.default(null),
+});
+
+export const updateStandardReferenceRequestSchema = z.object(referenceFields).partial();
 
 export const createIdeaReferenceRequestSchema = z.object({
   fileId: id,
@@ -373,8 +473,6 @@ export const startAbTestRequestSchema = z
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['compositeFileIds'], message: 'Thiếu ảnh của một phương án.' });
     }
   });
-
-const percentBp = z.number().int().min(0).max(10000);
 
 /** Results of a YouTube test, typed in from YouTube Studio. */
 export const abTestResultsRequestSchema = z.object({

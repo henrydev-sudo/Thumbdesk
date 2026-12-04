@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, uploadBinary } from '@/lib/api';
 import { keys } from '@/data/keys';
 
-export type ProjectFields = Partial<Pick<Project, 'description' | 'videoTitle' | 'fileName'>>;
+export type ProjectFields = Partial<Pick<Project, 'description' | 'videoTitle' | 'fileName' | 'standardId'>>;
 
 export function useUpdateProject(projectId: string) {
   const queryClient = useQueryClient();

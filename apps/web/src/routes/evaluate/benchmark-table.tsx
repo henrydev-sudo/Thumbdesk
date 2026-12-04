@@ -1,17 +1,28 @@
-import type { Benchmark, DesignDocument } from '@thumbdesk/shared';
+import type { Benchmark, DesignDocument, Standard } from '@thumbdesk/shared';
 import { fileUrl } from '@/lib/api';
-import { benchmarkSource, formatCount, formatMetric } from '@/lib/format';
+import { benchmarkSource, realResult } from '@/lib/format';
 import { DocumentView } from '@/canvas/document-view';
 import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/feedback';
 import { Button } from '@/components/ui/button';
+
+function RealResult({ b }: { b: Benchmark }) {
+  const result = realResult(b);
+  if (!result) return <span className="text-text-3">—</span>;
+  return (
+    <>
+      <span title={b.metricKind === 'views_multiple' ? 'Số view chia cho view trung vị của kênh' : undefined}>{result.main}</span>
+      {result.sub && <span className="block text-text-3">{result.sub}</span>}
+    </>
+  );
+}
 
 export function BenchmarkTable({
   yours,
   yoursLabel,
   yourScore,
   benchmarks,
-  isPartial,
+  standard,
   onRefresh,
   canRefresh,
 }: {
@@ -19,7 +30,7 @@ export function BenchmarkTable({
   yoursLabel: string;
   yourScore: number | null;
   benchmarks: Benchmark[];
-  isPartial: boolean;
+  standard: Standard | null;
   onRefresh: () => void;
   canRefresh: boolean;
 }) {
@@ -27,19 +38,20 @@ export function BenchmarkTable({
   const rank = yourScore === null ? null : 1 + scored.filter((b) => (b.scoreTotal ?? 0) > yourScore).length;
   return (
     <Card>
-      <h2 className="text-lg font-semibold">Compare with benchmarks</h2>
+      <h2 className="text-lg font-semibold">Compare with references</h2>
       <p className="mb-2 text-xs text-text-2">
-        Mọi thumbnail được chấm bằng cùng một bộ tiêu chí. Kết quả thật là số view chia cho view trung vị của kênh, lấy từ TubeIQ; TubeIQ không có CTR.
-        {benchmarks.some((b) => b.isSimulated) && ' Dòng ghi Simulated sample là mẫu giả lập.'}
-        {isPartial && ' Lần này không lấy được dữ liệu đối thủ.'}
+        {standard ? `Ảnh tham chiếu của chủ đề ${standard.name}, chấm bằng cùng bộ tiêu chí version ${standard.version} với thiết kế.` : 'Chưa chọn chủ đề nên không có ảnh tham chiếu mới.'} Real result là CTR hoặc lượt xem bạn nhập ở trang Standards; trống nếu chưa nhập.
+        {benchmarks.some((b) => b.isSimulated) && ' Điểm ghi simulated là điểm giả lập.'}
       </p>
       {scored.length === 0 ? (
         <EmptyState
-          text="Chưa có thumbnail đối chiếu đã chấm."
+          text={standard && standard.references.length > 0 ? 'Ảnh tham chiếu chưa được chấm.' : 'Chưa có ảnh tham chiếu. Bạn chọn chủ đề và thêm ảnh ở bước Resources.'}
           action={
-            <Button size="sm" onClick={onRefresh} disabled={!canRefresh}>
-              Get benchmarks
-            </Button>
+            standard && standard.references.length > 0 ? (
+              <Button size="sm" onClick={onRefresh} disabled={!canRefresh}>
+                Score references
+              </Button>
+            ) : undefined
           }
         />
       ) : (
@@ -86,14 +98,7 @@ export function BenchmarkTable({
                   </td>
                   <td className="num py-1.5 text-right text-xs">{b.scoreTotal}</td>
                   <td className="whitespace-nowrap py-1.5 pr-1 text-right font-mono text-[11px] text-text-2">
-                    {b.viewCount === null ? (
-                      formatMetric(b)
-                    ) : (
-                      <>
-                        <span title="Số view chia cho view trung vị của kênh">{formatMetric(b).replace(' views', '')}</span>
-                        <span className="block text-text-3">{formatCount(b.viewCount)} views</span>
-                      </>
-                    )}
+                    <RealResult b={b} />
                   </td>
                 </tr>
               ))}

@@ -1,4 +1,4 @@
-import { APPROVAL_THRESHOLD, isCriterionGood, type CriterionResult, type Evaluation, type OptionLabel } from '@thumbdesk/shared';
+import { APPROVAL_THRESHOLD, isCriterionGood, type CriterionResult, type Evaluation, type OptionLabel, type Standard } from '@thumbdesk/shared';
 import { Loader2, Wand2 } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { Button } from '@/components/ui/button';
@@ -6,13 +6,18 @@ import { Card } from '@/components/ui/card';
 import { Banner, ProgressBar, SkeletonRows } from '@/components/ui/feedback';
 import { StatusDot } from '@/components/ui/status';
 
-function CriterionRow({ c, onFix, canFix, isFixing }: { c: CriterionResult; onFix: () => void; canFix: boolean; isFixing: boolean }) {
+function CriterionRow({ c, onFix, canFix, isFixing, referenceAverage }: { c: CriterionResult; onFix: () => void; canFix: boolean; isFixing: boolean; referenceAverage: number | undefined }) {
   const ratio = c.max === 0 ? 0 : c.score / c.max;
   const isGood = isCriterionGood(c);
   return (
     <li className="py-2">
       <div className="flex items-center gap-3">
         <p className="min-w-0 flex-1 text-sm">{c.label}</p>
+        {referenceAverage !== undefined && (
+          <span className="num shrink-0 text-[11px] text-text-3" title="Điểm trung bình của ảnh tham chiếu ở tiêu chí này">
+            refs {referenceAverage.toFixed(1)}
+          </span>
+        )}
         <span className="num shrink-0 text-xs">
           {c.score}/{c.max}
         </span>
@@ -33,6 +38,8 @@ function CriterionRow({ c, onFix, canFix, isFixing }: { c: CriterionResult; onFi
 
 export function ScoreCard({
   label,
+  standard,
+  referenceAverages,
   evaluation,
   isCurrent,
   isLoading,
@@ -43,6 +50,8 @@ export function ScoreCard({
   onScore,
 }: {
   label: OptionLabel;
+  standard: Standard | null;
+  referenceAverages: Map<string, number>;
   evaluation: Evaluation | null;
   isCurrent: boolean;
   isLoading: boolean;
@@ -59,7 +68,9 @@ export function ScoreCard({
       <header className="flex items-start justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold">Score · option {label}</h2>
-          <p className="text-xs text-text-2">8 tiêu chí, rubric v{evaluation?.rubricVersion ?? 1}. Ngưỡng duyệt {APPROVAL_THRESHOLD}/100.</p>
+          <p className="text-xs text-text-2">
+            8 tiêu chí, {standard ? `chủ đề ${standard.name} v${standard.version}` : 'bộ tiêu chí mặc định v1'}. Ngưỡng duyệt {APPROVAL_THRESHOLD}/100.
+          </p>
         </div>
         {evaluation && (
           <div className="text-right">
@@ -83,7 +94,9 @@ export function ScoreCard({
             </Button>
           }
         >
-          Điểm này của bản trước. Thiết kế đã đổi, bạn chấm lại.
+          {(evaluation.standardVersionId ?? null) !== (standard?.versionId ?? null)
+            ? 'Điểm này chấm theo chủ đề hoặc bộ tiêu chí khác. Bạn chấm lại theo chủ đề hiện tại.'
+            : 'Điểm này của bản trước. Thiết kế đã đổi, bạn chấm lại.'}
         </Banner>
       )}
       {isLoading || (isScoring && !evaluation) ? (
@@ -104,7 +117,7 @@ export function ScoreCard({
       ) : (
         <ul className={cn('scrollbar-thin mt-2 min-h-0 flex-1 divide-y divide-border overflow-y-auto pr-1', isScoring && 'opacity-60')}>
           {evaluation.criteria.map((c) => (
-            <CriterionRow key={c.id} c={c} canFix={canAct && isCurrent} isFixing={fixingAgent === c.fixAgent} onFix={() => onFix(c.fixAgent as 'text' | 'color')} />
+            <CriterionRow key={c.id} c={c} referenceAverage={isCurrent ? referenceAverages.get(c.id) : undefined} canFix={canAct && isCurrent} isFixing={fixingAgent === c.fixAgent} onFix={() => onFix(c.fixAgent as 'text' | 'color')} />
           ))}
         </ul>
       )}

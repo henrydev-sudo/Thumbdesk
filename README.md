@@ -7,7 +7,7 @@ Status: phases 0–4 of `docs/06-build-plan.md` are built, and phase 5 is partly
 **every agent is fake**: it returns plausible results after a delay (`FAKE_AGENT_DELAY_MS`).
 Real agents are switched on one by one with `REAL_AGENTS` (see below). The A/B test's Take turns
 method stays simulated and is labelled as such in the UI; so are the fake research agent's
-sample benchmarks. The YouTube
+scores of reference pictures. The YouTube
 test is real: ThumbDesk prepares the images, you run Test & compare in YouTube Studio and type
 the results in. ThumbDesk does not post
 to the channel: Export makes images sized and compressed for YouTube, and you upload them in
@@ -44,7 +44,7 @@ pnpm build
 |---|---|---|
 | brief, idea, layout, text, retouch, color, critic, chat router | Claude (text and vision) | `ANTHROPIC_API_KEY`, `CLAUDE_MODEL` |
 | cutout | fal.ai background removal (`FAL_CUTOUT_MODEL`); step-by-step setup in `docs/guide-fal-cutout.md`, check the key with `pnpm check:fal` | `FAL_KEY` |
-| research | TubeIQ read through the MCP model bridge, thumbnails from YouTube's image host, scored by Claude | a Claude Code session with the TubeIQ tools; development only |
+| research | Claude (vision) scores the topic standard's reference pictures on the same criteria | `ANTHROPIC_API_KEY`, `CLAUDE_MODEL` |
 | test | YouTube test: real, run by you in YouTube Studio. Take turns: not yet, waits for the Google OAuth decision | — |
 
 Turn them on in `.env`, e.g. `REAL_AGENTS=brief,critic,chat` or `REAL_AGENTS=all`. The API
@@ -82,21 +82,16 @@ and the request keeps waiting), `list_model_requests`. A request nobody answers 
 `MODEL_BRIDGE_TIMEOUT_MS` fails the run. The answers come from whichever Claude session is
 connected; this is for trying the agents, not for production.
 
-### Real research through TubeIQ
+### Topic standards
 
-TubeIQ has no API address for ThumbDesk yet, so with `research` in `REAL_AGENTS` the research
-agent always asks through the model bridge, whatever `TEXT_PROVIDER` says. The Claude Code
-session that answers must have the TubeIQ tools (`list_topics`, `list_videos`). It picks 6–8
-videos in the same niche that beat their channel's usual views, and copies each video's id,
-title, channel and view count, plus the view counts of the channel's recent videos.
-
-Code then does the rest. It checks the ids and numbers and computes the "× views" figure
-itself: views ÷ the median views of the channel's recent videos. It downloads each thumbnail
-from `i.ytimg.com`, and has the model score the pictures on the same rubric as our designs,
-without titles or numbers so the views cannot sway the score. TubeIQ has no CTR, so every
-benchmark's real result is this views multiple. If fewer than 3 benchmarks come back, the
-run fails and the old benchmarks stay. The API refuses `research` in production until
-TubeIQ has an API address.
+The Standards page (button in the top bar) keeps one scoring standard per topic: the same 8
+criteria with the topic's own max points (adding up to 100) and guidance, and up to 24
+reference pictures the user uploads, with channel, views and CTR when known. Saving the
+criteria adds a version; versions never change. Card 3 of Resources picks the project's
+topic. The critic scores designs on that topic's latest version, the research agent scores
+its reference pictures on the same version, and Evaluate compares them per criterion. A
+score made on another topic or version is out of date, and the API refuses to approve with
+it. The approval threshold stays 75 for every topic.
 
 ## Layout
 

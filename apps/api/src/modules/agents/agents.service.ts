@@ -250,8 +250,8 @@ export async function startAgentRun(input: {
 type TeamStep = { agentId: AgentId; input: Record<string, unknown> };
 
 /**
- * Benchmarks help but are not needed to make options: when research fails (TubeIQ down or
- * no answer), its run shows the error, the old benchmarks stay, and the team goes on.
+ * Scored references help but are not needed to make options: when research fails (the model
+ * gives no answer), its run shows the error, the old scores stay, and the team goes on.
  */
 const OPTIONAL_TEAM_STEPS: readonly AgentId[] = ['research'];
 

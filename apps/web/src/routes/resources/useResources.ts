@@ -1,0 +1,41 @@
+import type { IdeaReference, LayerKind, Project, SourceImage } from '@thumbdesk/shared';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { api, uploadBinary } from '@/lib/api';
+import { keys } from '@/data/keys';
+
+export type ProjectFields = Partial<Pick<Project, 'description' | 'videoTitle' | 'fileName'>>;
+
+export function useUpdateProject(projectId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (fields: ProjectFields) => api.patch<Project>(`/projects/${projectId}`, fields),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.project(projectId) });
+      void queryClient.invalidateQueries({ queryKey: keys.projects });
+    },
+  });
+}
+
+export function uploadSourceImage(projectId: string, layerKind: LayerKind, file: File, onProgress: (f: number) => void): Promise<SourceImage> {
+  const query = new URLSearchParams({ layerKind, fileName: file.name });
+  return uploadBinary<SourceImage>(`/projects/${projectId}/source-images?${query.toString()}`, file, onProgress);
+}
+
+export function useRemoveSourceImage(projectId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (sourceImageId: string) => api.delete<void>(`/source-images/${sourceImageId}`),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: keys.project(projectId) }),
+  });
+}
+
+export function useAddIdeaReference(projectId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ file, learnNote }: { file: File; learnNote: string }) => {
+      const uploaded = await uploadBinary<{ id: string }>('/files?kind=image', file);
+      return api.post<IdeaReference>(`/projects/${projectId}/idea-references`, { fileId: uploaded.id, learnNote });
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: keys.project(projectId) }),
+  });
+}

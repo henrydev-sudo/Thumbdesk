@@ -1,0 +1,180 @@
+import {
+  CANVAS_HEIGHT,
+  CANVAS_WIDTH,
+  findLayer,
+  type AdjustmentLayer,
+  type DesignDocument,
+  type OptionLabel,
+  type PsdPlanEntry,
+  type SourceImage,
+  type TextLayer,
+} from '@thumbdesk/shared';
+import type { Layer as PsdLayer, LayerEffectsInfo, Psd } from 'ag-psd';
+import type { Assets } from '@/canvas/assets';
+import { bitmapPixels, maskPixels, renderDocument, renderLayerPixels, textAscent, type LayerPixels } from '@/canvas/render';
+import type { PsdWorkerRequest, PsdWorkerResponse } from './psd.worker';
+
+type Rgb = { r: number; g: number; b: number };
+
+/** Parses "#rrggbb", "#rgb" and "rgba(r,g,b,a)". */
+export function parseColor(value: string): { rgb: Rgb; alpha: number } {
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(value.trim());
+  if (hex?.[1]) {
+    const h = hex[1].length === 3 ? [...hex[1]].map((c) => c + c).join('') : hex[1];
+    return { rgb: { r: parseInt(h.slice(0, 2), 16), g: parseInt(h.slice(2, 4), 16), b: parseInt(h.slice(4, 6), 16) }, alpha: 1 };
+  }
+  const rgba = /^rgba?\(([^)]+)\)$/i.exec(value.trim());
+  if (rgba?.[1]) {
+    const [r = 0, g = 0, b = 0, a = 1] = rgba[1].split(',').map((p) => Number(p.trim()));
+    return { rgb: { r, g, b }, alpha: a };
+  }
+  return { rgb: { r: 0, g: 0, b: 0 }, alpha: 1 };
+}
+
+/** PostScript names for the fonts ThumbDesk uses. */
+const POSTSCRIPT: Record<string, string> = { Anton: 'Anton-Regular', Inter: 'Inter-Regular' };
+
+function textEffects(layer: TextLayer): LayerEffectsInfo | undefined {
+  const scale = Math.abs(layer.transform.scaleY);
+  const effects: LayerEffectsInfo = {};
+  if (layer.strokeColor && layer.strokeWidth) {
+    effects.stroke = [
+      { enabled: true, position: 'outside', fillType: 'color', size: { units: 'Pixels', value: layer.strokeWidth * scale }, color: parseColor(layer.strokeColor).rgb, opacity: 1 },
+    ];
+  }
+  if (layer.shadow) {
+    const { rgb, alpha } = parseColor(layer.shadow.color);
+    if (alpha > 0) {
+      const distance = Math.hypot(layer.shadow.x, layer.shadow.y) * scale;
+      // Photoshop's angle points at the light, the opposite of the shadow offset.
+      const angle = Math.round((Math.atan2(layer.shadow.y, -layer.shadow.x) * 180) / Math.PI);
+      effects.dropShadow = [
+        { enabled: true, color: rgb, opacity: alpha, angle, distance: { units: 'Pixels', value: distance }, size: { units: 'Pixels', value: layer.shadow.blur * scale }, useGlobalLight: false },
+      ];
+    }
+  }
+  return effects.stroke || effects.dropShadow ? effects : undefined;
+}
+
+function pixelLayer(px: LayerPixels | null): Pick<PsdLayer, 'left' | 'top' | 'imageData'> {
+  if (!px) return {};
+  return { left: px.left, top: px.top, imageData: { width: px.width, height: px.height, data: px.data } };
+}
+
+function textData(layer: TextLayer): NonNullable<PsdLayer['text']> {
+  const t = layer.transform;
+  const rad = (t.rotation * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  // Baseline origin of the first line, in document coordinates.
+  const lx = (layer.strokeWidth ?? 0) * t.scaleX;
+  const ly = textAscent(layer) * t.scaleY;
+  const x = t.x + lx * cos - ly * sin;
+  const y = t.y + lx * sin + ly * cos;
+  return {
+    text: layer.text,
+    transform: [cos * t.scaleX, sin * t.scaleX, -sin * t.scaleY, cos * t.scaleY, x, y],
+    style: {
+      font: { name: POSTSCRIPT[layer.fontFamily] ?? layer.fontFamily },
+      fontSize: layer.fontSize,
+      fillColor: parseColor(layer.fill).rgb,
+      leading: layer.fontSize * 1.12,
+    },
+    paragraphStyle: { justification: 'left' },
+  };
+}
+
+function adjustmentData(layer: AdjustmentLayer, which: 'brightness/contrast' | 'hue/saturation'): NonNullable<PsdLayer['adjustment']> {
+  if (which === 'brightness/contrast') return { type: 'brightness/contrast', brightness: layer.brightness, contrast: layer.contrast, useLegacy: false };
+  return { type: 'hue/saturation', master: { hue: layer.hue, saturation: layer.saturation, lightness: 0 } };
+}
+
+export type PsdSources = {
+  document: DesignDocument;
+  assets: Assets;
+  sourceImages: SourceImage[];
+  optionDocuments: Partial<Record<OptionLabel, { document: DesignDocument; assets: Assets }>>;
+};
+
+function flatOption(doc: DesignDocument, assets: Assets): LayerPixels {
+  const canvas = new OffscreenCanvas(CANVAS_WIDTH, CANVAS_HEIGHT);
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) throw new Error('Canvas 2D is not available');
+  renderDocument(ctx, doc, assets, { scale: 1, background: '#000000' });
+  return { left: 0, top: 0, width: CANVAS_WIDTH, height: CANVAS_HEIGHT, data: ctx.getImageData(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT).data };
+}
+
+function toPsdLayer(entry: PsdPlanEntry, src: PsdSources): PsdLayer {
+  const base: PsdLayer = { name: entry.psdName, hidden: entry.isHidden };
+  const r = entry.render;
+  if (r.type === 'group') return { ...base, opened: !entry.isHidden, children: entry.children.map((c) => toPsdLayer(c, src)).reverse() };
+  if (r.type === 'option') {
+    const opt = src.optionDocuments[r.label];
+    return { ...base, ...pixelLayer(opt ? flatOption(opt.document, opt.assets) : null) };
+  }
+  if (r.type === 'original') {
+    const source = src.sourceImages.find((s) => s.id === r.sourceImageId);
+    const img = source ? src.assets.get(source.fileId) : undefined;
+    return { ...base, ...pixelLayer(img ? bitmapPixels(img) : null) };
+  }
+  const layer = findLayer(src.document, r.layerId);
+  if (!layer) return base;
+  const opacity = layer.opacity;
+  if (r.type === 'adjustment' && layer.kind === 'adjustment') return { ...base, opacity, adjustment: adjustmentData(layer, r.adjustment) };
+  if (r.type !== 'layer') return base;
+  if (layer.kind === 'text') {
+    if (r.asText) {
+      const effects = textEffects(layer);
+      return { ...base, opacity, ...pixelLayer(renderLayerPixels(layer, src.assets, { applyMask: false, textEffects: false })), text: textData(layer), ...(effects ? { effects } : {}) };
+    }
+    return { ...base, opacity, ...pixelLayer(renderLayerPixels(layer, src.assets, { applyMask: false, textEffects: true })) };
+  }
+  if (layer.kind === 'image') {
+    const pixels = renderLayerPixels(layer, src.assets, { applyMask: !r.separateMask, textEffects: true });
+    const out: PsdLayer = { ...base, opacity, ...pixelLayer(pixels) };
+    if (r.separateMask) {
+      const mask = maskPixels(layer, src.assets);
+      if (mask) out.mask = { left: mask.left, top: mask.top, right: mask.left + mask.width, bottom: mask.top + mask.height, defaultColor: 0, imageData: { width: mask.width, height: mask.height, data: mask.data } };
+    }
+    return out;
+  }
+  return base;
+}
+
+function collectBuffers(layers: PsdLayer[] | undefined, into: Set<ArrayBufferLike>): void {
+  for (const l of layers ?? []) {
+    if (l.imageData) into.add(l.imageData.data.buffer);
+    if (l.mask?.imageData) into.add(l.mask.imageData.data.buffer);
+    collectBuffers(l.children, into);
+  }
+}
+
+/**
+ * Writes design.psd from the same plan the "Inside the PSD" list shows. Pixels are drawn
+ * here with the shared renderer; the ag-psd encoding runs in a Web Worker.
+ */
+export async function buildPsd(plan: PsdPlanEntry[], src: PsdSources): Promise<Blob> {
+  const composite = flatOption(src.document, src.assets);
+  const psd: Psd = {
+    width: CANVAS_WIDTH,
+    height: CANVAS_HEIGHT,
+    imageData: { width: composite.width, height: composite.height, data: composite.data },
+    // ag-psd lists layers bottom to top; the plan is top to bottom.
+    children: plan.map((entry) => toPsdLayer(entry, src)).reverse(),
+  };
+  const buffers = new Set<ArrayBufferLike>([composite.data.buffer]);
+  collectBuffers(psd.children, buffers);
+  const worker = new Worker(new URL('./psd.worker.ts', import.meta.url), { type: 'module' });
+  try {
+    const result = await new Promise<PsdWorkerResponse>((resolve, reject) => {
+      worker.onmessage = (e: MessageEvent<PsdWorkerResponse>) => resolve(e.data);
+      worker.onerror = (e) => reject(new Error(e.message || 'PSD worker failed'));
+      const request: PsdWorkerRequest = { psd };
+      worker.postMessage(request, [...buffers].filter((b): b is ArrayBuffer => b instanceof ArrayBuffer));
+    });
+    if (!result.ok) throw new Error(result.message);
+    return new Blob([result.buffer], { type: 'image/vnd.adobe.photoshop' });
+  } finally {
+    worker.terminate();
+  }
+}

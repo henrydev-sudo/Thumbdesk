@@ -1,0 +1,116 @@
+import { useMutation } from '@tanstack/react-query';
+import { lazy, Suspense, useEffect } from 'react';
+import { api, errorMessage } from '@/lib/api';
+import { navigate, screenPath, useRoute, type Screen } from '@/lib/router';
+import { useProject, useRecentProjects } from '@/data/use-project';
+import { AppBar, Logo } from '@/components/app-bar';
+import { Button } from '@/components/ui/button';
+import { ErrorState, Skeleton } from '@/components/ui/feedback';
+import { ResourcesPage } from '@/routes/resources/ResourcesPage';
+
+// The editor (Konva) and the export screen (PSD writer) are loaded when first opened.
+const DesignPage = lazy(() => import('@/routes/design/DesignPage').then((m) => ({ default: m.DesignPage })));
+const EvaluatePage = lazy(() => import('@/routes/evaluate/EvaluatePage').then((m) => ({ default: m.EvaluatePage })));
+const ExportPage = lazy(() => import('@/routes/export/ExportPage').then((m) => ({ default: m.ExportPage })));
+
+function ScreenSkeleton() {
+  return (
+    <div className="grid flex-1 grid-cols-3 gap-4 p-6">
+      <Skeleton className="h-64" />
+      <Skeleton className="h-64" />
+      <Skeleton className="h-64" />
+    </div>
+  );
+}
+
+function FullScreenMessage({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="flex h-full flex-col">
+      <header className="flex h-[52px] items-center border-b border-border bg-surface px-4">
+        <Logo />
+      </header>
+      <div className="flex flex-1 items-center justify-center p-6">{children}</div>
+    </div>
+  );
+}
+
+/** "/" opens the most recent project, or makes the first one. */
+function Home() {
+  const recent = useRecentProjects();
+  const create = useMutation({
+    mutationFn: () => api.post<{ id: string }>('/projects', {}),
+    onSuccess: (p) => navigate(screenPath(p.id, 'resources'), { replace: true }),
+  });
+  const first = recent.data?.[0];
+  useEffect(() => {
+    if (first) navigate(screenPath(first.id, 'resources'), { replace: true });
+  }, [first]);
+
+  return (
+    <FullScreenMessage>
+      {recent.isError ? (
+        <ErrorState message={errorMessage(recent.error)} onRetry={() => void recent.refetch()} className="max-w-md" />
+      ) : recent.data && recent.data.length === 0 ? (
+        <div className="space-y-3 text-center">
+          <p className="text-sm text-text-2">Chưa có dự án nào. Bạn tạo dự án đầu tiên để bắt đầu.</p>
+          <Button variant="primary" onClick={() => create.mutate()} disabled={create.isPending}>
+            New project
+          </Button>
+          {create.isError && <p className="text-xs text-danger">{errorMessage(create.error)}</p>}
+        </div>
+      ) : (
+        <Skeleton className="h-8 w-64" />
+      )}
+    </FullScreenMessage>
+  );
+}
+
+function ProjectShell({ projectId, screen }: { projectId: string; screen: Screen }) {
+  const bundle = useProject(projectId);
+  if (bundle.isError) {
+    return (
+      <FullScreenMessage>
+        <ErrorState message={errorMessage(bundle.error)} onRetry={() => void bundle.refetch()} className="max-w-md" />
+      </FullScreenMessage>
+    );
+  }
+  const data = bundle.data;
+  return (
+    <div className="flex h-full min-w-[1280px] flex-col">
+      <AppBar projectId={projectId} fileName={data?.project.fileName ?? '…'} screen={screen} userInitials={data?.me.initials ?? ''} userName={data?.me.name ?? ''} />
+      <main className="flex min-h-0 flex-1 flex-col">
+        {!data ? (
+          <ScreenSkeleton />
+        ) : (
+          <Suspense fallback={<ScreenSkeleton />}>
+            {screen === 'resources' ? (
+              <ResourcesPage bundle={data} />
+            ) : screen === 'design' ? (
+              <DesignPage bundle={data} />
+            ) : screen === 'evaluate' ? (
+              <EvaluatePage bundle={data} />
+            ) : (
+              <ExportPage bundle={data} />
+            )}
+          </Suspense>
+        )}
+      </main>
+    </div>
+  );
+}
+
+export function App() {
+  const route = useRoute();
+  if (route.name === 'home') return <Home />;
+  if (route.name === 'not-found') {
+    return (
+      <FullScreenMessage>
+        <div className="space-y-3 text-center">
+          <p className="text-sm text-text-2">Không có trang này. Bạn quay về dự án gần nhất.</p>
+          <Button onClick={() => navigate('/')}>Open recent project</Button>
+        </div>
+      </FullScreenMessage>
+    );
+  }
+  return <ProjectShell key={route.projectId} projectId={route.projectId} screen={route.screen} />;
+}

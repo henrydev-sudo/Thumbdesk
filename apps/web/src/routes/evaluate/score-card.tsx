@@ -1,0 +1,113 @@
+import { APPROVAL_THRESHOLD, type CriterionResult, type Evaluation, type OptionLabel } from '@thumbdesk/shared';
+import { Loader2, Wand2 } from 'lucide-react';
+import { cn } from '@/lib/cn';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Banner, ProgressBar, SkeletonRows } from '@/components/ui/feedback';
+import { StatusDot } from '@/components/ui/status';
+
+function CriterionRow({ c, onFix, canFix, isFixing }: { c: CriterionResult; onFix: () => void; canFix: boolean; isFixing: boolean }) {
+  const ratio = c.max === 0 ? 0 : c.score / c.max;
+  const isGood = ratio >= 0.8;
+  return (
+    <li className="py-2">
+      <div className="flex items-center gap-3">
+        <p className="min-w-0 flex-1 text-sm">{c.label}</p>
+        <span className="num shrink-0 text-xs">
+          {c.score}/{c.max}
+        </span>
+      </div>
+      <ProgressBar className="mt-1.5" value={ratio} tone={isGood ? 'success' : 'warning'} />
+      <div className="mt-1.5 flex items-start gap-3">
+        <p className="min-w-0 flex-1 text-xs text-text-2">{c.reason}</p>
+        {c.fixAgent && c.score < c.max && (
+          <Button size="sm" variant="outline" onClick={onFix} disabled={!canFix}>
+            {isFixing ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Wand2 className="h-3.5 w-3.5" aria-hidden />}
+            {isFixing ? 'Working' : 'Fix with AI'}
+          </Button>
+        )}
+      </div>
+    </li>
+  );
+}
+
+export function ScoreCard({
+  label,
+  evaluation,
+  isCurrent,
+  isLoading,
+  isScoring,
+  canAct,
+  fixingAgent,
+  onFix,
+  onScore,
+}: {
+  label: OptionLabel;
+  evaluation: Evaluation | null;
+  isCurrent: boolean;
+  isLoading: boolean;
+  isScoring: boolean;
+  canAct: boolean;
+  fixingAgent: string | null;
+  onFix: (agentId: 'text' | 'color') => void;
+  onScore: () => void;
+}) {
+  const total = evaluation?.total ?? 0;
+  const isPass = total >= APPROVAL_THRESHOLD;
+  return (
+    <Card className="flex min-h-0 flex-col">
+      <header className="flex items-start justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold">Score · option {label}</h2>
+          <p className="text-xs text-text-2">8 tiêu chí, rubric v{evaluation?.rubricVersion ?? 1}. Ngưỡng duyệt {APPROVAL_THRESHOLD}/100.</p>
+        </div>
+        {evaluation && (
+          <div className="text-right">
+            <p className="num text-xl font-semibold">
+              {total}
+              <span className="text-sm text-text-2">/100</span>
+            </p>
+            <span className={cn('mt-1 inline-flex rounded px-2 py-0.5', isPass ? 'bg-success/15' : 'bg-danger/15')}>
+              <StatusDot tone={isPass ? 'success' : 'danger'} label={isPass ? `Pass · minimum ${APPROVAL_THRESHOLD}` : `Below ${APPROVAL_THRESHOLD} · fix before approving`} />
+            </span>
+          </div>
+        )}
+      </header>
+      {evaluation && !isCurrent && !isScoring && (
+        <Banner
+          tone="warning"
+          className="mt-3"
+          action={
+            <Button size="sm" variant="outline" onClick={onScore} disabled={!canAct}>
+              Score again
+            </Button>
+          }
+        >
+          Điểm này của bản trước. Thiết kế đã đổi, bạn chấm lại.
+        </Banner>
+      )}
+      {isLoading || (isScoring && !evaluation) ? (
+        <div className="mt-3">
+          <p className="mb-2 flex items-center gap-2 text-xs text-text-2">
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" aria-hidden />
+            Critic agent đang chấm…
+          </p>
+          <SkeletonRows rows={8} />
+        </div>
+      ) : !evaluation ? (
+        <div className="mt-4 flex flex-col items-start gap-2">
+          <p className="text-xs text-text-2">Phương án này chưa được chấm. Critic agent chấm theo 8 tiêu chí.</p>
+          <Button size="sm" variant="outline" onClick={onScore} disabled={!canAct}>
+            Score option {label}
+          </Button>
+        </div>
+      ) : (
+        <ul className={cn('scrollbar-thin mt-2 min-h-0 flex-1 divide-y divide-border overflow-y-auto pr-1', isScoring && 'opacity-60')}>
+          {evaluation.criteria.map((c) => (
+            <CriterionRow key={c.id} c={c} canFix={canAct && isCurrent} isFixing={fixingAgent === c.fixAgent} onFix={() => onFix(c.fixAgent as 'text' | 'color')} />
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}

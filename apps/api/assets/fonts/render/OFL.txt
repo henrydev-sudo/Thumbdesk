@@ -1,0 +1,11 @@
+Anton, Inter and JetBrains Mono are licensed under the SIL Open Font License, Version 1.1
+(https://openfontlicense.org). None of them declares a Reserved Font Name.
+
+These TTF files are built from the same Google Fonts subsets the web app ships
+(apps/web/public/fonts: latin, latin-ext, vietnamese): variable fonts instanced at weight 400,
+then the three subsets merged into one file per family with fontTools. The server renderer
+(src/lib/render). Kept apart from the pdfkit fonts in ../ so fontconfig sees one "Inter" needs TTF because its font library cannot read WOFF2.
+
+Copyright 2020 The Anton Project Authors (https://github.com/googlefonts/AntonFont.git)
+Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
+Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)

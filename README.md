@@ -3,9 +3,10 @@
 DIGINOVATE's internal YouTube thumbnail design app. One window, four steps:
 Resources → Design → Evaluate → Export. Read `CLAUDE.md` and `docs/` before changing code.
 
-Status: phases 0–4 of `docs/06-build-plan.md` are built. **Every agent is fake**: it returns
-plausible results after a delay (`FAKE_AGENT_DELAY_MS`). The A/B test and the channel upload
-are simulated and labelled as such in the UI.
+Status: phases 0–4 of `docs/06-build-plan.md` are built, and phase 5 is partly built. By default
+**every agent is fake**: it returns plausible results after a delay (`FAKE_AGENT_DELAY_MS`).
+Real agents are switched on one by one with `REAL_AGENTS` (see below). The A/B test, the
+research agent and the channel upload stay simulated and are labelled as such in the UI.
 
 ## Run locally
 
@@ -31,12 +32,38 @@ pnpm test            # API tests wipe and migrate TEST_DATABASE_URL
 pnpm build
 ```
 
+## Real agents (phase 5)
+
+| Agent | Real implementation | Needs |
+|---|---|---|
+| brief, idea, layout, text, retouch, color, critic, chat router | Claude (text and vision) | `ANTHROPIC_API_KEY`, `CLAUDE_MODEL` |
+| cutout | fal.ai background removal (`FAL_CUTOUT_MODEL`) | `FAL_KEY` |
+| research | not yet: waits for the TubeIQ API address | — |
+| upload, test | not yet: wait for the Google OAuth decision | — |
+
+Turn them on in `.env`, e.g. `REAL_AGENTS=brief,critic,chat` or `REAL_AGENTS=all`. The API
+refuses to start if a key or the model id it needs is missing; it logs which agents are still
+simulated. Keep keys in the environment, never in the repository.
+
+How a real agent works (`apps/api/src/modules/agents/<agent>/real.ts`):
+
+- `prepare` runs outside the database transaction and calls the model. Vision agents see the
+  design rendered on the server (`apps/api/src/lib/render/`, a twin of the browser renderer
+  using the bundled fonts in `apps/api/assets/fonts/render/`) at full and at phone size.
+- The model answers with structured data, never with a document. Code checks every value
+  (layer ids exist and are unlocked, colours are hex, word limit from the brief, positions and
+  sizes clamped) and builds the patch, which the user then keeps or discards.
+- `run` writes inside the transaction and fails if the design changed while the model worked.
+- Idea references reach models as the user's written notes only, never as pictures.
+
+Tests use stub providers (`src/test/real-agents.test.ts`); no test calls a model.
+
 ## Layout
 
 | Path | What |
 |---|---|
 | `packages/shared` | Zod schemas, inferred types, constants; also the PSD layer plan shared by the export screen and the API manifest |
-| `apps/api` | Fastify + Drizzle. `src/modules/<domain>/` with routes, service, queries. Fake agents in `src/modules/agents/<agent>/fake.ts` |
+| `apps/api` | Fastify + Drizzle. `src/modules/<domain>/` with routes, service, queries. Agents in `src/modules/agents/<agent>/fake.ts` and `real.ts`; providers in `src/modules/agents/providers/` |
 | `apps/web` | React SPA. `src/routes/<screen>/`, the shared Canvas2D renderer in `src/canvas/`, PSD writer in a Web Worker in `src/routes/export/` |
 | `spikes/psd` | Phase 0 PSD spike (`pnpm --filter @thumbdesk/spike-psd start`, then `verify [file]`) |
 | `prototype/` | Visual and behavioural reference only |

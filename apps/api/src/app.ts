@@ -6,6 +6,7 @@ import { designRoutes } from './modules/design/design.routes.js';
 import { evaluationsRoutes } from './modules/evaluations/evaluations.routes.js';
 import { exportsRoutes } from './modules/exports/exports.routes.js';
 import { filesRoutes } from './modules/files/files.routes.js';
+import { modelBridgeRoutes } from './modules/model-bridge/model-bridge.routes.js';
 import { projectsRoutes } from './modules/projects/projects.routes.js';
 import { resourcesRoutes } from './modules/resources/resources.routes.js';
 import { registerCurrentUser } from './plugins/current-user.js';
@@ -39,6 +40,7 @@ export async function buildApp(options: { logger?: boolean } = {}): Promise<Fast
       await api.register(evaluationsRoutes);
       await api.register(abTestsRoutes);
       await api.register(exportsRoutes);
+      if (env.TEXT_PROVIDER === 'mcp-bridge') await api.register(modelBridgeRoutes);
     },
     { prefix: '/api' },
   );

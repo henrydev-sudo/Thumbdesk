@@ -9,7 +9,8 @@
     "test": "tsx --env-file=../../.env --test --test-concurrency=1 src/**/*.test.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --env-file=../../.env src/db/migrate.ts",
-    "db:seed": "tsx --env-file=../../.env src/db/seed.ts"
+    "db:seed": "tsx --env-file=../../.env src/db/seed.ts",
+    "mcp:model-bridge": "tsx src/mcp/model-bridge-server.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",

@@ -58,6 +58,25 @@ How a real agent works (`apps/api/src/modules/agents/<agent>/real.ts`):
 
 Tests use stub providers (`src/test/real-agents.test.ts`); no test calls a model.
 
+### Trying the real agents without an API key: the MCP model bridge
+
+With `TEXT_PROVIDER=mcp-bridge` (development only) the API does not call the Claude API.
+Each agent request waits in a queue until a Claude session answers it through the
+ThumbDesk MCP server (`apps/api/src/mcp/model-bridge-server.ts`, registered in `.mcp.json`
+as `thumbdesk-model-bridge`).
+
+```bash
+TEXT_PROVIDER=mcp-bridge REAL_AGENTS=brief,idea,critic,text,chat pnpm --filter @thumbdesk/api dev
+```
+
+Then open Claude Code in this repository (it offers to enable the server from `.mcp.json`),
+start an agent in the app, and ask Claude to answer the ThumbDesk requests. Its tools:
+`wait_for_model_request`, `get_model_request` (system text, pictures of the design, prompt and
+the answer's JSON Schema), `answer_model_request` (a wrong answer is refused with the reasons
+and the request keeps waiting), `list_model_requests`. A request nobody answers within
+`MODEL_BRIDGE_TIMEOUT_MS` fails the run. The answers come from whichever Claude session is
+connected; this is for trying the agents, not for production.
+
 ## Layout
 
 | Path | What |

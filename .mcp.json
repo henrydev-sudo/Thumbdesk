@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "thumbdesk-model-bridge": {
+      "command": "node_modules/.bin/tsx",
+      "args": ["apps/api/src/mcp/model-bridge-server.ts"],
+      "env": { "THUMBDESK_API_URL": "http://localhost:3001" }
+    }
+  }
+}

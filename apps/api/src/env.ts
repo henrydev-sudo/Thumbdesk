@@ -35,6 +35,14 @@ const envSchema = z.object({
    * Example: REAL_AGENTS=critic,brief,cutout. Use "all" for every real agent.
    */
   REAL_AGENTS: z.preprocess((v) => (v === 'all' ? REAL_AGENT_CHOICES.join(',') : v), realAgentsSchema),
+  /**
+   * Where Claude agents get their answers. claude-api: the Claude API with ANTHROPIC_API_KEY.
+   * mcp-bridge: requests wait until a Claude session connected through the ThumbDesk MCP
+   * server answers them (development only, no key needed).
+   */
+  TEXT_PROVIDER: z.enum(['claude-api', 'mcp-bridge']).default('claude-api'),
+  /** How long a bridged request waits for an answer. */
+  MODEL_BRIDGE_TIMEOUT_MS: z.coerce.number().int().min(1000).default(15 * 60 * 1000),
   /** Read by the Anthropic SDK. Required when a Claude agent is in REAL_AGENTS. */
   ANTHROPIC_API_KEY: optionalText,
   /** Claude model id. Required when a Claude agent is in REAL_AGENTS; no default on purpose. */
@@ -43,11 +51,15 @@ const envSchema = z.object({
   FAL_KEY: optionalText,
   FAL_CUTOUT_MODEL: z.string().min(1).default('fal-ai/birefnet/v2'),
 }).superRefine((v, ctx) => {
-  if (v.REAL_AGENTS.some((a) => CLAUDE_AGENTS.includes(a)) && !v.ANTHROPIC_API_KEY) {
+  const usesClaudeApi = v.TEXT_PROVIDER === 'claude-api' && v.REAL_AGENTS.some((a) => CLAUDE_AGENTS.includes(a));
+  if (usesClaudeApi && !v.ANTHROPIC_API_KEY) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['ANTHROPIC_API_KEY'], message: 'required when REAL_AGENTS includes a Claude agent' });
   }
-  if (v.REAL_AGENTS.some((a) => CLAUDE_AGENTS.includes(a)) && !v.CLAUDE_MODEL) {
+  if (usesClaudeApi && !v.CLAUDE_MODEL) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['CLAUDE_MODEL'], message: 'required when REAL_AGENTS includes a Claude agent' });
+  }
+  if (v.TEXT_PROVIDER === 'mcp-bridge' && v.NODE_ENV === 'production') {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['TEXT_PROVIDER'], message: 'mcp-bridge is for development only' });
   }
   if (v.REAL_AGENTS.includes('cutout') && !v.FAL_KEY) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['FAL_KEY'], message: 'required when REAL_AGENTS includes cutout' });

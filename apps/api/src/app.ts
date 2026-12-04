@@ -1,5 +1,5 @@
 import Fastify, { type FastifyInstance } from 'fastify';
-import { env } from './env.js';
+import { env, usesModelBridge } from './env.js';
 import { abTestsRoutes } from './modules/ab-tests/ab-tests.routes.js';
 import { agentsRoutes } from './modules/agents/agents.routes.js';
 import { designRoutes } from './modules/design/design.routes.js';
@@ -40,7 +40,7 @@ export async function buildApp(options: { logger?: boolean } = {}): Promise<Fast
       await api.register(evaluationsRoutes);
       await api.register(abTestsRoutes);
       await api.register(exportsRoutes);
-      if (env.TEXT_PROVIDER === 'mcp-bridge') await api.register(modelBridgeRoutes);
+      if (usesModelBridge(env)) await api.register(modelBridgeRoutes);
     },
     { prefix: '/api' },
   );

@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { boolean, check, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid, index } from 'drizzle-orm/pg-core';
+import { bigint, boolean, check, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid, index } from 'drizzle-orm/pg-core';
 import type {
   AgentId,
   Brief,
@@ -97,6 +97,12 @@ export const benchmarks = pgTable(
     metricValueBp: integer('metric_value_bp').notNull(),
     scoreTotal: integer('score_total'),
     rubricVersion: integer('rubric_version'),
+    /** The video on YouTube, when the benchmark is a real video (TubeIQ). */
+    youtubeVideoId: text('youtube_video_id'),
+    channelTitle: text('channel_title'),
+    viewCount: bigint('view_count', { mode: 'number' }),
+    /** True for the fake research agent's made-up samples. */
+    isSimulated: boolean('is_simulated').notNull().default(false),
     deletedAt: ts('deleted_at'),
   },
   (t) => [index('benchmarks_project_idx').on(t.projectId)],

@@ -73,7 +73,7 @@ export async function findBenchmarks(db: DbOrTx, projectId: string) {
     .select()
     .from(benchmarks)
     .where(and(eq(benchmarks.projectId, projectId), isNull(benchmarks.deletedAt)))
-    .orderBy(asc(benchmarks.createdAt));
+    .orderBy(asc(benchmarks.createdAt), asc(benchmarks.id));
 }
 
 export async function findIdeaReferences(db: DbOrTx, projectId: string) {

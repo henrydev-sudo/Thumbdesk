@@ -249,6 +249,12 @@ export async function startAgentRun(input: {
 
 type TeamStep = { agentId: AgentId; input: Record<string, unknown> };
 
+/**
+ * Benchmarks help but are not needed to make options: when research fails (TubeIQ down or
+ * no answer), its run shows the error, the old benchmarks stay, and the team goes on.
+ */
+const OPTIONAL_TEAM_STEPS: readonly AgentId[] = ['research'];
+
 async function executeTeam(teamRunId: string, steps: TeamStep[], optionId: string | null, userId: string): Promise<void> {
   const team = await findTeamRun(db, teamRunId);
   if (!team) return;
@@ -262,6 +268,7 @@ async function executeTeam(teamRunId: string, steps: TeamStep[], optionId: strin
     runIds.push(run.id);
     await updateTeamRun(db, teamRunId, { runIds: [...runIds], updatedBy: 'system' });
     const result = await executeRun(run.id, userId, document);
+    if (result.status === 'failed' && OPTIONAL_TEAM_STEPS.includes(step.agentId)) continue;
     if (result.status === 'failed') {
       await updateTeamRun(db, teamRunId, {
         status: 'failed',

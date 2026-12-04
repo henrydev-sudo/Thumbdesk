@@ -15,6 +15,7 @@ import { ideaAgent as realIdea } from './idea/real.js';
 import { layoutAgent as fakeLayout } from './layout/fake.js';
 import { layoutAgent as realLayout } from './layout/real.js';
 import { researchAgent as fakeResearch } from './research/fake.js';
+import { researchAgent as realResearch } from './research/real.js';
 import { retouchAgent as fakeRetouch } from './retouch/fake.js';
 import { retouchAgent as realRetouch } from './retouch/real.js';
 import { textAgent as fakeText } from './text/fake.js';
@@ -28,8 +29,8 @@ type Pair = { fake: AnyAgentHandler; real?: AnyAgentHandler };
 const PAIRS: Record<ActiveAgentId, Pair> = {
   brief: { fake: fakeBrief, real: realBrief },
   cutout: { fake: fakeCutout, real: realCutout },
-  // Waits for the TubeIQ API address (open decision).
-  research: { fake: fakeResearch },
+  // Reads TubeIQ through the model bridge until TubeIQ has an API address.
+  research: { fake: fakeResearch, real: realResearch },
   idea: { fake: fakeIdea, real: realIdea },
   layout: { fake: fakeLayout, real: realLayout },
   text: { fake: fakeText, real: realText },

@@ -71,6 +71,12 @@ export const benchmarkSchema = z.object({
   metricValueBp: z.number().int(),
   scoreTotal: z.number().int().nullable(),
   rubricVersion: z.number().int().nullable(),
+  /** The video on YouTube, for benchmarks read from TubeIQ. */
+  youtubeVideoId: z.string().nullable(),
+  channelTitle: z.string().nullable(),
+  viewCount: z.number().int().nonnegative().nullable(),
+  /** Made-up sample from the fake research agent, not a real video. */
+  isSimulated: z.boolean(),
 });
 export type Benchmark = z.infer<typeof benchmarkSchema>;
 

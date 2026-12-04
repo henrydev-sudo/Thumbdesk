@@ -1,6 +1,6 @@
 import type { Benchmark, DesignDocument } from '@thumbdesk/shared';
 import { fileUrl } from '@/lib/api';
-import { formatMetric } from '@/lib/format';
+import { benchmarkSource, formatCount, formatMetric } from '@/lib/format';
 import { DocumentView } from '@/canvas/document-view';
 import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/feedback';
@@ -29,7 +29,8 @@ export function BenchmarkTable({
     <Card>
       <h2 className="text-lg font-semibold">Compare with benchmarks</h2>
       <p className="mb-2 text-xs text-text-2">
-        Mọi thumbnail được chấm bằng cùng một bộ tiêu chí. Số view của đối thủ lấy từ TubeIQ; CTR trên kênh lấy từ YouTube.
+        Mọi thumbnail được chấm bằng cùng một bộ tiêu chí. Kết quả thật là số view chia cho view trung vị của kênh, lấy từ TubeIQ; TubeIQ không có CTR.
+        {benchmarks.some((b) => b.isSimulated) && ' Dòng ghi Simulated sample là mẫu giả lập.'}
         {isPartial && ' Lần này không lấy được dữ liệu đối thủ.'}
       </p>
       {scored.length === 0 ? (
@@ -48,12 +49,12 @@ export function BenchmarkTable({
               Yours ranks <span className="num">{rank}</span> of <span className="num">{scored.length + 1}</span> on the same criteria.
             </p>
           )}
-          <table className="w-full text-left text-xs">
+          <table className="w-full table-fixed text-left text-xs">
             <thead className="text-text-3">
               <tr>
                 <th className="pb-1 font-normal">Thumbnail</th>
-                <th className="pb-1 text-right font-normal">Score</th>
-                <th className="pb-1 text-right font-normal">Real result</th>
+                <th className="w-12 pb-1 text-right font-normal">Score</th>
+                <th className="w-[4.5rem] whitespace-nowrap pb-1 text-right font-normal">Real result</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -76,13 +77,24 @@ export function BenchmarkTable({
                     <div className="flex items-center gap-2">
                       <img src={fileUrl(b.thumbnailFileId)} alt="" className="aspect-video w-14 rounded object-cover" loading="lazy" />
                       <div className="min-w-0">
-                        <p className="truncate text-text">{b.label}</p>
-                        <p className="text-[11px] text-text-2">{b.source === 'tubeiq' ? 'Competitor · TubeIQ' : 'On your channel'}</p>
+                        <p className="truncate text-text" title={b.label}>
+                          {b.label}
+                        </p>
+                        <p className="truncate text-[11px] text-text-2">{benchmarkSource(b)}</p>
                       </div>
                     </div>
                   </td>
                   <td className="num py-1.5 text-right text-xs">{b.scoreTotal}</td>
-                  <td className="py-1.5 pr-1 text-right font-mono text-[11px] text-text-2">{formatMetric(b)}</td>
+                  <td className="whitespace-nowrap py-1.5 pr-1 text-right font-mono text-[11px] text-text-2">
+                    {b.viewCount === null ? (
+                      formatMetric(b)
+                    ) : (
+                      <>
+                        <span title="Số view chia cho view trung vị của kênh">{formatMetric(b).replace(' views', '')}</span>
+                        <span className="block text-text-3">{formatCount(b.viewCount)} views</span>
+                      </>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>

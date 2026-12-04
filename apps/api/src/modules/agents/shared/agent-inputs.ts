@@ -107,9 +107,9 @@ export async function benchmarkImages(ctx: AgentContext, limit = 4): Promise<Pro
   const out: ProviderImage[] = [];
   for (const b of picked) {
     const { row, data } = await readFileBytes(ctx.tx, ctx.storage, b.thumbnailFileId);
-    const metric = b.metricKind === 'ctr' ? `CTR ${(b.metricValueBp / 100).toFixed(1)}%` : `${(b.metricValueBp / 10000).toFixed(1)}× the channel's average views`;
+    const metric = b.metricKind === 'ctr' ? `CTR ${(b.metricValueBp / 100).toFixed(1)}%` : `${(b.metricValueBp / 10000).toFixed(1)}× the channel's usual views`;
     const mediaType = row.mimeType === 'image/jpeg' || row.mimeType === 'image/webp' ? row.mimeType : 'image/png';
-    out.push({ caption: `Benchmark (${b.source === 'tubeiq' ? 'competitor' : 'our channel'}) "${b.label}", ${metric}:`, mediaType, data });
+    out.push({ caption: `Benchmark (${b.isSimulated ? 'made-up sample' : b.source === 'tubeiq' ? 'competitor' : 'our channel'}) "${b.label}", ${metric}:`, mediaType, data });
   }
   return out;
 }

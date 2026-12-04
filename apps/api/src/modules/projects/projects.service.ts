@@ -127,6 +127,10 @@ export async function listBenchmarks(dbx: DbOrTx, projectId: string): Promise<Be
     metricValueBp: b.metricValueBp,
     scoreTotal: b.scoreTotal,
     rubricVersion: b.rubricVersion,
+    youtubeVideoId: b.youtubeVideoId,
+    channelTitle: b.channelTitle,
+    viewCount: b.viewCount,
+    isSimulated: b.isSimulated,
   }));
 }
 

@@ -52,7 +52,7 @@ type DesignDocument = { width: 1280; height: 720; layers: Layer[] }; // layers[0
 | `projects` | `channel_id`, `file_name`, `description`, `video_title`, `youtube_video_id`, `brief` (jsonb), `selected_option_id`, `approved_at`, `approved_by` | Một dự án là một thumbnail |
 | `files` | `storage_key`, `mime_type`, `byte_size`, `sha256`, `width`, `height` | Mọi file nhị phân. Không sửa, không ghi đè |
 | `source_images` | `project_id`, `file_id`, `layer_kind` (`character` \| `background` \| `prop`), `original_file_name`, `cutout_file_id`, `mask_file_id` | Ảnh gốc và kết quả tách nền |
-| `benchmarks` | `project_id`, `source` (`tubeiq` \| `own_channel`), `label`, `thumbnail_file_id`, `metric_kind` (`views_multiple` \| `ctr`), `metric_value_bp`, `score_total` | Chỉ số lưu dạng số nguyên phần vạn |
+| `benchmarks` | `project_id`, `source` (`tubeiq` \| `own_channel`), `label`, `thumbnail_file_id`, `metric_kind` (`views_multiple` \| `ctr`), `metric_value_bp`, `score_total`, `youtube_video_id`, `channel_title`, `view_count`, `is_simulated` | Chỉ số lưu dạng số nguyên phần vạn. `views_multiple` = view chia view trung vị của kênh. `is_simulated` đánh dấu mẫu của agent giả |
 | `idea_references` | `project_id`, `file_id`, `learn_note` (bắt buộc) | Mẫu ý tưởng |
 | `design_options` | `project_id`, `label` (`A` \| `B` \| `C`), `document` (jsonb), `document_version` | Ba phương án |
 | `design_events` | `option_id`, `seq`, `actor_type` (`user` \| `agent`), `actor_user_id`, `agent_id`, `action`, `summary`, `patch` (jsonb), `approved_by`, `prev_hash`, `hash` | Chỉ thêm, không sửa, không xoá |
@@ -136,7 +136,8 @@ tải lại rồi áp lại.
 
 | Hệ thống | Dùng để | Ghi chú |
 |---|---|---|
-| TubeIQ | Thumbnail và số view của đối thủ | Nội bộ, đã có MCP và API. Chỉ đọc |
+| TubeIQ | Video cùng chủ đề và số view, để làm thumbnail đối chiếu | Nội bộ. Chỉ đọc. Hiện đọc qua MCP trong phiên Claude Code (model bridge) vì chưa có địa chỉ API. Không có CTR |
+| YouTube image host (`i.ytimg.com`) | Tải ảnh thumbnail của video đối chiếu | Chỉ dựng URL từ mã video đã kiểm, không nhận URL từ câu trả lời của mô hình |
 | YouTube Data API v3 | `thumbnails.set` để đổi thumbnail khi chạy A/B Take turns | Khoảng 50 đơn vị quota mỗi lần; có giới hạn số lần đặt, lỗi `uploadRateLimitExceeded`. Không dùng để đăng thumbnail khi xuất |
 | YouTube Analytics API | CTR hiển thị thumbnail, watch time theo ngày | Có metric `videoThumbnailImpressionsClickRate`; phải thử xem lấy được theo ngày, theo video không |
 | Nhà cung cấp AI | Tách nền, tạo ảnh, mô hình ngôn ngữ | Chưa chốt |

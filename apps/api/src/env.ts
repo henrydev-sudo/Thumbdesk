@@ -1,11 +1,11 @@
 import { z } from 'zod';
 
 /** Agents that have a real implementation, plus `chat` for the Design screen's chat router. */
-export const REAL_AGENT_CHOICES = ['brief', 'cutout', 'idea', 'layout', 'text', 'retouch', 'color', 'critic', 'chat'] as const;
+export const REAL_AGENT_CHOICES = ['brief', 'cutout', 'research', 'idea', 'layout', 'text', 'retouch', 'color', 'critic', 'chat'] as const;
 export type RealAgentChoice = (typeof REAL_AGENT_CHOICES)[number];
 
-/** Real agents that call Claude (the rest of the list calls fal.ai). */
-const CLAUDE_AGENTS: readonly RealAgentChoice[] = ['brief', 'idea', 'layout', 'text', 'retouch', 'color', 'critic', 'chat'];
+/** Real agents that call Claude through TEXT_PROVIDER (cutout calls fal.ai; research also reads TubeIQ through the bridge). */
+const CLAUDE_AGENTS: readonly RealAgentChoice[] = ['brief', 'research', 'idea', 'layout', 'text', 'retouch', 'color', 'critic', 'chat'];
 
 /** An empty value in .env means "not set". */
 const optionalText = z.preprocess((v) => (v === '' ? undefined : v), z.string().min(1).optional());
@@ -61,12 +61,21 @@ const envSchema = z.object({
   if (v.TEXT_PROVIDER === 'mcp-bridge' && v.NODE_ENV === 'production') {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['TEXT_PROVIDER'], message: 'mcp-bridge is for development only' });
   }
+  if (v.REAL_AGENTS.includes('research') && v.NODE_ENV === 'production') {
+    // TubeIQ is read through the model bridge until it has an API address.
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['REAL_AGENTS'], message: 'research reads TubeIQ through the model bridge, which is for development only' });
+  }
   if (v.REAL_AGENTS.includes('cutout') && !v.FAL_KEY) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['FAL_KEY'], message: 'required when REAL_AGENTS includes cutout' });
   }
 });
 
 export type Env = z.infer<typeof envSchema>;
+
+/** The model bridge serves the Claude agents in mcp-bridge mode, and the real research agent always. */
+export function usesModelBridge(v: Pick<Env, 'TEXT_PROVIDER' | 'REAL_AGENTS'>): boolean {
+  return v.TEXT_PROVIDER === 'mcp-bridge' || v.REAL_AGENTS.includes('research');
+}
 
 function load(): Env {
   const parsed = envSchema.safeParse(process.env);

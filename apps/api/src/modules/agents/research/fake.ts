@@ -21,8 +21,8 @@ export const SAMPLE_BENCHMARKS: Sample[] = [
 ];
 
 /**
- * Fake: returns fixed benchmarks with pictures drawn locally. The real agent reads
- * competitors from TubeIQ and the channel's own CTR from YouTube Analytics.
+ * Fake: returns fixed, made-up benchmarks with pictures drawn locally, marked simulated.
+ * The real agent (real.ts) reads videos and view counts from TubeIQ.
  * FAKE_TUBEIQ_DOWN=true simulates TubeIQ being unreachable (partial result).
  */
 export const researchAgent = defineAgent({
@@ -47,6 +47,7 @@ export const researchAgent = defineAgent({
         metricValueBp: b.metric,
         scoreTotal: b.score,
         rubricVersion: RUBRIC_VERSION,
+        isSimulated: true,
         updatedBy: 'system',
       });
     }

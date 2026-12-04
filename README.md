@@ -5,8 +5,9 @@ Resources → Design → Evaluate → Export. Read `CLAUDE.md` and `docs/` befor
 
 Status: phases 0–4 of `docs/06-build-plan.md` are built, and phase 5 is partly built. By default
 **every agent is fake**: it returns plausible results after a delay (`FAKE_AGENT_DELAY_MS`).
-Real agents are switched on one by one with `REAL_AGENTS` (see below). The research agent and the
-A/B test's Take turns method stay simulated and are labelled as such in the UI. The YouTube
+Real agents are switched on one by one with `REAL_AGENTS` (see below). The A/B test's Take turns
+method stays simulated and is labelled as such in the UI; so are the fake research agent's
+sample benchmarks. The YouTube
 test is real: ThumbDesk prepares the images, you run Test & compare in YouTube Studio and type
 the results in. ThumbDesk does not post
 to the channel: Export makes images sized and compressed for YouTube, and you upload them in
@@ -43,7 +44,7 @@ pnpm build
 |---|---|---|
 | brief, idea, layout, text, retouch, color, critic, chat router | Claude (text and vision) | `ANTHROPIC_API_KEY`, `CLAUDE_MODEL` |
 | cutout | fal.ai background removal (`FAL_CUTOUT_MODEL`) | `FAL_KEY` |
-| research | not yet: waits for the TubeIQ API address | — |
+| research | TubeIQ read through the MCP model bridge, thumbnails from YouTube's image host, scored by Claude | a Claude Code session with the TubeIQ tools; development only |
 | test | YouTube test: real, run by you in YouTube Studio. Take turns: not yet, waits for the Google OAuth decision | — |
 
 Turn them on in `.env`, e.g. `REAL_AGENTS=brief,critic,chat` or `REAL_AGENTS=all`. The API
@@ -80,6 +81,22 @@ the answer's JSON Schema), `answer_model_request` (a wrong answer is refused wit
 and the request keeps waiting), `list_model_requests`. A request nobody answers within
 `MODEL_BRIDGE_TIMEOUT_MS` fails the run. The answers come from whichever Claude session is
 connected; this is for trying the agents, not for production.
+
+### Real research through TubeIQ
+
+TubeIQ has no API address for ThumbDesk yet, so with `research` in `REAL_AGENTS` the research
+agent always asks through the model bridge, whatever `TEXT_PROVIDER` says. The Claude Code
+session that answers must have the TubeIQ tools (`list_topics`, `list_videos`). It picks 6–8
+videos in the same niche that beat their channel's usual views, and copies each video's id,
+title, channel and view count, plus the view counts of the channel's recent videos.
+
+Code then does the rest. It checks the ids and numbers and computes the "× views" figure
+itself: views ÷ the median views of the channel's recent videos. It downloads each thumbnail
+from `i.ytimg.com`, and has the model score the pictures on the same rubric as our designs,
+without titles or numbers so the views cannot sway the score. TubeIQ has no CTR, so every
+benchmark's real result is this views multiple. If fewer than 3 benchmarks come back, the
+run fails and the old benchmarks stay. The API refuses `research` in production until
+TubeIQ has an API address.
 
 ## Layout
 

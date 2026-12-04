@@ -122,7 +122,8 @@ verifies the hash chain and the manifest hashes for a seeded project.
 
 Làm từng cái một, mỗi cái thay một agent giả:
 
-1. `research` → TubeIQ (đối thủ) và YouTube Analytics (kênh của mình).
+1. `research` → TubeIQ: đã làm, đọc qua MCP model bridge (chỉ dùng khi phát triển) cho tới
+   khi TubeIQ có địa chỉ API. CTR của kênh mình vẫn chờ YouTube Analytics (việc #7).
 2. ~~`upload` → `thumbnails.set`~~: đã bỏ. Màn Export xuất ảnh tối ưu cho YouTube, người
    dùng tự đăng trong YouTube Studio.
 3. `test` → bộ chạy Take turns thật: đổi thumbnail theo ngày, đọc số liệu hôm trước.

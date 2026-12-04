@@ -100,4 +100,11 @@ giả bằng agent thật mà không đổi giao diện.
   không ghép hình ảnh của mẫu vào thiết kế.
 - Agent `cutout` không sửa ảnh gốc; kết quả là file mới trỏ về ảnh gốc.
 - Agent `critic` phải trả lý do cho từng tiêu chí; điểm không có lý do bị coi là lỗi.
+- Agent `research` chỉ chép số liệu từ TubeIQ. Mô hình không tính hay ước lượng số nào:
+  code kiểm mã video và số view, rồi tự tính "× view" = view của video chia view trung vị
+  của các video gần đây trên kênh đó. TubeIQ không có CTR. Mô hình chấm ảnh thumbnail theo
+  cùng bộ tiêu chí, không được xem tiêu đề và số view. Mẫu của agent giả ghi rõ là mẫu giả
+  lập (`isSimulated`).
+- Khi `research` lỗi trong đội "Create with AI" (TubeIQ không trả lời, quá ít video), thẻ
+  research báo lỗi, thumbnail đối chiếu cũ giữ nguyên và đội vẫn làm tiếp các bước sau.
 - Mọi thứ agent tạo ra mang `provenance.origin = 'agent'` và `agentId`. Không đổi được.

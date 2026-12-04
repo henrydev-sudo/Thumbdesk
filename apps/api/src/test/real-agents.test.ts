@@ -1,5 +1,6 @@
 /**
- * The real agents, with stub providers in place of Claude and fal.ai: no network, no keys.
+ * The real agents, with stub providers in place of Claude, fal.ai, TubeIQ and YouTube's image
+ * host: no network, no keys.
  * Checks what code must guarantee whatever a model answers: answers are validated and
  * clamped, locked and unknown layers are never touched, idea references reach models as
  * notes only, originals stay untouched, and a run fails if the design changed meanwhile.
@@ -39,15 +40,26 @@ type Answer = (request: TextRequest<unknown>) => unknown | Promise<unknown>;
 const answers = new Map<string, Answer>();
 const requests: Array<TextRequest<unknown>> = [];
 
+const stubText = {
+  async generate<T>(request: TextRequest<T>): Promise<T> {
+    requests.push(request as TextRequest<unknown>);
+    const answer = answers.get(request.purpose);
+    if (!answer) throw new Error(`no stub answer for ${request.purpose}`);
+    // Parse like the real provider does, so stub answers must match the schema.
+    return request.schema.parse(await answer(request as TextRequest<unknown>));
+  },
+};
+const fetchedVideoIds: string[] = [];
+const OWN_CHANNEL = 'UCgarageZero0000000000aa';
+
 providers.setProvidersForTests({
-  text: {
-    async generate<T>(request: TextRequest<T>): Promise<T> {
-      requests.push(request as TextRequest<unknown>);
-      const answer = answers.get(request.purpose);
-      if (!answer) throw new Error(`no stub answer for ${request.purpose}`);
-      // Parse like the real provider does, so stub answers must match the schema.
-      return request.schema.parse(await answer(request as TextRequest<unknown>));
-    },
+  text: stubText,
+  // TubeIQ is read through the bridge; here the same stub answers it.
+  research: stubText,
+  // YouTube's image host: every id gets a picture except "noThumbnail".
+  async thumbnails(videoId) {
+    fetchedVideoIds.push(videoId);
+    return videoId === 'noThumbnail' ? null : images.thumbnailCard('#3A4552', videoId.slice(0, 4));
   },
   image: {
     // Grey mask: the left half of the photo is the subject.
@@ -95,7 +107,7 @@ let optionA: DesignOption;
 before(async () => {
   await sqlClient.unsafe('DROP SCHEMA IF EXISTS public CASCADE; DROP SCHEMA IF EXISTS drizzle CASCADE; CREATE SCHEMA public;');
   await migrate(db, { migrationsFolder: new URL('../../drizzle', import.meta.url).pathname });
-  await sqlClient.unsafe(`INSERT INTO channels (id, updated_by, name, style_notes) VALUES ('${shared.uuidv7()}', 'system', 'Garage Zero', '')`);
+  await sqlClient.unsafe(`INSERT INTO channels (id, updated_by, name, youtube_channel_id, style_notes) VALUES ('${shared.uuidv7()}', 'system', 'Garage Zero', '${OWN_CHANNEL}', '')`);
   const { buildApp } = await import('../app.js');
   app = await buildApp({ logger: false });
 });
@@ -131,6 +143,32 @@ test('create team: brief, cutout and three options from model answers', async ()
     });
     return { options: [plan('A', 'Nổ máy rồi sao', 'red'), plan('B', 'AI NGỜ ĐƯỢC', '#FFD400'), plan('C', 'Còn chạy', '#FFFFFF')], recommended: 'B' };
   });
+
+  // TubeIQ answer: numbers are checked and the multiple is computed by code.
+  const video = (videoId: string, viewCount: number, recent: number[], channelId = 'UCcompetitor000000000000') => ({
+    videoId, title: `Video ${videoId}`, channelId, channelTitle: channelId === OWN_CHANNEL ? 'Garage Zero' : 'TorqueLab', viewCount, publishedAt: '2026-10-01T00:00:00Z', channelRecentViewCounts: recent,
+  });
+  answers.set('research.tubeiq', () => ({
+    status: 'ok',
+    note: 'Topic Cars, last 12 months',
+    topicName: 'Cars',
+    videos: [
+      video('aaaaaaaaaaa', 420000, [100000, 90000, 110000]), // 4.2× the median 100000
+      video('bbbbbbbbbbb', 300000, [50000, 200000, 100000, 100000]), // median 100000 → 3×
+      video('aaaaaaaaaaa', 1, [1, 1, 1]), // duplicate: dropped
+      video('not an id', 900000, [1000, 1000, 1000]), // not a YouTube id: never fetched
+      video('ccccccccccc', 900000, [1000, 1000]), // too few recent videos to judge
+      video('noThumbnail', 500000, [100000, 100000, 100000]), // no picture on YouTube: skipped
+      video('ownChannel1', 25000, [10000, 10000, 10000], OWN_CHANNEL), // 2.5×, our channel
+    ],
+  }));
+  answers.set('research.score', (request) => ({
+    // Thumbnail 0 is scored over the max on every criterion; thumbnail 2 misses a criterion.
+    thumbnails: (request.images ?? []).map((_, index) => ({
+      index,
+      criteria: shared.RUBRIC_V1.filter((c, i) => index !== 2 || i > 0).map((c) => ({ id: c.id, score: index === 0 ? 99 : 5 })),
+    })),
+  }));
 
   const team = await call<{ id: string }>('POST', `/projects/${pid}/team-runs`, { team: 'create' });
   assert.equal(team.status, 202, JSON.stringify(team.json.error));
@@ -174,6 +212,37 @@ test('create team: brief, cutout and three options from model answers', async ()
   const ideaRequest = requests.find((r) => r.purpose === 'idea.create');
   assert.ok(ideaRequest?.prompt.includes('Học bố cục: mặt trái, xe phải'));
   for (const r of requests) for (const image of r.images ?? []) assert.notEqual(sha(image.data), sha(ideaRefBytes), `${r.purpose} saw an idea reference picture`);
+});
+
+test('research: TubeIQ numbers are checked, the multiple is computed, a failed read keeps the old benchmarks', async () => {
+  const bundle = (await call<ProjectBundle>('GET', `/projects/${pid}`)).json.data;
+  const byVideo = new Map(bundle.benchmarks.map((b) => [b.youtubeVideoId, b]));
+  assert.deepEqual([...byVideo.keys()], ['aaaaaaaaaaa', 'bbbbbbbbbbb', 'ownChannel1'], 'sorted by multiple; bad id, duplicate, thin channel and missing picture left out');
+  assert.ok(!fetchedVideoIds.includes('not an id') && !fetchedVideoIds.includes('ccccccccccc'), 'only checked candidates are fetched');
+  const top = byVideo.get('aaaaaaaaaaa');
+  assert.equal(top?.metricKind, 'views_multiple');
+  assert.equal(top?.metricValueBp, 42000, '420000 views over a median of 100000');
+  assert.equal(top?.viewCount, 420000);
+  assert.equal(top?.channelTitle, 'TorqueLab');
+  assert.equal(top?.scoreTotal, 100, 'scores over the max are clamped');
+  assert.equal(top?.isSimulated, false);
+  assert.equal(byVideo.get('bbbbbbbbbbb')?.metricValueBp, 30000);
+  assert.equal(byVideo.get('bbbbbbbbbbb')?.scoreTotal, 40);
+  const own = byVideo.get('ownChannel1');
+  assert.equal(own?.source, 'own_channel');
+  assert.equal(own?.metricValueBp, 25000);
+  assert.equal(own?.scoreTotal, null, 'a thumbnail missing a criterion gets no total');
+  // Scoring sees pictures only: no titles or view counts that could sway it.
+  const scoring = requests.find((r) => r.purpose === 'research.score');
+  assert.ok(scoring && !scoring.prompt.includes('420000') && !scoring.prompt.includes('Video aaaa'));
+  assert.ok((scoring.images ?? []).every((i) => /^Thumbnail \d+:$/.test(i.caption)));
+
+  answers.set('research.tubeiq', () => ({ status: 'unavailable', note: 'No TubeIQ tools in this session', topicName: null, videos: [] }));
+  const failed = await runAgent(pid, { agentId: 'research' });
+  assert.equal(failed.status, 'failed');
+  assert.match(failed.errorMessage ?? '', /TubeIQ chưa trả dữ liệu/);
+  const kept = (await call<ProjectBundle>('GET', `/projects/${pid}`)).json.data;
+  assert.deepEqual(kept.benchmarks.map((b) => b.id), bundle.benchmarks.map((b) => b.id), 'old benchmarks kept');
 });
 
 test('critic: scores are clamped, the total is their sum, a missing reason fails', async () => {
@@ -282,4 +351,20 @@ test('a run fails when the design changed while the model was thinking', async (
   const run = (await call<AgentRun>('GET', `/agent-runs/${started.json.data.id}`)).json.data;
   assert.equal(run.status, 'failed');
   assert.match(run.errorMessage ?? '', /Thiết kế đã đổi/);
+});
+
+test('create team goes on without benchmarks when research fails', async () => {
+  answers.set('research.tubeiq', () => ({ status: 'unavailable', note: 'TubeIQ is down', topicName: null, videos: [] }));
+  const before = (await call<ProjectBundle>('GET', `/projects/${pid}`)).json.data;
+  const team = await call<{ id: string }>('POST', `/projects/${pid}/team-runs`, { team: 'create' });
+  assert.equal(team.status, 202, JSON.stringify(team.json.error));
+  await waitIdle(pid);
+  const finished = (await call<import('@thumbdesk/shared').TeamRun>('GET', `/team-runs/${team.json.data.id}`)).json.data;
+  assert.equal(finished.status, 'done', 'the team finished');
+  const research = (await call<AgentRun>('GET', `/agent-runs/${finished.runIds[2]}`)).json.data;
+  assert.equal(research.agentId, 'research');
+  assert.equal(research.status, 'failed', 'the research card shows the failure');
+  const after = (await call<ProjectBundle>('GET', `/projects/${pid}`)).json.data;
+  assert.equal(after.options.length, 3, 'options were still made');
+  assert.deepEqual(after.benchmarks.map((b) => b.id), before.benchmarks.map((b) => b.id), 'old benchmarks kept');
 });

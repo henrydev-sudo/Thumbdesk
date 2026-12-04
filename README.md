@@ -5,8 +5,10 @@ Resources → Design → Evaluate → Export. Read `CLAUDE.md` and `docs/` befor
 
 Status: phases 0–4 of `docs/06-build-plan.md` are built, and phase 5 is partly built. By default
 **every agent is fake**: it returns plausible results after a delay (`FAKE_AGENT_DELAY_MS`).
-Real agents are switched on one by one with `REAL_AGENTS` (see below). The A/B test, the
-research agent and the channel upload stay simulated and are labelled as such in the UI.
+Real agents are switched on one by one with `REAL_AGENTS` (see below). The A/B test and
+the research agent stay simulated and are labelled as such in the UI. ThumbDesk does not post
+to the channel: Export makes images sized and compressed for YouTube, and you upload them in
+YouTube Studio.
 
 ## Run locally
 
@@ -40,7 +42,7 @@ pnpm build
 | brief, idea, layout, text, retouch, color, critic, chat router | Claude (text and vision) | `ANTHROPIC_API_KEY`, `CLAUDE_MODEL` |
 | cutout | fal.ai background removal (`FAL_CUTOUT_MODEL`) | `FAL_KEY` |
 | research | not yet: waits for the TubeIQ API address | — |
-| upload, test | not yet: wait for the Google OAuth decision | — |
+| test | not yet: waits for the Google OAuth decision | — |
 
 Turn them on in `.env`, e.g. `REAL_AGENTS=brief,critic,chat` or `REAL_AGENTS=all`. The API
 refuses to start if a key or the model id it needs is missing; it logs which agents are still

@@ -9,10 +9,11 @@ import {
   getLatestExport,
   getProjectHistory,
   openDownload,
-  startChannelUpload,
+  openYoutubeImage,
 } from './exports.service.js';
 
 const idParams = z.object({ id: z.string().uuid() });
+const youtubeImageParams = idParams.extend({ name: z.string().regex(/^thumbnail-\d+x\d+\.(jpg|png)$/, 'Unknown image name') });
 
 export async function exportsRoutes(app: FastifyInstance): Promise<void> {
   app.post('/projects/:id/exports', async (request, reply) => {
@@ -41,9 +42,15 @@ export async function exportsRoutes(app: FastifyInstance): Promise<void> {
       .send(file.stream);
   });
 
-  app.post('/exports/:id/channel-uploads', async (request, reply) => {
-    const { id } = parse(idParams, request.params);
-    return reply.status(202).send(ok(await startChannelUpload(id, request.userId)));
+  /** One image for YouTube from a finished export, to upload in YouTube Studio without unzipping. */
+  app.get('/exports/:id/youtube-images/:name', async (request, reply) => {
+    const { id, name } = parse(youtubeImageParams, request.params);
+    const file = await openYoutubeImage(id, name);
+    return reply
+      .header('content-type', file.mimeType)
+      .header('content-length', file.byteSize)
+      .header('content-disposition', `attachment; filename="${file.fileName}"`)
+      .send(file.stream);
   });
 
   app.get('/projects/:id/human-work', async (request) => {

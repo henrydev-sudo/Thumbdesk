@@ -46,7 +46,7 @@ import {
   type TeamRunRow,
 } from './agents.queries.js';
 import { keywordRouter, modelRouter, type MessageRouter } from './chat-router.js';
-import { AGENTS } from './registry.js';
+import { handlerFor } from './registry.js';
 
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 const BUSY_MESSAGE = 'Một agent khác đang chạy. Chờ agent đó xong rồi thử lại.';
@@ -112,7 +112,7 @@ async function executeRun(runId: string, userId: string, document?: DesignDocume
   try {
     const started = await findAgentRun(db, runId);
     if (!started) throw new Error('Run disappeared');
-    const handler = AGENTS[started.agentId];
+    const handler = handlerFor(started.agentId);
     if (handler.isFake) await delay(env.FAKE_AGENT_DELAY_MS);
     const input = handler.inputSchema.parse(started.input);
     let prepared: unknown;
@@ -185,7 +185,7 @@ async function ensureIdle(projectId: string, exceptTeamRunId?: string): Promise<
 }
 
 async function resolveOptionId(projectId: string, agentId: AgentId, optionId: string | undefined): Promise<string | null> {
-  const handler = AGENTS[agentId];
+  const handler = handlerFor(agentId);
   const project = await requireProject(db, projectId);
   const chosen = optionId ?? (handler.needsOption ? project.selectedOptionId : null) ?? null;
   if (handler.needsOption && !chosen) throw new AppError('VALIDATION_FAILED', 'Chưa có phương án nào. Chạy "Create with AI" ở bước Resources trước.');
@@ -230,7 +230,7 @@ export async function startAgentRun(input: {
   input?: Record<string, unknown>;
   userId: string;
 }): Promise<AgentRun> {
-  const handler = AGENTS[input.agentId];
+  const handler = handlerFor(input.agentId);
   const parsed = handler.inputSchema.safeParse(input.input ?? {});
   if (!parsed.success) throw new AppError('VALIDATION_FAILED', `Invalid input for ${AGENT_META[input.agentId].label}`);
   const optionId = await resolveOptionId(input.projectId, input.agentId, input.optionId);

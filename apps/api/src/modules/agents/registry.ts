@@ -1,4 +1,5 @@
-import type { AgentId } from '@thumbdesk/shared';
+import { AGENT_META, isActiveAgentId, type ActiveAgentId, type AgentId } from '@thumbdesk/shared';
+import { AppError } from '../../lib/app-error.js';
 import { env, type RealAgentChoice } from '../../env.js';
 import type { AnyAgentHandler } from './agent-types.js';
 import { briefAgent as fakeBrief } from './brief/fake.js';
@@ -18,14 +19,13 @@ import { retouchAgent as fakeRetouch } from './retouch/fake.js';
 import { retouchAgent as realRetouch } from './retouch/real.js';
 import { textAgent as fakeText } from './text/fake.js';
 import { textAgent as realText } from './text/real.js';
-import { uploadAgent as fakeUpload } from './upload/fake.js';
 import { copyrightAgent } from '../exports/copyright.agent.js';
 import { exportAgent } from '../exports/export.agent.js';
 import { testAgent } from '../ab-tests/test.agent.js';
 
 type Pair = { fake: AnyAgentHandler; real?: AnyAgentHandler };
 
-const PAIRS: Record<AgentId, Pair> = {
+const PAIRS: Record<ActiveAgentId, Pair> = {
   brief: { fake: fakeBrief, real: realBrief },
   cutout: { fake: fakeCutout, real: realCutout },
   // Waits for the TubeIQ API address (open decision).
@@ -41,14 +41,12 @@ const PAIRS: Record<AgentId, Pair> = {
   // Export and copyright do their work in code; they have no model behind them.
   export: { fake: exportAgent, real: exportAgent },
   copyright: { fake: copyrightAgent, real: copyrightAgent },
-  // Waits for Google OAuth (open decision).
-  upload: { fake: fakeUpload },
 };
 
 /** Real when REAL_AGENTS names the agent and a real implementation exists; otherwise the fake. */
-export function pickAgents(realAgents: readonly RealAgentChoice[]): Record<AgentId, AnyAgentHandler> {
-  const picked = {} as Record<AgentId, AnyAgentHandler>;
-  for (const [id, pair] of Object.entries(PAIRS) as Array<[AgentId, Pair]>) {
+export function pickAgents(realAgents: readonly RealAgentChoice[]): Record<ActiveAgentId, AnyAgentHandler> {
+  const picked = {} as Record<ActiveAgentId, AnyAgentHandler>;
+  for (const [id, pair] of Object.entries(PAIRS) as Array<[ActiveAgentId, Pair]>) {
     const isNamed = (realAgents as readonly string[]).includes(id);
     if (pair.real && (isNamed || pair.real === pair.fake)) picked[id] = pair.real;
     else picked[id] = { ...pair.fake, isFake: true };
@@ -57,9 +55,15 @@ export function pickAgents(realAgents: readonly RealAgentChoice[]): Record<Agent
 }
 
 /** Every agent behind the same AgentHandler interface, chosen once at start-up. */
-export const AGENTS: Record<AgentId, AnyAgentHandler> = pickAgents(env.REAL_AGENTS);
+export const AGENTS: Record<ActiveAgentId, AnyAgentHandler> = pickAgents(env.REAL_AGENTS);
+
+/** The handler for an agent id read from a request or a stored run; retired agents no longer run. */
+export function handlerFor(agentId: AgentId): AnyAgentHandler {
+  if (!isActiveAgentId(agentId)) throw new AppError('VALIDATION_FAILED', `${AGENT_META[agentId].label} đã gỡ khỏi phần mềm.`);
+  return AGENTS[agentId];
+}
 
 /** Agents whose results are simulated in this run of the server, for the UI and logs. */
-export function fakeAgentIds(): AgentId[] {
-  return (Object.keys(AGENTS) as AgentId[]).filter((id) => AGENTS[id].isFake);
+export function fakeAgentIds(): ActiveAgentId[] {
+  return (Object.keys(AGENTS) as ActiveAgentId[]).filter((id) => AGENTS[id].isFake);
 }

@@ -1,4 +1,5 @@
-export const AGENT_IDS = [
+/** Agents the app runs. */
+export const ACTIVE_AGENT_IDS = [
   'brief',
   'cutout',
   'research',
@@ -11,13 +12,25 @@ export const AGENT_IDS = [
   'test',
   'export',
   'copyright',
-  'upload',
 ] as const;
 
+/**
+ * Agents that were removed from the app. Their ids stay readable because old agent runs and
+ * history rows name them, and history is never rewritten.
+ */
+export const RETIRED_AGENT_IDS = ['upload'] as const;
+
+export const AGENT_IDS = [...ACTIVE_AGENT_IDS, ...RETIRED_AGENT_IDS] as const;
+
 export type AgentId = (typeof AGENT_IDS)[number];
+export type ActiveAgentId = (typeof ACTIVE_AGENT_IDS)[number];
+
+export function isActiveAgentId(id: AgentId): id is ActiveAgentId {
+  return (ACTIVE_AGENT_IDS as readonly string[]).includes(id);
+}
 
 /** Agents that return a Proposal instead of a result. They never write to the document. */
-export const PROPOSAL_AGENT_IDS = ['idea', 'layout', 'text', 'retouch', 'color', 'critic'] as const satisfies readonly AgentId[];
+export const PROPOSAL_AGENT_IDS = ['idea', 'layout', 'text', 'retouch', 'color', 'critic'] as const satisfies readonly ActiveAgentId[];
 
 export type ProposalAgentId = (typeof PROPOSAL_AGENT_IDS)[number];
 
@@ -34,7 +47,7 @@ export const AGENT_META: Record<AgentId, { label: string; job: string }> = {
   test: { label: 'Test agent', job: 'Chạy A/B trên kênh.' },
   export: { label: 'Export agent', job: 'Đóng gói file, dựng PSD theo layer, kiểm tra kích thước.' },
   copyright: { label: 'Copyright agent', job: 'Lập hồ sơ: lịch sử, nguồn từng layer, tuyên bố sở hữu.' },
-  upload: { label: 'Upload agent', job: 'Đẩy thumbnail lên video trên kênh.' },
+  upload: { label: 'Upload agent', job: 'Đã gỡ khỏi phần mềm. Chỉ còn trong lịch sử cũ.' },
 };
 
 /** Team runs, in order (docs/02-ai-agents.md section 4). */
@@ -43,7 +56,7 @@ export const TEAMS = {
   design: ['text', 'retouch', 'color', 'critic'],
   fix: ['text', 'color'],
   export: ['export', 'copyright'],
-} as const satisfies Record<string, readonly AgentId[]>;
+} as const satisfies Record<string, readonly ActiveAgentId[]>;
 
 export type TeamId = keyof typeof TEAMS;
 
@@ -102,7 +115,43 @@ export const ERROR_CODES = [
 
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
-export const EXPORT_FILE_IDS = ['jpg', 'png', 'psd', 'originals', 'history', 'ownership', 'reference'] as const;
+export const EXPORT_FILE_IDS = ['youtube', 'png', 'psd', 'originals', 'history', 'ownership', 'reference'] as const;
 export type ExportFileId = (typeof EXPORT_FILE_IDS)[number];
 
 export const OWNER_NAME = 'DIGINOVATE';
+
+/**
+ * Image sizes YouTube takes for a thumbnail. 1280 × 720 is YouTube's recommendation;
+ * 1920 × 1080 looks sharper on large screens and is rendered from the same layers.
+ */
+export const YOUTUBE_IMAGE_SIZES = {
+  '1280x720': { width: 1280, height: 720, label: '1280 × 720' },
+  '1920x1080': { width: 1920, height: 1080, label: '1920 × 1080' },
+} as const;
+export type YoutubeImageSize = keyof typeof YOUTUBE_IMAGE_SIZES;
+
+/** Thumbnail formats YouTube Studio accepts that suit a still design. */
+export const YOUTUBE_IMAGE_FORMATS = ['jpg', 'png'] as const;
+export type YoutubeImageFormat = (typeof YOUTUBE_IMAGE_FORMATS)[number];
+
+/**
+ * Largest file each choice allows. YouTube Studio refuses thumbnails over 2 MB; smaller
+ * files upload faster and keep the same look at the sizes thumbnails are seen.
+ */
+export const YOUTUBE_SIZE_TARGETS = {
+  limit: { maxBytes: 2_000_000, label: 'Best quality · under 2 MB' },
+  balanced: { maxBytes: 1_000_000, label: 'Balanced · under 1 MB' },
+  light: { maxBytes: 400_000, label: 'Light · under 400 KB' },
+} as const;
+export type YoutubeSizeTarget = keyof typeof YOUTUBE_SIZE_TARGETS;
+
+export const DEFAULT_YOUTUBE_OPTIONS: { sizes: YoutubeImageSize[]; formats: YoutubeImageFormat[]; target: YoutubeSizeTarget } = {
+  sizes: ['1280x720'],
+  formats: ['jpg'],
+  target: 'limit',
+};
+
+/** Path of an image for YouTube inside the export zip, also its download name. */
+export function youtubeImagePath(size: YoutubeImageSize, format: YoutubeImageFormat): string {
+  return `thumbnail-${size}.${format}`;
+}

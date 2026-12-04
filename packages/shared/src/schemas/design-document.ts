@@ -1,7 +1,8 @@
 import { z } from 'zod';
-import { AGENT_IDS, CANVAS_HEIGHT, CANVAS_WIDTH, type AgentId } from '../constants.js';
+import { ACTIVE_AGENT_IDS, AGENT_IDS, CANVAS_HEIGHT, CANVAS_WIDTH, type AgentId } from '../constants.js';
 
 export const agentIdSchema = z.enum(AGENT_IDS);
+export const activeAgentIdSchema = z.enum(ACTIVE_AGENT_IDS);
 
 export const provenanceSchema = z.object({
   origin: z.enum(['user_photo', 'user', 'agent']),

@@ -1,7 +1,8 @@
 import {
   buildPsdPlan,
-  type AgentRun,
-  type ChannelUpload,
+  YOUTUBE_IMAGE_FORMATS,
+  YOUTUBE_IMAGE_SIZES,
+  youtubeImagePath,
   type DesignOption,
   type Export,
   type ExportFileId,
@@ -11,6 +12,8 @@ import {
   type PsdOptions,
   type PsdPlanEntry,
   type TeamRun,
+  type YoutubeImageOptions,
+  type YoutubeImageSize,
 } from '@thumbdesk/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -21,13 +24,11 @@ import { keys } from '@/data/keys';
 import { useNameMaps } from '@/data/use-project';
 import { buildPsd, type PsdSources } from './build-psd';
 
-export type LatestExport = { export: Export | null; upload: ChannelUpload | null };
-
 export function useLatestExport(projectId: string) {
   return useQuery({
     queryKey: keys.latestExport(projectId),
-    queryFn: () => api.get<LatestExport>(`/projects/${projectId}/exports/latest`),
-    refetchInterval: (q) => (q.state.data?.export?.status === 'pending' || q.state.data?.upload?.status === 'pending' ? 400 : false),
+    queryFn: () => api.get<Export | null>(`/projects/${projectId}/exports/latest`),
+    refetchInterval: (q) => (q.state.data?.status === 'pending' ? 400 : false),
   });
 }
 
@@ -52,7 +53,24 @@ export function usePsdPlan(bundle: ProjectBundle, option: DesignOption | undefin
   }, [bundle, option, psdOptions, names]);
 }
 
-export type Prepared = { png: Blob; jpgEstimate: Blob; psd: Blob | null };
+/**
+ * png and hdPng are the flattened design at 1280 × 720 and, when chosen, 1920 × 1080.
+ * youtubeEstimates: bytes per image for YouTube before the server fits it under the size
+ * target (browser JPG at high quality, lossless PNG), keyed by zip path.
+ */
+export type Prepared = { png: Blob; hdPng: Blob | null; youtubeEstimates: Record<string, number>; psd: Blob | null };
+
+const SIZE_SCALE: Record<YoutubeImageSize, number> = { '1280x720': 1, '1920x1080': YOUTUBE_IMAGE_SIZES['1920x1080'].width / YOUTUBE_IMAGE_SIZES['1280x720'].width };
+
+async function estimateSizes(png: Blob, size: YoutubeImageSize): Promise<Record<string, number>> {
+  const bitmap = await createImageBitmap(png);
+  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+  canvas.getContext('2d')?.drawImage(bitmap, 0, 0);
+  const jpg = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.92 });
+  const out: Record<string, number> = {};
+  for (const format of YOUTUBE_IMAGE_FORMATS) out[youtubeImagePath(size, format)] = format === 'jpg' ? jpg.size : png.size;
+  return out;
+}
 
 async function loadSources(bundle: ProjectBundle, option: DesignOption): Promise<PsdSources> {
   const [assets, originals, ...others] = await Promise.all([
@@ -70,12 +88,13 @@ async function loadSources(bundle: ProjectBundle, option: DesignOption): Promise
  * Makes the browser-side files before export so the file list can show real sizes: the
  * 1280 × 720 PNG, a JPG size estimate (the server makes the real JPG), and design.psd.
  */
-export function usePreparedFiles(bundle: ProjectBundle, option: DesignOption | undefined, plan: PsdPlanEntry[], includePsd: boolean) {
+export function usePreparedFiles(bundle: ProjectBundle, option: DesignOption | undefined, plan: PsdPlanEntry[], includePsd: boolean, youtubeSizes: readonly YoutubeImageSize[]) {
   const [state, setState] = useState<{ files: Prepared | null; isPreparing: boolean; error: string | null }>({ files: null, isPreparing: false, error: null });
   const latest = useRef({ bundle, option, plan });
   latest.current = { bundle, option, plan };
   // Rebuild only when something that ends up in the files changes, not on every refetch.
-  const key = option ? [option.id, option.documentVersion, includePsd, plan.map((e) => e.psdName + e.isHidden).join('|'), bundle.sourceImages.map((s) => s.id).join(',')].join(':') : '';
+  const includeHd = youtubeSizes.includes('1920x1080');
+  const key = option ? [option.id, option.documentVersion, includePsd, includeHd, plan.map((e) => e.psdName + e.isHidden).join('|'), bundle.sourceImages.map((s) => s.id).join(',')].join(':') : '';
   useEffect(() => {
     const { bundle, option, plan } = latest.current;
     if (!option) return;
@@ -85,12 +104,10 @@ export function usePreparedFiles(bundle: ProjectBundle, option: DesignOption | u
       (async () => {
         const sources = await loadSources(bundle, option);
         const png = await renderPng(option.document, sources.assets);
-        const bitmap = await createImageBitmap(png);
-        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-        canvas.getContext('2d')?.drawImage(bitmap, 0, 0);
-        const jpgEstimate = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.92 });
+        const hdPng = includeHd ? await renderPng(option.document, sources.assets, SIZE_SCALE['1920x1080']) : null;
+        const youtubeEstimates = { ...(await estimateSizes(png, '1280x720')), ...(hdPng ? await estimateSizes(hdPng, '1920x1080') : {}) };
         const psd = includePsd ? await buildPsd(plan, sources) : null;
-        return { png, jpgEstimate, psd };
+        return { png, hdPng, youtubeEstimates, psd };
       })()
         .then((files) => !isCancelled && setState({ files, isPreparing: false, error: null }))
         .catch((e: unknown) => !isCancelled && setState({ files: null, isPreparing: false, error: e instanceof Error ? e.message : 'Không dựng được file.' }));
@@ -99,16 +116,22 @@ export function usePreparedFiles(bundle: ProjectBundle, option: DesignOption | u
       isCancelled = true;
       window.clearTimeout(timer);
     };
-  }, [key, includePsd]);
+  }, [key, includePsd, includeHd]);
   return state;
 }
 
 export function useCreateExport(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (input: { files: Prepared; selectedFiles: ExportFileId[]; psdOptions: PsdOptions; onStep: (step: string) => void }) => {
+    mutationFn: async (input: { files: Prepared; selectedFiles: ExportFileId[]; psdOptions: PsdOptions; youtubeOptions: YoutubeImageOptions; onStep: (step: string) => void }) => {
       input.onStep('Uploading thumbnail.png');
       const composite = await uploadBinary<{ id: string }>('/files?kind=png', input.files.png);
+      let hdCompositeFileId: string | undefined;
+      if (input.selectedFiles.includes('youtube') && input.youtubeOptions.sizes.includes('1920x1080')) {
+        if (!input.files.hdPng) throw new Error('Ảnh 1920 × 1080 chưa dựng xong.');
+        input.onStep('Uploading the 1920 × 1080 image');
+        hdCompositeFileId = (await uploadBinary<{ id: string }>('/files?kind=png', input.files.hdPng)).id;
+      }
       let psdFileId: string | undefined;
       if (input.selectedFiles.includes('psd')) {
         if (!input.files.psd) throw new Error('design.psd chưa dựng xong.');
@@ -119,24 +142,15 @@ export function useCreateExport(projectId: string) {
       return api.post<{ export: Export; teamRun: TeamRun }>(`/projects/${projectId}/exports`, {
         selectedFiles: input.selectedFiles,
         psdOptions: input.psdOptions,
+        youtubeOptions: input.youtubeOptions,
         compositeFileId: composite.id,
+        ...(hdCompositeFileId ? { hdCompositeFileId } : {}),
         ...(psdFileId ? { psdFileId } : {}),
       });
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: keys.latestExport(projectId) });
       void queryClient.invalidateQueries({ queryKey: keys.agentState(projectId) });
-    },
-  });
-}
-
-export function useChannelUpload(projectId: string) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (exportId: string) => api.post<AgentRun>(`/exports/${exportId}/channel-uploads`),
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: keys.agentState(projectId) });
-      window.setTimeout(() => void queryClient.invalidateQueries({ queryKey: keys.latestExport(projectId) }), 300);
     },
   });
 }

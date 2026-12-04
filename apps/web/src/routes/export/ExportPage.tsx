@@ -1,5 +1,5 @@
-import { APPROVAL_THRESHOLD, OWNER_NAME, TEAMS, type ExportFileId, type ProjectBundle, type PsdOptions } from '@thumbdesk/shared';
-import { ArrowLeft, Download, Loader2, PackageCheck, Upload } from 'lucide-react';
+import { APPROVAL_THRESHOLD, DEFAULT_YOUTUBE_OPTIONS, OWNER_NAME, TEAMS, type ExportFileId, type ProjectBundle, type PsdOptions, type YoutubeImageOptions } from '@thumbdesk/shared';
+import { ArrowLeft, Download, Loader2, PackageCheck } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { errorMessage } from '@/lib/api';
 import { formatBytes, formatDateTime } from '@/lib/format';
@@ -17,15 +17,16 @@ import { cn } from '@/lib/cn';
 import { ExportHistory } from './export-history';
 import { FileList, type FileRow } from './file-list';
 import { InsidePsd } from './inside-psd';
-import { useChannelUpload, useCreateExport, useHumanWork, useLatestExport, usePreparedFiles, usePsdPlan } from './useExport';
+import { YoutubeImages, youtubeImageEstimate, youtubeImagePaths } from './youtube-images';
+import { useCreateExport, useHumanWork, useLatestExport, usePreparedFiles, usePsdPlan } from './useExport';
 
-const ALL_FILES: ExportFileId[] = ['jpg', 'png', 'psd', 'originals', 'history', 'ownership', 'reference'];
+const ALL_FILES: ExportFileId[] = ['youtube', 'png', 'psd', 'originals', 'history', 'ownership', 'reference'];
 const DEFAULT_PSD: PsdOptions = { embedOriginals: true, keepTextEditable: true, keepMasks: true };
 
 /** Manifest paths that make up each file choice, to show real sizes after export. */
 function manifestBytes(id: ExportFileId, files: Array<{ path: string; bytes: number }>): number | null {
   const match = (p: string) =>
-    id === 'jpg' ? p === 'thumbnail.jpg' : id === 'png' ? p === 'thumbnail.png' : id === 'psd' ? p === 'design.psd' : id === 'originals' ? p.startsWith('originals/') : id === 'history' ? p.startsWith('edit-history.') : id === 'ownership' ? p === 'ownership-statement.pdf' : p === 'reference-note.pdf';
+    id === 'youtube' ? p.startsWith('thumbnail-') : id === 'png' ? p === 'thumbnail.png' : id === 'psd' ? p === 'design.psd' : id === 'originals' ? p.startsWith('originals/') : id === 'history' ? p.startsWith('edit-history.') : id === 'ownership' ? p === 'ownership-statement.pdf' : p === 'reference-note.pdf';
   const hits = files.filter((f) => match(f.path));
   return hits.length === 0 ? null : hits.reduce((s, f) => s + f.bytes, 0);
 }
@@ -38,6 +39,10 @@ function samePsdOptions(a: PsdOptions, b: PsdOptions): boolean {
   return a.embedOriginals === b.embedOriginals && a.keepTextEditable === b.keepTextEditable && a.keepMasks === b.keepMasks;
 }
 
+function sameYoutubeOptions(a: YoutubeImageOptions, b: YoutubeImageOptions): boolean {
+  return a.target === b.target && sameSelection(a.sizes, b.sizes) && sameSelection(a.formats, b.formats);
+}
+
 export function ExportPage({ bundle }: { bundle: ProjectBundle }) {
   const projectId = bundle.project.id;
   const project = bundle.project;
@@ -45,6 +50,7 @@ export function ExportPage({ bundle }: { bundle: ProjectBundle }) {
   const isApproved = Boolean(project.approvedAt && option && option.documentVersion === project.approvedDocumentVersion);
   const [selected, setSelected] = useState<Set<ExportFileId>>(() => new Set(ALL_FILES));
   const [psdOptions, setPsdOptions] = useState<PsdOptions>(DEFAULT_PSD);
+  const [youtubeOptions, setYoutubeOptions] = useState<YoutubeImageOptions>(DEFAULT_YOUTUBE_OPTIONS);
   const [step, setStep] = useState<string | null>(null);
 
   const agentState = useAgentState(projectId);
@@ -53,14 +59,12 @@ export function ExportPage({ bundle }: { bundle: ProjectBundle }) {
   const events = useProjectEvents(projectId);
   const evaluations = useEvaluations(projectId);
   const plan = usePsdPlan(bundle, option, psdOptions);
-  const prepared = usePreparedFiles(bundle, isApproved ? option : undefined, plan, selected.has('psd'));
+  const prepared = usePreparedFiles(bundle, isApproved ? option : undefined, plan, selected.has('psd'), selected.has('youtube') ? youtubeOptions.sizes : []);
   const create = useCreateExport(projectId);
-  const upload = useChannelUpload(projectId);
 
-  const exp = latest.data?.export ?? null;
-  const channelUpload = latest.data?.upload ?? null;
+  const exp = latest.data ?? null;
   const isExportCurrent = Boolean(exp && project.approvedAt && exp.createdAt >= project.approvedAt && exp.optionId === project.approvedOptionId);
-  const isSameChoice = Boolean(exp && sameSelection(exp.selectedFiles, [...selected]) && samePsdOptions(exp.psdOptions, psdOptions));
+  const isSameChoice = Boolean(exp && sameSelection(exp.selectedFiles, [...selected]) && samePsdOptions(exp.psdOptions, psdOptions) && (!selected.has('youtube') || sameYoutubeOptions(exp.youtubeOptions, youtubeOptions)));
   const isExported = exp?.status === 'active' && isExportCurrent && isSameChoice;
   const isExporting = create.isPending || exp?.status === 'pending';
   const isBusy = isExporting || agentState.isWorking;
@@ -77,8 +81,11 @@ export function ExportPage({ bundle }: { bundle: ProjectBundle }) {
       const fromManifest = m ? manifestBytes(id, m) : null;
       return fromManifest !== null ? { bytes: fromManifest, isEstimate: false } : { bytes: browser, isEstimate, note };
     };
+    const youtubePaths = youtubeImagePaths(youtubeOptions);
+    const youtubeEstimates = youtubePaths.map((p) => youtubeImageEstimate(p, youtubeOptions, f?.youtubeEstimates));
+    const youtubeBytes = youtubeEstimates.some((b) => b === null) ? null : youtubeEstimates.reduce<number>((s, b) => s + (b ?? 0), 0);
     return [
-      { id: 'jpg', label: 'JPG for YouTube', description: '1280 × 720, dưới giới hạn 2 MB của YouTube', ...pick('jpg', f?.jpgEstimate.size ?? null, true, prepared.isPreparing ? 'Preparing' : undefined) },
+      { id: 'youtube', label: 'Images for YouTube', description: `${youtubePaths.length} ảnh: ${youtubePaths.join(', ')}`, ...pick('youtube', youtubeBytes, true, prepared.isPreparing ? 'Preparing' : undefined) },
       { id: 'png', label: 'PNG, full quality', description: 'Bản lưu trữ không nén', ...pick('png', f?.png.size ?? null, false, prepared.isPreparing ? 'Preparing' : undefined) },
       { id: 'psd', label: 'Layered design file (PSD)', description: 'Mở bằng Photoshop. Giữ từng layer, tên layer, mask và chữ còn sửa được', ...pick('psd', f?.psd?.size ?? null, false, prepared.isPreparing ? 'Preparing' : undefined) },
       { id: 'originals', label: 'Original source photos', description: `${n} ảnh gốc chưa chỉnh sửa, kèm thời điểm tải lên`, ...pick('originals', originalsBytes, false) },
@@ -86,13 +93,14 @@ export function ExportPage({ bundle }: { bundle: ProjectBundle }) {
       { id: 'ownership', label: 'Ownership statement (PDF)', description: `Chủ sở hữu ${OWNER_NAME}, người thiết kế, ngày tạo`, ...pick('ownership', null, false, 'At export') },
       { id: 'reference', label: 'Reference note (PDF)', description: `Ghi rõ đã học ý tưởng gì từ ${refs} thumbnail mẫu, không sao chép hình ảnh`, ...pick('reference', null, false, 'At export') },
     ];
-  }, [prepared, isExported, exp, bundle.sourceImages, bundle.ideaReferences.length, events.data]);
+  }, [prepared, isExported, exp, bundle.sourceImages, bundle.ideaReferences.length, events.data, youtubeOptions]);
 
   const chosen = rows.filter((r) => selected.has(r.id));
   const totalBytes = chosen.reduce((s, r) => s + (r.bytes ?? 0), 0);
   const isApprox = chosen.some((r) => r.isEstimate || r.bytes === null);
   const sizeLabel = `${isApprox ? '≈ ' : ''}${formatBytes(totalBytes)}`;
-  const isReady = Boolean(prepared.files && (!selected.has('psd') || prepared.files.psd));
+  const needsHd = selected.has('youtube') && youtubeOptions.sizes.includes('1920x1080');
+  const isReady = Boolean(prepared.files && (!selected.has('psd') || prepared.files.psd) && (!needsHd || prepared.files.hdPng));
   const canExport = isApproved && selected.size > 0 && isReady && !isBusy;
 
   const toggle = (id: ExportFileId) =>
@@ -106,14 +114,13 @@ export function ExportPage({ bundle }: { bundle: ProjectBundle }) {
   const startExport = () => {
     if (!prepared.files) return;
     create.mutate(
-      { files: prepared.files, selectedFiles: ALL_FILES.filter((id) => selected.has(id)), psdOptions, onStep: setStep },
+      { files: prepared.files, selectedFiles: ALL_FILES.filter((id) => selected.has(id)), psdOptions, youtubeOptions, onStep: setStep },
       { onSettled: () => setStep(null) },
     );
   };
 
   const state = agentState.data;
   const exportTeam = state?.activeTeamRun?.team === 'export' ? state.activeTeamRun : null;
-  const canUpload = isExported && Boolean(exp?.selectedFiles.includes('jpg')) && !isBusy && channelUpload?.status !== 'active' && channelUpload?.status !== 'pending';
   const primaryLabel = isExporting ? (step ?? 'Exporting…') : isExported ? `Export again · ${sizeLabel}` : `Export ${selected.size} files · ${sizeLabel}`;
 
   return (
@@ -135,19 +142,10 @@ export function ExportPage({ bundle }: { bundle: ProjectBundle }) {
         </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-2 px-6 pt-4" aria-label="AI agents for this step">
+      <div className="grid grid-cols-2 gap-2 px-6 pt-4" aria-label="AI agents for this step">
         {TEAMS.export.map((id) => (
           <AgentCard key={id} agentId={id} run={latestRun(state, id)} status={agentStatus(latestRun(state, id), state?.runningAgentId === id || exportTeam?.currentAgentId === id)} compact canRun={false} />
         ))}
-        <AgentCard
-          agentId="upload"
-          run={latestRun(state, 'upload')}
-          status={agentStatus(latestRun(state, 'upload'), state?.runningAgentId === 'upload')}
-          compact
-          canRun={canUpload}
-          runLabel="Upload to channel"
-          onRun={() => exp && upload.mutate(exp.id)}
-        />
       </div>
 
       <div className="space-y-2 px-6 pt-3">
@@ -164,30 +162,21 @@ export function ExportPage({ bundle }: { bundle: ProjectBundle }) {
           </Banner>
         )}
         {prepared.error && <Banner tone="danger">Không dựng được file trong trình duyệt: {prepared.error}</Banner>}
-        {(create.error || upload.error) && <Banner tone="danger">{errorMessage(create.error ?? upload.error)}</Banner>}
+        {create.error && <Banner tone="danger">{errorMessage(create.error)}</Banner>}
         {exp?.status === 'failed' && isExportCurrent && <Banner tone="danger">Lần xuất trước lỗi: {exp.errorMessage ?? 'không rõ lý do'}. Bạn bấm xuất lại.</Banner>}
         {isExported && exp && (
           <Banner
             tone="success"
             action={
-              <div className="flex gap-2">
-                <a className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))} href={`/api/exports/${exp.id}/download`} download={exp.zipFileName ?? undefined}>
-                  <Download className="h-3.5 w-3.5" aria-hidden />
-                  Download {exp.zipFileName}
-                </a>
-                <Button size="sm" variant="outline" onClick={() => upload.mutate(exp.id)} disabled={!canUpload}>
-                  <Upload className="h-3.5 w-3.5" aria-hidden />
-                  {channelUpload?.status === 'active' ? 'Uploaded' : 'Upload to channel'}
-                </Button>
-              </div>
+              <a className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))} href={`/api/exports/${exp.id}/download`} download={exp.zipFileName ?? undefined}>
+                <Download className="h-3.5 w-3.5" aria-hidden />
+                Download {exp.zipFileName}
+              </a>
             }
           >
             Exported {exp.selectedFiles.length} files · {formatBytes(exp.zipBytes ?? 0)} zip · <span className="num">{exp.zipFileName}</span>
-            {channelUpload?.status === 'active' && (
-              <span className="mt-0.5 block text-xs text-text-2">
-                Đã đẩy lên video &quot;{project.videoTitle}&quot; · {bundle.channel.name}
-                {channelUpload.isSimulated && ' (mô phỏng, chưa nối YouTube thật)'}
-              </span>
+            {exp.selectedFiles.includes('youtube') && (
+              <span className="mt-0.5 block text-xs text-text-2">Ảnh cho YouTube tải riêng được ở mục Images for YouTube, để bạn đăng thẳng trong YouTube Studio.</span>
             )}
           </Banner>
         )}
@@ -252,10 +241,25 @@ export function ExportPage({ bundle }: { bundle: ProjectBundle }) {
         </div>
 
         <div className="space-y-4">
+          {selected.has('youtube') && (
+            <YoutubeImages
+              options={youtubeOptions}
+              onOptions={setYoutubeOptions}
+              estimates={prepared.files?.youtubeEstimates}
+              exportedFiles={isExported && exp?.manifest ? exp.manifest.files : null}
+              exportId={isExported && exp ? exp.id : null}
+              isDisabled={isBusy}
+            />
+          )}
           <Card>
             <h2 className="text-lg font-semibold">Design files · proof of the design process</h2>
             <p className="mb-3 text-xs text-text-2">Bộ file cho thấy thumbnail được dựng từ ảnh gốc của bạn, qua từng layer và từng bước, theo thứ tự thời gian.</p>
             <FileList rows={rows} selected={selected} onToggle={toggle} isDisabled={isBusy} />
+            {!selected.has('youtube') && (
+              <Banner tone="info" className="mt-3">
+                Chưa chọn ảnh cho YouTube. Bạn chọn lại nếu cần file để đăng lên video.
+              </Banner>
+            )}
             {!selected.has('psd') && (
               <Banner tone="warning" className="mt-3">
                 Chưa chọn file PSD. Thiếu file này thì không chứng minh được quá trình thiết kế theo layer.

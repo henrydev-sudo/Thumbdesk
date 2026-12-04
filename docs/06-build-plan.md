@@ -123,7 +123,8 @@ verifies the hash chain and the manifest hashes for a seeded project.
 Làm từng cái một, mỗi cái thay một agent giả:
 
 1. `research` → TubeIQ (đối thủ) và YouTube Analytics (kênh của mình).
-2. `upload` → `thumbnails.set`.
+2. ~~`upload` → `thumbnails.set`~~: đã bỏ. Màn Export xuất ảnh tối ưu cho YouTube, người
+   dùng tự đăng trong YouTube Studio.
 3. `test` → bộ chạy Take turns thật: đổi thumbnail theo ngày, đọc số liệu hôm trước.
 4. `cutout` → nhà cung cấp tách nền.
 5. `critic` → mô hình có khả năng nhìn ảnh, chấm theo bộ tiêu chí và trả lý do.

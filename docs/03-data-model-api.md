@@ -60,8 +60,7 @@ type DesignDocument = { width: 1280; height: 720; layers: Layer[] }; // layers[0
 | `evaluations` | `option_id`, `document_version`, `rubric_version`, `criteria` (jsonb), `total` | Mỗi lần chấm là một dòng mới |
 | `ab_tests` | `project_id`, `method` (`take_turns` \| `youtube_test`), `option_a_id`, `option_b_id`, `duration_days`, `status`, `started_at`, `finished_at`, `winner_option_id` | |
 | `ab_test_days` | `ab_test_id`, `day`, `option_id`, `impressions`, `ctr_bp`, `watch_time_share_bp` | Số liệu từng ngày |
-| `exports` | `project_id`, `option_id`, `psd_options` (jsonb), `selected_files` (jsonb), `manifest` (jsonb), `zip_file_id`, `status` | Mỗi lần xuất |
-| `channel_uploads` | `project_id`, `export_id`, `youtube_video_id`, `status`, `error_message` | Đặt thumbnail lên video |
+| `exports` | `project_id`, `option_id`, `psd_options` (jsonb), `youtube_options` (jsonb: `sizes`, `formats`, `target`), `selected_files` (jsonb), `composite_file_id`, `hd_composite_file_id`, `manifest` (jsonb), `zip_file_id`, `status` | Mỗi lần xuất |
 
 `design_events.hash` = sha256 của (`prev_hash` + nội dung dòng). Nhờ vậy sửa một dòng cũ
 sẽ làm sai toàn bộ chuỗi phía sau và phát hiện được.
@@ -121,21 +120,21 @@ tải lại rồi áp lại.
 | GET | `/ab-tests/:id` | Trạng thái và số liệu từng ngày |
 | POST | `/ab-tests/:id/stop` | Dừng test |
 
-**Xuất và đăng**
+**Xuất**
 
 | Phương thức | Đường dẫn | Việc |
 |---|---|---|
-| POST | `/projects/:id/exports` | `{ selectedFiles, psdOptions }`; lỗi `PROJECT_NOT_APPROVED` nếu chưa duyệt |
+| POST | `/projects/:id/exports` | `{ selectedFiles, psdOptions, youtubeOptions, compositeFileId, hdCompositeFileId?, psdFileId? }`; lỗi `PROJECT_NOT_APPROVED` nếu chưa duyệt |
 | GET | `/exports/:id` | Trạng thái, danh sách file, manifest |
 | GET | `/exports/:id/download` | Tải file zip |
-| POST | `/exports/:id/channel-uploads` | Đặt JPG làm thumbnail của video |
+| GET | `/exports/:id/youtube-images/:name` | Tải riêng một ảnh cho YouTube, ví dụ `thumbnail-1280x720.jpg` |
 
 ## 4. Kết nối ngoài
 
 | Hệ thống | Dùng để | Ghi chú |
 |---|---|---|
 | TubeIQ | Thumbnail và số view của đối thủ | Nội bộ, đã có MCP và API. Chỉ đọc |
-| YouTube Data API v3 | `thumbnails.set` để đặt thumbnail | Khoảng 50 đơn vị quota mỗi lần; có giới hạn số lần đặt, lỗi `uploadRateLimitExceeded` |
+| YouTube Data API v3 | `thumbnails.set` để đổi thumbnail khi chạy A/B Take turns | Khoảng 50 đơn vị quota mỗi lần; có giới hạn số lần đặt, lỗi `uploadRateLimitExceeded`. Không dùng để đăng thumbnail khi xuất |
 | YouTube Analytics API | CTR hiển thị thumbnail, watch time theo ngày | Có metric `videoThumbnailImpressionsClickRate`; phải thử xem lấy được theo ngày, theo video không |
 | Nhà cung cấp AI | Tách nền, tạo ảnh, mô hình ngôn ngữ | Chưa chốt |
 

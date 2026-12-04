@@ -1,22 +1,16 @@
-import {
-  uuidv7,
-  type AgentRun,
-  type ChannelUpload,
-  type Export,
-  type HumanWork,
-} from '@thumbdesk/shared';
+import { uuidv7, type Export, type HumanWork } from '@thumbdesk/shared';
 import type { z } from 'zod';
 import type { createExportRequestSchema } from '@thumbdesk/shared';
 import { db } from '../../db/client.js';
 import { storage } from '../../deps.js';
 import { AppError, notFound } from '../../lib/app-error.js';
-import { startAgentRun, startExportTeam } from '../agents/agents.service.js';
+import { startExportTeam } from '../agents/agents.service.js';
 import { findTeamRun } from '../agents/agents.queries.js';
 import { requireOption } from '../design/design.service.js';
 import { findFile } from '../files/files.queries.js';
 import { countHumanWork, listProjectEvents, toEventDto } from '../history/history.service.js';
 import { listSourceImages, requireProject } from '../projects/projects.service.js';
-import { findExport, findLatestChannelUpload, findLatestExport, insertExport, updateExport, type ExportRow } from './exports.queries.js';
+import { findExport, findLatestExport, insertExport, updateExport, type ExportRow } from './exports.queries.js';
 
 async function toDto(row: ExportRow): Promise<Export> {
   let status = row.status;
@@ -35,6 +29,7 @@ async function toDto(row: ExportRow): Promise<Export> {
     optionId: row.optionId,
     status,
     psdOptions: row.psdOptions,
+    youtubeOptions: row.youtubeOptions,
     selectedFiles: row.selectedFiles,
     manifest: row.manifest ?? null,
     zipFileName: row.zipFileName,
@@ -59,6 +54,11 @@ export async function createExport(projectId: string, body: z.infer<typeof creat
   }
   const composite = await findFile(db, body.compositeFileId);
   if (!composite || composite.mimeType !== 'image/png') throw new AppError('VALIDATION_FAILED', 'compositeFileId must be an uploaded PNG');
+  const needsHd = body.selectedFiles.includes('youtube') && body.youtubeOptions.sizes.includes('1920x1080');
+  if (needsHd) {
+    const hd = body.hdCompositeFileId ? await findFile(db, body.hdCompositeFileId) : undefined;
+    if (!hd || hd.mimeType !== 'image/png') throw new AppError('VALIDATION_FAILED', 'hdCompositeFileId must be an uploaded PNG when 1920x1080 is chosen');
+  }
   if (body.selectedFiles.includes('psd')) {
     const psd = body.psdFileId ? await findFile(db, body.psdFileId) : undefined;
     if (!psd || psd.mimeType !== 'image/vnd.adobe.photoshop') throw new AppError('VALIDATION_FAILED', 'psdFileId must be an uploaded PSD');
@@ -68,8 +68,10 @@ export async function createExport(projectId: string, body: z.infer<typeof creat
     projectId,
     optionId: option.id,
     psdOptions: body.psdOptions,
+    youtubeOptions: body.youtubeOptions,
     selectedFiles: body.selectedFiles,
     compositeFileId: body.compositeFileId,
+    hdCompositeFileId: needsHd ? (body.hdCompositeFileId ?? null) : null,
     psdFileId: body.selectedFiles.includes('psd') ? (body.psdFileId ?? null) : null,
     status: 'pending',
     updatedBy: userId,
@@ -85,25 +87,10 @@ export async function getExport(id: string): Promise<Export> {
   return toDto(row);
 }
 
-export async function getLatestExport(projectId: string): Promise<{ export: Export | null; upload: ChannelUpload | null }> {
+export async function getLatestExport(projectId: string): Promise<Export | null> {
   await requireProject(db, projectId);
   const row = await findLatestExport(db, projectId);
-  if (!row) return { export: null, upload: null };
-  const upload = await findLatestChannelUpload(db, row.id);
-  return {
-    export: await toDto(row),
-    upload: upload
-      ? {
-          id: upload.id,
-          exportId: upload.exportId,
-          youtubeVideoId: upload.youtubeVideoId,
-          status: upload.status,
-          isSimulated: upload.isSimulated,
-          errorMessage: upload.errorMessage,
-          createdAt: upload.createdAt.toISOString(),
-        }
-      : null,
-  };
+  return row ? toDto(row) : null;
 }
 
 export async function openDownload(id: string) {
@@ -114,10 +101,14 @@ export async function openDownload(id: string) {
   return { fileName: row.zipFileName ?? 'thumbnail.zip', byteSize: file.byteSize, stream: storage.stream(file.storageKey) };
 }
 
-export async function startChannelUpload(exportId: string, userId: string): Promise<AgentRun> {
-  const row = await findExport(db, exportId);
-  if (!row) throw notFound('Export');
-  return startAgentRun({ projectId: row.projectId, agentId: 'upload', input: { exportId }, userId });
+/** One image for YouTube from a finished export; only paths the export staged are served. */
+export async function openYoutubeImage(id: string, name: string) {
+  const row = await findExport(db, id);
+  const entry = row?.status === 'active' ? row.contents.find((c) => c.path === name) : undefined;
+  if (!entry) throw notFound('Image');
+  const file = await findFile(db, entry.fileId);
+  if (!file) throw notFound('Image');
+  return { fileName: name, mimeType: file.mimeType, byteSize: file.byteSize, stream: storage.stream(file.storageKey) };
 }
 
 export async function getHumanWork(projectId: string): Promise<HumanWork> {

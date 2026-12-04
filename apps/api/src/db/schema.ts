@@ -10,7 +10,9 @@ import type {
   Manifest,
   Proposal,
   PsdOptions,
+  YoutubeImageOptions,
 } from '@thumbdesk/shared';
+import { DEFAULT_YOUTUBE_OPTIONS } from '@thumbdesk/shared';
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 
@@ -244,10 +246,13 @@ export const exports = pgTable('exports', {
   projectId: uuid('project_id').notNull().references(() => projects.id),
   optionId: uuid('option_id').notNull().references(() => designOptions.id),
   psdOptions: jsonb('psd_options').$type<PsdOptions>().notNull(),
+  youtubeOptions: jsonb('youtube_options').$type<YoutubeImageOptions>().notNull().default(DEFAULT_YOUTUBE_OPTIONS),
   selectedFiles: jsonb('selected_files').$type<ExportFileId[]>().notNull(),
   /** Flattened PNG and PSD written in the browser, uploaded before the export starts. */
   compositeFileId: uuid('composite_file_id').notNull().references(() => files.id),
   psdFileId: uuid('psd_file_id').references(() => files.id),
+  /** The composite rendered at 1920 × 1080, when that size for YouTube is chosen. */
+  hdCompositeFileId: uuid('hd_composite_file_id').references(() => files.id),
   teamRunId: uuid('team_run_id').references(() => teamRuns.id),
   /** Files staged by the Export agent for the zip: path inside the zip → file id. */
   contents: jsonb('contents').$type<Array<{ path: string; fileId: string }>>().notNull().default([]),
@@ -258,12 +263,3 @@ export const exports = pgTable('exports', {
   errorMessage: text('error_message'),
 });
 
-export const channelUploads = pgTable('channel_uploads', {
-  ...audit,
-  projectId: uuid('project_id').notNull().references(() => projects.id),
-  exportId: uuid('export_id').notNull().references(() => exports.id),
-  youtubeVideoId: text('youtube_video_id'),
-  status: text('status', { enum: ['pending', 'active', 'failed'] }).notNull(),
-  isSimulated: boolean('is_simulated').notNull(),
-  errorMessage: text('error_message'),
-});

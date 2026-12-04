@@ -161,13 +161,14 @@ Khi test xong: hiện bản thắng và nút "Use option B" để lấy bản đ
 
 **Việc:** xuất thumbnail và bộ hồ sơ chứng minh quá trình thiết kế.
 
-Trên cùng: dải ba agent (Export, Copyright, Upload). Ba cột:
+Trên cùng: dải hai agent (Export, Copyright). Ba cột:
 
 - **Cột trái:** thumbnail cuối và thông tin (video, kênh, kích thước, điểm, chủ sở hữu
   DIGINOVATE, người thiết kế, ngày tạo); thẻ "Proof of human work" đếm số ảnh gốc, thao
   tác tay, quyết định của người, và số bước AI làm.
-- **Cột giữa:** danh sách file có ô chọn và dung lượng; lịch sử chỉnh sửa (vạch trắng là
-  người làm, vạch hồng là AI làm).
+- **Cột giữa:** thẻ "Images for YouTube" (chọn kích thước, định dạng, mức dung lượng;
+  tải riêng từng ảnh sau khi xuất); danh sách file có ô chọn và dung lượng; lịch sử chỉnh
+  sửa (vạch trắng là người làm, vạch hồng là AI làm).
 - **Cột phải · Inside the PSD:** danh sách layer đúng như sẽ thấy trong Photoshop, mỗi
   layer ghi ai làm; ba tuỳ chọn PSD.
 
@@ -175,7 +176,7 @@ Trên cùng: dải ba agent (Export, Copyright, Upload). Ba cột:
 
 | File | Nội dung |
 |---|---|
-| JPG for YouTube | 1280 × 720, dùng để đăng |
+| Images for YouTube | Ảnh để đăng, theo các lựa chọn bên dưới |
 | PNG, full quality | Bản lưu trữ không nén |
 | Layered design file (PSD) | Mở bằng Photoshop, giữ layer, tên layer, mask, chữ sửa được |
 | Original source photos | Ảnh gốc chưa chỉnh, kèm thời điểm tải lên |
@@ -185,8 +186,22 @@ Trên cùng: dải ba agent (Export, Copyright, Upload). Ba cột:
 
 **Tuỳ chọn PSD:** Original photos as hidden layers; Keep text editable; Keep masks.
 
+**Images for YouTube:** phần mềm không tự đăng lên kênh. Người dùng tải ảnh rồi tự đặt
+thumbnail trong YouTube Studio. Mỗi kích thước được xuất ở mỗi định dạng đã chọn:
+
+| Lựa chọn | Giá trị | Mặc định |
+|---|---|---|
+| Size | 1280 × 720 (YouTube đề xuất); 1920 × 1080 (dựng lại từ cùng các layer, nét hơn trên màn hình lớn) | 1280 × 720 |
+| Format | JPG; PNG (giữ chữ và mảng màu phẳng sắc nét) | JPG |
+| File size | Best quality · under 2 MB (giới hạn của YouTube Studio); Balanced · under 1 MB; Light · under 400 KB | Under 2 MB |
+
+Nén trên máy chủ bằng `sharp`: JPG lấy chất lượng cao nhất còn vừa mức dung lượng (tìm
+nhị phân, mozjpeg, 4:4:4 khi chất lượng từ 90); PNG giữ nguyên không mất dữ liệu nếu vừa,
+nếu không thì giảm còn 256, 128, 64 màu. Không nén được xuống mức đã chọn thì báo lỗi
+kèm cách sửa. Màu chuyển về sRGB, bỏ metadata. Tên file `thumbnail-<size>.<format>`.
+
 **Luồng:** bấm nút chính → Export agent rồi Copyright agent chạy → dải xanh báo đã xuất,
-kèm tên file zip. Sau đó nút "Upload to channel" mới bấm được và chạy Upload agent.
+kèm tên file zip. Ảnh cho YouTube tải riêng được từng file ở thẻ "Images for YouTube".
 Bỏ chọn PSD thì hiện cảnh báo vàng: thiếu file này thì không chứng minh được quá trình
 thiết kế theo layer. Đổi lựa chọn sau khi xuất thì phải xuất lại.
 

@@ -220,11 +220,12 @@ export function renderDocument(ctx: Ctx, doc: DesignDocument, assets: Assets, op
 }
 
 /** Full-size composite as a PNG, exactly 1280 × 720. */
-export async function renderPng(doc: DesignDocument, assets: Assets): Promise<Blob> {
-  const canvas = new OffscreenCanvas(CANVAS_WIDTH, CANVAS_HEIGHT);
+/** The flattened design as PNG; scale 1.5 gives 1920 × 1080 from the same layers. */
+export async function renderPng(doc: DesignDocument, assets: Assets, scale = 1): Promise<Blob> {
+  const canvas = new OffscreenCanvas(Math.round(CANVAS_WIDTH * scale), Math.round(CANVAS_HEIGHT * scale));
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D is not available');
-  renderDocument(ctx, doc, assets, { scale: 1, background: '#000000' });
+  renderDocument(ctx, doc, assets, { scale, background: '#000000' });
   return canvas.convertToBlob({ type: 'image/png' });
 }
 

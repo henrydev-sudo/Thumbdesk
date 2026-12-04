@@ -26,7 +26,8 @@ Một file zip, tên theo dự án:
 
 ```
 barn-first-start/
-├── thumbnail.jpg              1280 × 720, mục tiêu dưới 2 MB
+├── thumbnail-1280x720.jpg     ảnh cho YouTube: mỗi kích thước × định dạng đã chọn,
+├── thumbnail-1920x1080.png    nén vừa mức dung lượng đã chọn (mặc định dưới 2 MB)
 ├── thumbnail.png              không nén
 ├── design.psd                 file thiết kế theo layer
 ├── originals/                 ảnh gốc chưa chỉnh, giữ tên file ban đầu
@@ -41,8 +42,9 @@ barn-first-start/
 
 Người dùng chọn file nào đưa vào. Bỏ `design.psd` thì giao diện cảnh báo.
 
-Về giới hạn dung lượng JPG: tài liệu API của YouTube hiện ghi tối đa 50 MB cho
-`thumbnails.set`, bản tài liệu cũ ghi 2 MB. Giữ mục tiêu dưới 2 MB cho an toàn.
+Về giới hạn dung lượng: YouTube Studio nhận thumbnail tới 2 MB. Mức cao nhất của phần
+mềm là 2 000 000 byte; hai mức nhẹ hơn là 1 MB và 400 KB. Cách nén ở
+`docs/01-product-spec.md`, mục 6.
 
 ## 4. Cấu trúc layer trong PSD
 

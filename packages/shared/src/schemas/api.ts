@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { CUTOUT_METHODS, EXPORT_FILE_IDS, LAYER_KINDS, TEAMS } from '../constants.js';
-import { agentIdSchema, designDocumentSchema, documentPatchSchema } from './design-document.js';
+import { CUTOUT_METHODS, DEFAULT_YOUTUBE_OPTIONS, EXPORT_FILE_IDS, LAYER_KINDS, TEAMS, YOUTUBE_IMAGE_FORMATS, YOUTUBE_IMAGE_SIZES, YOUTUBE_SIZE_TARGETS } from '../constants.js';
+import { activeAgentIdSchema, agentIdSchema, designDocumentSchema, documentPatchSchema } from './design-document.js';
 
 const id = z.string().min(1);
 const isoDate = z.string();
@@ -211,6 +211,16 @@ export const psdOptionsSchema = z.object({
 });
 export type PsdOptions = z.infer<typeof psdOptionsSchema>;
 
+const enumKeys = <T extends Record<string, unknown>>(o: T) => Object.keys(o) as [keyof T & string, ...Array<keyof T & string>];
+
+/** Which images for YouTube to make: every size in every format, each fitted under the size target. */
+export const youtubeImageOptionsSchema = z.object({
+  sizes: z.array(z.enum(enumKeys(YOUTUBE_IMAGE_SIZES))).min(1, 'Chọn ít nhất một kích thước').refine((v) => new Set(v).size === v.length, 'Trùng kích thước'),
+  formats: z.array(z.enum(YOUTUBE_IMAGE_FORMATS)).min(1, 'Chọn ít nhất một định dạng').refine((v) => new Set(v).size === v.length, 'Trùng định dạng'),
+  target: z.enum(enumKeys(YOUTUBE_SIZE_TARGETS)),
+});
+export type YoutubeImageOptions = z.infer<typeof youtubeImageOptionsSchema>;
+
 export const manifestSchema = z.object({
   project: z.string(),
   owner: z.string(),
@@ -236,6 +246,7 @@ export const exportSchema = z.object({
   optionId: id,
   status: z.enum(['pending', 'active', 'failed']),
   psdOptions: psdOptionsSchema,
+  youtubeOptions: youtubeImageOptionsSchema,
   selectedFiles: z.array(exportFileIdSchema),
   manifest: manifestSchema.nullable(),
   zipFileName: z.string().nullable(),
@@ -244,17 +255,6 @@ export const exportSchema = z.object({
   createdAt: isoDate,
 });
 export type Export = z.infer<typeof exportSchema>;
-
-export const channelUploadSchema = z.object({
-  id,
-  exportId: id,
-  youtubeVideoId: z.string().nullable(),
-  status: z.enum(['pending', 'active', 'failed']),
-  isSimulated: z.boolean(),
-  errorMessage: z.string().nullable(),
-  createdAt: isoDate,
-});
-export type ChannelUpload = z.infer<typeof channelUploadSchema>;
 
 export const humanWorkSchema = manifestSchema.shape.humanWork;
 export type HumanWork = z.infer<typeof humanWorkSchema>;
@@ -307,7 +307,7 @@ export const createIdeaReferenceRequestSchema = z.object({
 });
 
 export const runAgentRequestSchema = z.object({
-  agentId: agentIdSchema,
+  agentId: activeAgentIdSchema,
   /** Optional per-agent input. The design option the agent works on, when it needs one. */
   optionId: id.optional(),
   input: z.record(z.unknown()).optional(),
@@ -337,8 +337,11 @@ export const startAbTestRequestSchema = z.object({
 export const createExportRequestSchema = z.object({
   selectedFiles: z.array(exportFileIdSchema).min(1),
   psdOptions: psdOptionsSchema,
-  /** Uploaded first through POST /files: the composite PNG rendered in the browser. */
+  youtubeOptions: youtubeImageOptionsSchema.default(DEFAULT_YOUTUBE_OPTIONS),
+  /** Uploaded first through POST /files: the composite PNG rendered in the browser, 1280 × 720. */
   compositeFileId: id,
+  /** The same composite rendered at 1920 × 1080; needed when that size is chosen. */
+  hdCompositeFileId: id.optional(),
   /** Uploaded first through POST /files: the PSD written in the browser worker. */
   psdFileId: id.optional(),
 });

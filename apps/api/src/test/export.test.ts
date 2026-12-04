@@ -109,16 +109,25 @@ test('a seeded project goes from resources to a verifiable export', async () => 
   assert.ok(optionB && optionC);
 
   // Export before approval is refused.
-  const png = await (await import('sharp')).default({ create: { width: 1280, height: 720, channels: 3, background: '#B4232A' } }).png().toBuffer();
+  // A photo-like composite, so the size fitting has real work to do.
+  const sharp = (await import('sharp')).default;
+  const scene = await images.barnPhoto({ sky: '#7A2A22', wall: '#5A3A1E', floor: '#3A2A1A' });
+  const png = await sharp(scene).resize(1280, 720, { fit: 'fill' }).png().toBuffer();
+  const hdPng = await sharp(scene).resize(1920, 1080, { fit: 'fill' }).png().toBuffer();
   const composite = (await call<{ id: string }>('POST', '/files?kind=png', undefined, { type: 'image/png', data: png })).json.data;
+  const hdComposite = (await call<{ id: string }>('POST', '/files?kind=png', undefined, { type: 'image/png', data: hdPng })).json.data;
   const psd = (await call<{ id: string }>('POST', '/files?kind=psd', undefined, { type: 'application/octet-stream', data: Buffer.concat([Buffer.from('8BPS'), Buffer.alloc(64)]) })).json.data;
   const exportBody = {
-    selectedFiles: ['jpg', 'png', 'psd', 'originals', 'history', 'ownership', 'reference'],
+    selectedFiles: ['youtube', 'png', 'psd', 'originals', 'history', 'ownership', 'reference'],
     psdOptions: { embedOriginals: true, keepTextEditable: true, keepMasks: true },
+    youtubeOptions: { sizes: ['1280x720', '1920x1080'], formats: ['jpg', 'png'], target: 'balanced' },
     compositeFileId: composite.id,
+    hdCompositeFileId: hdComposite.id,
     psdFileId: psd.id,
   };
   assert.equal((await call('POST', `/projects/${pid}/exports`, exportBody)).json.error?.code, 'PROJECT_NOT_APPROVED');
+  // The Upload agent is removed: its id stays readable in old history but no longer runs.
+  assert.equal((await call('POST', `/projects/${pid}/agent-runs`, { agentId: 'upload' })).json.error?.code, 'VALIDATION_FAILED');
 
   // Design: a manual edit, an agent proposal kept, one discarded.
   const text = optionB.document.layers.find((l) => l.kind === 'text');
@@ -168,6 +177,21 @@ test('a seeded project goes from resources to a verifiable export', async () => 
   const manifest = shared.manifestSchema.parse(JSON.parse(file('manifest.json').toString('utf8')));
   assert.ok(manifest.files.length >= 9);
   for (const f of manifest.files) assert.equal(sha(file(f.path)), f.sha256, `${f.path} hash matches manifest`);
+  // Images for YouTube: every size in every format, under the chosen size target, also downloadable one by one.
+  for (const size of ['1280x720', '1920x1080'] as const) {
+    for (const format of ['jpg', 'png'] as const) {
+      const path = shared.youtubeImagePath(size, format);
+      const data = file(path);
+      const meta = await sharp(data).metadata();
+      assert.equal(`${meta.width}x${meta.height}`, size, `${path} size`);
+      assert.equal(meta.format, format === 'jpg' ? 'jpeg' : 'png', `${path} format`);
+      assert.ok(data.byteLength <= shared.YOUTUBE_SIZE_TARGETS.balanced.maxBytes, `${path} is ${data.byteLength} bytes`);
+      const single = await app.inject({ method: 'GET', url: `/api/exports/${exp.id}/youtube-images/${path}` });
+      assert.equal(single.statusCode, 200);
+      assert.equal(sha(single.rawPayload), sha(data), `${path} downloads on its own`);
+    }
+  }
+  assert.equal((await app.inject({ method: 'GET', url: `/api/exports/${exp.id}/youtube-images/design.psd` })).statusCode, 400);
   // 8. Originals match the upload hashes.
   for (const [name, hash] of Object.entries(uploaded)) assert.equal(sha(file(`originals/${name}`)), hash);
   assert.equal(manifest.humanWork.originalPhotos, 3);

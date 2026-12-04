@@ -16,9 +16,8 @@ Mười ba agent, mỗi agent một việc. Người dùng chỉ đưa yêu cầ
 | `color` | 2, 3 | Màu và ánh sáng | thiết kế, benchmark | đề xuất thêm hoặc đổi layer chỉnh màu | Keep / Discard |
 | `critic` | 2, 3 | Chấm 8 tiêu chí, kiểm tra cỡ điện thoại | thiết kế, tiêu đề, benchmark | `Evaluation` kèm lý do từng tiêu chí; có thể kèm đề xuất | Đọc điểm |
 | `test` | 3 | Chạy A/B test | 2 phương án, video, cách test | kết quả theo ngày, bản thắng | Chọn bản thắng |
-| `export` | 4 | Dựng JPG, PNG, PSD, đóng zip | thiết kế đã duyệt, tuỳ chọn | bộ file + sha256 | Bấm Export |
+| `export` | 4 | Dựng ảnh cho YouTube (nén vừa mức dung lượng), PNG, PSD, đóng zip | thiết kế đã duyệt, tuỳ chọn | bộ file + sha256 | Bấm Export |
 | `copyright` | 4 | Lập hồ sơ | lịch sử, nguồn layer, mẫu ý tưởng | PDF lịch sử, tuyên bố sở hữu, ghi chú tham khảo, `manifest.json` | Không |
-| `upload` | 4 | Đặt thumbnail cho video | JPG, id video | kết quả từ YouTube | Bấm Upload |
 
 ## 2. Hai loại agent
 
@@ -37,9 +36,13 @@ type Proposal = {
 Giao diện hiện xem trước, người dùng Keep hoặc Discard. Cả hai quyết định đều ghi vào
 `design_events`.
 
-**Agent thực thi** (`brief`, `cutout`, `research`, `test`, `export`, `copyright`,
-`upload`): làm việc rồi trả kết quả. Không đụng vào thiết kế. Việc có tác động ra ngoài
-(`upload`, `test` đổi thumbnail trên kênh) chỉ chạy khi người dùng bấm nút.
+**Agent thực thi** (`brief`, `cutout`, `research`, `test`, `export`, `copyright`): làm
+việc rồi trả kết quả. Không đụng vào thiết kế. Việc có tác động ra ngoài (`test` đổi
+thumbnail trên kênh) chỉ chạy khi người dùng bấm nút.
+
+Agent `upload` (đặt thumbnail lên video) đã bỏ: người dùng tải ảnh ở màn Export và tự đăng
+trong YouTube Studio. Mã `upload` vẫn đọc được vì lịch sử cũ có nhắc tới, nhưng không chạy
+được nữa.
 
 ## 3. Vòng đời một lần chạy
 

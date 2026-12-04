@@ -43,7 +43,7 @@ pnpm build
 | Agent | Real implementation | Needs |
 |---|---|---|
 | brief, idea, layout, text, retouch, color, critic, chat router | Claude (text and vision) | `ANTHROPIC_API_KEY`, `CLAUDE_MODEL` |
-| cutout | fal.ai background removal (`FAL_CUTOUT_MODEL`) | `FAL_KEY` |
+| cutout | fal.ai background removal (`FAL_CUTOUT_MODEL`); step-by-step setup in `docs/guide-fal-cutout.md`, check the key with `pnpm check:fal` | `FAL_KEY` |
 | research | TubeIQ read through the MCP model bridge, thumbnails from YouTube's image host, scored by Claude | a Claude Code session with the TubeIQ tools; development only |
 | test | YouTube test: real, run by you in YouTube Studio. Take turns: not yet, waits for the Google OAuth decision | — |
 

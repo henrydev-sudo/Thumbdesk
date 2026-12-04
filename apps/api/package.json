@@ -10,6 +10,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --env-file=../../.env src/db/migrate.ts",
     "db:seed": "tsx --env-file=../../.env src/db/seed.ts",
+    "check:fal": "tsx --env-file=../../.env src/scripts/check-fal.ts",
     "mcp:model-bridge": "tsx src/mcp/model-bridge-server.ts"
   },
   "dependencies": {

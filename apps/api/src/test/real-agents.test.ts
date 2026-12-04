@@ -50,6 +50,7 @@ const stubText = {
   },
 };
 const fetchedVideoIds: string[] = [];
+let maskCalls = 0;
 const OWN_CHANNEL = 'UCgarageZero0000000000aa';
 
 providers.setProvidersForTests({
@@ -64,6 +65,7 @@ providers.setProvidersForTests({
   image: {
     // Grey mask: the left half of the photo is the subject.
     async subjectMask(image) {
+      maskCalls += 1;
       const { width = 1, height = 1 } = await sharp(image).metadata();
       const half = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="${width}" height="${height}"/><rect width="${Math.round(width / 2)}" height="${height}" fill="#fff"/></svg>`);
       return sharp(half).greyscale().png().toBuffer();
@@ -367,4 +369,21 @@ test('create team goes on without benchmarks when research fails', async () => {
   const after = (await call<ProjectBundle>('GET', `/projects/${pid}`)).json.data;
   assert.equal(after.options.length, 3, 'options were still made');
   assert.deepEqual(after.benchmarks.map((b) => b.id), before.benchmarks.map((b) => b.id), 'old benchmarks kept');
+});
+
+test('cutout: a simulated mask is replaced by the model, a model mask is not cut again', async () => {
+  const before = (await call<ProjectBundle>('GET', `/projects/${pid}`)).json.data;
+  const cut = before.sourceImages.filter((i) => i.layerKind !== 'background');
+  const [simulated, kept] = cut;
+  assert.ok(simulated && kept);
+  await sqlClient.unsafe(`UPDATE source_images SET cutout_method = 'simulated' WHERE id = '${simulated.id}'`);
+  maskCalls = 0;
+  const run = await runAgent(pid, { agentId: 'cutout' });
+  assert.equal(run.status, 'done', run.errorMessage ?? '');
+  assert.equal(maskCalls, 1, 'only the simulated cut-out went to the model');
+  const after = (await call<ProjectBundle>('GET', `/projects/${pid}`)).json.data;
+  const recut = after.sourceImages.find((i) => i.id === simulated.id);
+  assert.equal(recut?.cutoutMethod, 'model');
+  assert.equal(recut?.sha256, simulated.sha256, 'the original is untouched');
+  assert.equal(after.sourceImages.find((i) => i.id === kept.id)?.maskFileId, kept.maskFileId);
 });

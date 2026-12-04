@@ -8,6 +8,11 @@ import { getImageProvider } from '../providers/index.js';
 
 type CutResult = { sourceImageId: string; image: Buffer; mask: Buffer; width: number; height: number };
 
+/** Photos the model should cut: never backgrounds; a simulated mask is replaced by a real one. */
+function needsCut(source: { layerKind: string; maskFileId: string | null; cutoutMethod: string | null }): boolean {
+  return source.layerKind !== 'background' && (!source.maskFileId || source.cutoutMethod === 'simulated');
+}
+
 /**
  * Turns whatever the model returned (grey-on-black, or a picture with transparency) into
  * the app's mask format: white pixels whose alpha is the subject, at the photo's size.
@@ -35,7 +40,9 @@ async function toAlphaMask(modelMask: Buffer, width: number, height: number): Pr
 /**
  * Real cutout: a background-removal model returns a subject mask for each character and
  * prop photo. The original stays untouched; the mask and the cut-out are new files that
- * point back to it (docs/02 §7). Background photos are never cut.
+ * point back to it (docs/02 §7). Background photos are never cut. A mask the fake agent made
+ * ("Simulated cut-out") is replaced; designs made before keep their layers until the user
+ * creates the options again.
  */
 export const cutoutAgent = defineAgent<Record<string, unknown>, { cutCount: number; total: number }, CutResult[]>({
   id: 'cutout',
@@ -46,7 +53,7 @@ export const cutoutAgent = defineAgent<Record<string, unknown>, { cutCount: numb
     if (ctx.sourceImages.length === 0) throw new AgentFailure('Chưa có ảnh gốc nào. Thêm ảnh ở thẻ 2 rồi chạy lại.');
     const results: CutResult[] = [];
     for (const source of ctx.sourceImages) {
-      if (source.layerKind === 'background' || source.maskFileId) continue;
+      if (!needsCut(source)) continue;
       const { data } = await readFileBytes(ctx.tx, ctx.storage, source.fileId);
       // Oriented like the browser shows it, so the mask lines up with the photo on screen.
       const oriented = await sharp(data).rotate().png().toBuffer({ resolveWithObject: true });
@@ -61,8 +68,8 @@ export const cutoutAgent = defineAgent<Record<string, unknown>, { cutCount: numb
     let cutCount = 0;
     for (const item of prepared) {
       const source = ctx.sourceImages.find((s) => s.id === item.sourceImageId);
-      // Removed or already cut by another run in the meantime: leave it alone.
-      if (!source || source.maskFileId) continue;
+      // Removed, or cut by the model in another run in the meantime: leave it alone.
+      if (!source || !needsCut(source)) continue;
       const cutout = await applyMask(item.image, item.mask);
       const size = { width: item.width, height: item.height };
       const maskFile = await saveFile(ctx.tx, ctx.storage, item.mask, 'image/png', 'system', size);

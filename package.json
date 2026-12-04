@@ -11,7 +11,8 @@
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "db:migrate": "pnpm --filter @thumbdesk/api db:migrate",
-    "db:seed": "pnpm --filter @thumbdesk/api db:seed"
+    "db:seed": "pnpm --filter @thumbdesk/api db:seed",
+    "check:fal": "pnpm --filter @thumbdesk/api check:fal"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",

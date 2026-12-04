@@ -139,7 +139,7 @@ Làm từng cái một, mỗi cái thay một agent giả:
 | 3 | Nhà cung cấp AI cho tách nền, tạo và sửa ảnh, mô hình ngôn ngữ và nhìn ảnh | Anh Henry | 5 |
 | 4 | Đăng nhập: dùng SSO nội bộ theo skill bảo mật, hay tạm một tài khoản | Anh Henry | 1 |
 | 5 | Tên chính thức: tra nhãn hiệu ThumbDesk, dự phòng HookFrame | Anh Henry | Không chặn |
-| 6 | "YouTube test": chưa tìm thấy API cho tính năng A/B của YouTube Studio. Nếu không có thì phần mềm chuẩn bị sẵn 2–3 file, người dùng tự bật test trong Studio rồi nhập kết quả | Đội code xác minh | 5 |
+| 6 | "YouTube test": chưa tìm thấy API cho tính năng A/B của YouTube Studio. Đã làm cách dự phòng: phần mềm chuẩn bị sẵn 2–3 file, người dùng tự bật test trong Studio rồi nhập kết quả | Đã làm | — |
 | 7 | YouTube Analytics có trả CTR theo ngày, theo từng video không, và trễ bao lâu | Đội code xác minh ở giai đoạn 0 | 3, 5 |
 | 8 | Đổi thumbnail hằng ngày có vướng giới hạn số lần đặt thumbnail của kênh không | Đội code xác minh ở giai đoạn 0 | 5 |
 | 9 | YouTube chấp nhận loại bằng chứng nào khi xét nội dung gốc | Người phụ trách chính sách kênh | Không chặn code |

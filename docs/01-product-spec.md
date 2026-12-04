@@ -145,17 +145,27 @@ Thanh mức màu xanh khi đạt từ 80% điểm tối đa, màu vàng khi th�
 **A/B test, hai cách:**
 - **Take turns:** phần mềm tự đổi thumbnail trên video theo ngày qua YouTube Data API và
   đọc CTR, watch time từ YouTube Analytics. Mặc định 14 ngày.
-- **YouTube test:** dùng tính năng A/B có sẵn của YouTube Studio (tối đa 3 thumbnail,
-  YouTube chọn bản thắng theo watch time). Chưa xác nhận được có API cho tính năng này;
-  xem `docs/06-build-plan.md`, mục việc còn mở.
+  Chưa nối kênh nên bản hiện tại chạy mô phỏng, có nhãn "Simulated data".
+- **YouTube test (mặc định):** dùng Test & compare có sẵn của YouTube Studio (tối đa 3
+  thumbnail, YouTube chọn bản thắng theo tỉ lệ thời gian xem). Không có API cho tính năng
+  này, nên người dùng tự chạy:
+  1. Chọn 2 hoặc 3 phương án. Chỉ phương án có điểm từ 75 ở bản hiện tại mới được chọn,
+     vì ảnh sẽ lên video thật. API cũng chặn (`SCORE_BELOW_THRESHOLD`).
+  2. Phần mềm dựng mỗi phương án thành JPG 1280 × 720 dưới 2 MB (cùng bộ dựng và bộ nén
+     với màn Export). Người dùng tải ảnh, đưa vào Test & compare trong YouTube Studio.
+  3. Khi YouTube báo xong, người dùng nhập tỉ lệ thời gian xem của từng ảnh (bắt buộc,
+     cộng lại gần 100%), lượt hiển thị và CTR (không bắt buộc), và kết quả YouTube báo:
+     một bản thắng hoặc "Performed the same". Nhập một lần; việc nhập được ghi vào lịch
+     sử là việc của người dùng. Có thể huỷ test khi chưa có kết quả.
 
-Khi test xong: hiện bản thắng và nút "Use option B" để lấy bản đó đi xuất.
+Khi test xong: hiện bản thắng và nút "Use option B" để mở bản đó, chấm, duyệt rồi xuất.
 
 **Nghiệm thu:**
 - Điểm tổng luôn bằng tổng tám tiêu chí; mỗi tiêu chí luôn có câu giải thích.
 - API từ chối duyệt khi điểm dưới 75, kể cả khi gọi thẳng không qua giao diện.
 - Bảng so sánh chấm thumbnail đối chiếu bằng đúng bộ tiêu chí và phiên bản tiêu chí đó.
-- A/B test ghi lại từng ngày: thumbnail nào đang chạy, số hiển thị, CTR, watch time.
+- Take turns ghi lại từng ngày: thumbnail nào đang chạy, số hiển thị, CTR, watch time.
+- YouTube test ghi ảnh đã chuẩn bị cho từng phương án và kết quả người dùng nhập.
 
 ## 6. Màn 4 · Export
 

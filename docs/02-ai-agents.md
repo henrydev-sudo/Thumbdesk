@@ -15,7 +15,7 @@ Mười ba agent, mỗi agent một việc. Người dùng chỉ đưa yêu cầ
 | `retouch` | 2 | Chỉnh mặt, biểu cảm | layer nhân vật | đề xuất phóng mặt, làm rõ biểu cảm | Keep / Discard |
 | `color` | 2, 3 | Màu và ánh sáng | thiết kế, benchmark | đề xuất thêm hoặc đổi layer chỉnh màu | Keep / Discard |
 | `critic` | 2, 3 | Chấm 8 tiêu chí, kiểm tra cỡ điện thoại | thiết kế, tiêu đề, benchmark | `Evaluation` kèm lý do từng tiêu chí; có thể kèm đề xuất | Đọc điểm |
-| `test` | 3 | Chạy A/B test | 2 phương án, video, cách test | kết quả theo ngày, bản thắng | Chọn bản thắng |
+| `test` | 3 | Chạy A/B test: chuẩn bị ảnh cho YouTube test, hoặc chạy Take turns | 2–3 phương án, cách test | ảnh JPG cho YouTube Studio, hoặc kết quả theo ngày | Nhập kết quả, chọn bản thắng |
 | `export` | 4 | Dựng ảnh cho YouTube (nén vừa mức dung lượng), PNG, PSD, đóng zip | thiết kế đã duyệt, tuỳ chọn | bộ file + sha256 | Bấm Export |
 | `copyright` | 4 | Lập hồ sơ | lịch sử, nguồn layer, mẫu ý tưởng | PDF lịch sử, tuyên bố sở hữu, ghi chú tham khảo, `manifest.json` | Không |
 

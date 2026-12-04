@@ -1,9 +1,10 @@
 import { and, asc, desc, eq } from 'drizzle-orm';
 import type { DbOrTx } from '../../db/client.js';
-import { abTestDays, abTests } from '../../db/schema.js';
+import { abTestArms, abTestDays, abTests } from '../../db/schema.js';
 
 export type AbTestRow = typeof abTests.$inferSelect;
 export type AbTestDayRow = typeof abTestDays.$inferSelect;
+export type AbTestArmRow = typeof abTestArms.$inferSelect;
 
 export async function insertAbTest(db: DbOrTx, row: typeof abTests.$inferInsert): Promise<AbTestRow> {
   const [inserted] = await db.insert(abTests).values(row).returning();
@@ -42,4 +43,27 @@ export async function findAbTestDays(db: DbOrTx, abTestId: string): Promise<AbTe
 
 export async function insertAbTestDays(db: DbOrTx, rows: Array<typeof abTestDays.$inferInsert>): Promise<void> {
   if (rows.length > 0) await db.insert(abTestDays).values(rows).onConflictDoNothing();
+}
+
+export async function insertAbTestArms(db: DbOrTx, rows: Array<typeof abTestArms.$inferInsert>): Promise<void> {
+  if (rows.length > 0) await db.insert(abTestArms).values(rows);
+}
+
+export async function findAbTestArms(db: DbOrTx, abTestId: string): Promise<AbTestArmRow[]> {
+  return db.select().from(abTestArms).where(eq(abTestArms.abTestId, abTestId)).orderBy(asc(abTestArms.createdAt), asc(abTestArms.id));
+}
+
+export async function updateAbTestArm(
+  db: DbOrTx,
+  abTestId: string,
+  optionId: string,
+  changes: Pick<typeof abTestArms.$inferInsert, 'watchTimeShareBp' | 'impressions' | 'ctrBp' | 'updatedBy'>,
+): Promise<void> {
+  await db.update(abTestArms).set({ ...changes, updatedAt: new Date() }).where(and(eq(abTestArms.abTestId, abTestId), eq(abTestArms.optionId, optionId)));
+}
+
+/** Locks the test row for the rest of the transaction, so two result entries cannot race. */
+export async function lockAbTest(db: DbOrTx, id: string): Promise<AbTestRow | undefined> {
+  const [row] = await db.select().from(abTests).where(eq(abTests.id, id)).for('update');
+  return row;
 }

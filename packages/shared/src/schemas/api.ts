@@ -186,19 +186,37 @@ export const abTestDaySchema = z.object({
 });
 export type AbTestDay = z.infer<typeof abTestDaySchema>;
 
+/**
+ * One thumbnail in a test. For a YouTube test (run by the user in YouTube Studio) it holds
+ * the image prepared for upload and the results the user typed in; null until entered.
+ */
+export const abTestArmSchema = z.object({
+  optionId: id,
+  imageFileId: id.nullable(),
+  imageBytes: z.number().int().nullable(),
+  watchTimeShareBp: z.number().int().nullable(),
+  impressions: z.number().int().nullable(),
+  ctrBp: z.number().int().nullable(),
+});
+export type AbTestArm = z.infer<typeof abTestArmSchema>;
+
 export const abTestSchema = z.object({
   id,
   projectId: id,
   method: z.enum(['take_turns', 'youtube_test']),
   optionAId: id,
   optionBId: id,
+  optionCId: id.nullable(),
   durationDays: z.number().int(),
   status: z.enum(['active', 'pending', 'archived', 'failed']),
   isSimulated: z.boolean(),
   startedAt: isoDate,
   finishedAt: isoDate.nullable(),
   winnerOptionId: z.string().nullable(),
+  /** When the user entered the YouTube test results; null otherwise. */
+  resultsEnteredAt: isoDate.nullable(),
   days: z.array(abTestDaySchema),
+  arms: z.array(abTestArmSchema),
 });
 export type AbTest = z.infer<typeof abTestSchema>;
 
@@ -327,11 +345,47 @@ export const applyPatchRequestSchema = z.object({
 
 export const selectOptionRequestSchema = z.object({ optionId: id });
 
-export const startAbTestRequestSchema = z.object({
-  method: z.enum(['take_turns', 'youtube_test']),
-  optionAId: id,
-  optionBId: id,
-  durationDays: z.number().int().min(2).max(28).default(14),
+export const startAbTestRequestSchema = z
+  .object({
+    method: z.enum(['take_turns', 'youtube_test']),
+    optionAId: id,
+    optionBId: id,
+    /** YouTube test only: YouTube Studio compares up to three thumbnails. */
+    optionCId: id.optional(),
+    durationDays: z.number().int().min(2).max(28).default(14),
+    /**
+     * YouTube test only: option id → the option rendered in the browser at 1280 × 720 PNG,
+     * uploaded first through POST /files. The server makes the JPG for YouTube from it.
+     */
+    compositeFileIds: z.record(id, id).optional(),
+  })
+  .superRefine((v, ctx) => {
+    const ids = [v.optionAId, v.optionBId, ...(v.optionCId ? [v.optionCId] : [])];
+    if (new Set(ids).size !== ids.length) ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Chọn các phương án khác nhau để test.' });
+    if (v.method === 'take_turns' && v.optionCId) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['optionCId'], message: 'Take turns chỉ so hai phương án.' });
+    if (v.method === 'youtube_test' && ids.some((i) => !v.compositeFileIds?.[i])) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['compositeFileIds'], message: 'Thiếu ảnh của một phương án.' });
+    }
+  });
+
+const percentBp = z.number().int().min(0).max(10000);
+
+/** Results of a YouTube test, typed in from YouTube Studio. */
+export const abTestResultsRequestSchema = z.object({
+  results: z
+    .array(
+      z.object({
+        optionId: id,
+        /** Watch time share YouTube Studio reports for the thumbnail, in basis points. */
+        watchTimeShareBp: percentBp,
+        impressions: z.number().int().min(0).nullable().default(null),
+        ctrBp: percentBp.nullable().default(null),
+      }),
+    )
+    .min(2)
+    .max(3),
+  /** The thumbnail YouTube named the winner; null when it reports they performed the same. */
+  winnerOptionId: id.nullable(),
 });
 
 export const createExportRequestSchema = z.object({

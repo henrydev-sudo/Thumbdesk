@@ -219,13 +219,34 @@ export const abTests = pgTable('ab_tests', {
   method: text('method', { enum: ['take_turns', 'youtube_test'] }).notNull(),
   optionAId: uuid('option_a_id').notNull().references(() => designOptions.id),
   optionBId: uuid('option_b_id').notNull().references(() => designOptions.id),
+  /** YouTube test only: the third thumbnail, when three are compared. */
+  optionCId: uuid('option_c_id').references(() => designOptions.id),
   durationDays: integer('duration_days').notNull(),
   status: text('status', { enum: ['active', 'pending', 'archived', 'failed'] }).notNull(),
   isSimulated: boolean('is_simulated').notNull(),
   startedAt: ts('started_at').notNull(),
   finishedAt: ts('finished_at'),
   winnerOptionId: uuid('winner_option_id').references(() => designOptions.id),
+  resultsEnteredAt: ts('results_entered_at'),
 });
+
+/**
+ * The thumbnails of a YouTube test: the image prepared for upload to YouTube Studio and the
+ * results the user typed in from it (null until entered).
+ */
+export const abTestArms = pgTable(
+  'ab_test_arms',
+  {
+    ...audit,
+    abTestId: uuid('ab_test_id').notNull().references(() => abTests.id),
+    optionId: uuid('option_id').notNull().references(() => designOptions.id),
+    imageFileId: uuid('image_file_id').references(() => files.id),
+    watchTimeShareBp: integer('watch_time_share_bp'),
+    impressions: integer('impressions'),
+    ctrBp: integer('ctr_bp'),
+  },
+  (t) => [uniqueIndex('ab_test_arms_unique').on(t.abTestId, t.optionId)],
+);
 
 export const abTestDays = pgTable(
   'ab_test_days',

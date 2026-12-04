@@ -58,7 +58,8 @@ type DesignDocument = { width: 1280; height: 720; layers: Layer[] }; // layers[0
 | `design_events` | `option_id`, `seq`, `actor_type` (`user` \| `agent`), `actor_user_id`, `agent_id`, `action`, `summary`, `patch` (jsonb), `approved_by`, `prev_hash`, `hash` | Chỉ thêm, không sửa, không xoá |
 | `agent_runs` | `project_id`, `agent_id`, `status` (`idle` \| `running` \| `done` \| `failed`), `input` (jsonb), `output` (jsonb), `proposal` (jsonb), `decision` (`kept` \| `discarded`), `decided_by`, `error_message`, `started_at`, `finished_at` | Mỗi lần agent chạy |
 | `evaluations` | `option_id`, `document_version`, `rubric_version`, `criteria` (jsonb), `total` | Mỗi lần chấm là một dòng mới |
-| `ab_tests` | `project_id`, `method` (`take_turns` \| `youtube_test`), `option_a_id`, `option_b_id`, `duration_days`, `status`, `started_at`, `finished_at`, `winner_option_id` | |
+| `ab_tests` | `project_id`, `method` (`take_turns` \| `youtube_test`), `option_a_id`, `option_b_id`, `option_c_id`, `duration_days`, `status`, `is_simulated`, `started_at`, `finished_at`, `winner_option_id`, `results_entered_at` | |
+| `ab_test_arms` | `ab_test_id`, `option_id`, `image_file_id`, `watch_time_share_bp`, `impressions`, `ctr_bp` | YouTube test: ảnh cho từng phương án và kết quả người dùng nhập |
 | `ab_test_days` | `ab_test_id`, `day`, `option_id`, `impressions`, `ctr_bp`, `watch_time_share_bp` | Số liệu từng ngày |
 | `exports` | `project_id`, `option_id`, `psd_options` (jsonb), `youtube_options` (jsonb: `sizes`, `formats`, `target`), `selected_files` (jsonb), `composite_file_id`, `hd_composite_file_id`, `manifest` (jsonb), `zip_file_id`, `status` | Mỗi lần xuất |
 
@@ -116,9 +117,11 @@ tải lại rồi áp lại.
 | POST | `/design-options/:id/evaluations` | Chấm điểm (chạy `critic`) |
 | GET | `/design-options/:id/evaluations/latest` | Điểm mới nhất |
 | POST | `/projects/:id/approve` | Duyệt để xuất; lỗi `SCORE_BELOW_THRESHOLD` nếu dưới 75 |
-| POST | `/projects/:id/ab-tests` | Bắt đầu test: `{ method, optionAId, optionBId, durationDays }` |
+| POST | `/projects/:id/ab-tests` | Bắt đầu test: `{ method, optionAId, optionBId, optionCId?, durationDays, compositeFileIds? }`; YouTube test lỗi `SCORE_BELOW_THRESHOLD` nếu có phương án dưới 75 |
 | GET | `/ab-tests/:id` | Trạng thái và số liệu từng ngày |
-| POST | `/ab-tests/:id/stop` | Dừng test |
+| POST | `/ab-tests/:id/stop` | Dừng test (YouTube test: huỷ, không có bản thắng) |
+| POST | `/ab-tests/:id/results` | YouTube test: `{ results: [{ optionId, watchTimeShareBp, impressions?, ctrBp? }], winnerOptionId }` |
+| GET | `/ab-tests/:id/images/:optionId` | Tải JPG của một phương án để đưa vào YouTube Studio |
 
 **Xuất**
 

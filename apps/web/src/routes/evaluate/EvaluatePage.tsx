@@ -76,12 +76,10 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
     );
   }
 
-  const others = bundle.options.filter((o) => o.id !== option.id);
   const scoreOf = (id: string) => {
     const e = evaluations.data?.find((x) => x.optionId === id);
     return e?.isCurrent ? (e.evaluation?.total ?? null) : null;
   };
-  const challenger = [...others].sort((a, b) => (scoreOf(b.id) ?? -1) - (scoreOf(a.id) ?? -1))[0];
   const fixingAgent = state?.runningAgentId === 'text' || state?.runningAgentId === 'color' ? state.runningAgentId : null;
   const isScoring = state?.runningAgentId === 'critic' || score.isPending;
   const startError = score.error ?? runAgent.error ?? runTeam.error ?? select.error;
@@ -216,7 +214,7 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
             onRefresh={() => runAgent.mutate({ agentId: 'research' })}
             canRefresh={canAct}
           />
-          <AbTestCard projectId={projectId} options={bundle.options} currentOptionId={option.id} challengerId={challenger?.id} canStart={canAct} onUseOption={(id) => select.mutate(id)} />
+          <AbTestCard projectId={projectId} options={bundle.options} scoreOf={scoreOf} currentOptionId={option.id} canStart={canAct} testRun={latestRun(state, 'test')} onUseOption={(id) => select.mutate(id)} />
         </div>
       </div>
     </div>

@@ -238,4 +238,45 @@ test('a seeded project goes from resources to a verifiable export', async () => 
   assert.equal(kept?.actorType, 'agent');
   assert.ok(kept?.approvedBy, 'a kept agent change records who approved it');
   assert.ok(history.events.some((e) => e.action === 'decision' && e.summary.startsWith('Discarded')), 'a discard is logged');
+
+  // YouTube test, run by the user in YouTube Studio: images under 2 MB, then results typed in.
+  const optionA = bundle.options.find((o) => o.label === 'A');
+  assert.ok(optionA);
+  await call('POST', `/design-options/${optionA.id}/evaluations`);
+  await waitIdle(pid);
+  const composites = { [optionA.id]: composite.id, [optionB.id]: composite.id, [optionC.id]: composite.id };
+  const belowGate = await call('POST', `/projects/${pid}/ab-tests`, { method: 'youtube_test', optionAId: optionB.id, optionBId: optionC.id, compositeFileIds: composites });
+  assert.equal(belowGate.json.error?.code, 'SCORE_BELOW_THRESHOLD', 'option C (under 75) cannot go on the live video');
+  const startedTest = await call('POST', `/projects/${pid}/ab-tests`, { method: 'youtube_test', optionAId: optionA.id, optionBId: optionB.id, compositeFileIds: composites });
+  assert.equal(startedTest.status, 202, JSON.stringify(startedTest.json));
+  await waitIdle(pid);
+  const abTest = (await call<import('@thumbdesk/shared').AbTest>('GET', `/projects/${pid}/ab-tests/latest`)).json.data;
+  assert.equal(abTest.status, 'active');
+  assert.equal(abTest.isSimulated, false);
+  assert.equal(abTest.arms.length, 2);
+  for (const arm of abTest.arms) assert.ok(arm.imageBytes !== null && arm.imageBytes <= 2_000_000 && arm.watchTimeShareBp === null);
+  const image = await app.inject({ method: 'GET', url: `/api/ab-tests/${abTest.id}/images/${optionA.id}` });
+  assert.equal(image.statusCode, 200);
+  assert.match(String(image.headers['content-disposition']), /thumbnail-option-A\.jpg/);
+  const imageMeta = await sharp(image.rawPayload).metadata();
+  assert.deepEqual([imageMeta.format, imageMeta.width, imageMeta.height], ['jpeg', 1280, 720]);
+  const resultsUrl = `/ab-tests/${abTest.id}/results`;
+  const badSum = await call('POST', resultsUrl, { results: [{ optionId: optionA.id, watchTimeShareBp: 4000 }, { optionId: optionB.id, watchTimeShareBp: 5000 }], winnerOptionId: optionB.id });
+  assert.equal(badSum.json.error?.code, 'VALIDATION_FAILED', 'shares must add up to about 100%');
+  const saved = await call<import('@thumbdesk/shared').AbTest>('POST', resultsUrl, {
+    results: [
+      { optionId: optionA.id, watchTimeShareBp: 4630, impressions: 12400 },
+      { optionId: optionB.id, watchTimeShareBp: 5370, impressions: 12350, ctrBp: 610 },
+    ],
+    winnerOptionId: optionB.id,
+  });
+  assert.equal(saved.status, 200, JSON.stringify(saved.json));
+  assert.equal(saved.json.data.status, 'archived');
+  assert.equal(saved.json.data.winnerOptionId, optionB.id);
+  assert.ok(saved.json.data.resultsEnteredAt);
+  assert.equal(saved.json.data.arms.find((a) => a.optionId === optionB.id)?.ctrBp, 610);
+  assert.equal((await call('POST', resultsUrl, { results: [{ optionId: optionA.id, watchTimeShareBp: 5000 }, { optionId: optionB.id, watchTimeShareBp: 5000 }], winnerOptionId: null })).json.error?.code, 'CONFLICT');
+  const resultEvent = (await listProjectEvents(db, pid)).find((e) => e.action === 'ab_test_results');
+  assert.equal(resultEvent?.actorType, 'user', 'results typed in by a person are logged as theirs');
+  assert.match(resultEvent?.summary ?? '', /A 46\.3%, B 53\.7%; option B won/);
 });

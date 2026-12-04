@@ -1,0 +1,46 @@
+import Fastify, { type FastifyInstance } from 'fastify';
+import { env } from './env.js';
+import { abTestsRoutes } from './modules/ab-tests/ab-tests.routes.js';
+import { agentsRoutes } from './modules/agents/agents.routes.js';
+import { designRoutes } from './modules/design/design.routes.js';
+import { evaluationsRoutes } from './modules/evaluations/evaluations.routes.js';
+import { exportsRoutes } from './modules/exports/exports.routes.js';
+import { filesRoutes } from './modules/files/files.routes.js';
+import { projectsRoutes } from './modules/projects/projects.routes.js';
+import { resourcesRoutes } from './modules/resources/resources.routes.js';
+import { registerCurrentUser } from './plugins/current-user.js';
+import { registerErrorHandler } from './plugins/error-handler.js';
+
+const BINARY_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/octet-stream', 'image/vnd.adobe.photoshop'];
+
+export async function buildApp(options: { logger?: boolean } = {}): Promise<FastifyInstance> {
+  const app = Fastify({
+    logger:
+      options.logger === false
+        ? false
+        : { level: env.NODE_ENV === 'production' ? 'info' : 'debug', redact: ['req.headers.authorization', 'req.headers.cookie'] },
+    bodyLimit: 1024 * 1024,
+  });
+
+  // Raw bytes for uploads; each route sets its own size limit.
+  app.addContentTypeParser(BINARY_TYPES, { parseAs: 'buffer', bodyLimit: 200 * 1024 * 1024 }, (_request, body, done) => done(null, body));
+
+  registerErrorHandler(app);
+  await registerCurrentUser(app);
+
+  app.get('/api/health', async () => ({ data: { status: 'ok' } }));
+  await app.register(
+    async (api) => {
+      await api.register(projectsRoutes);
+      await api.register(resourcesRoutes);
+      await api.register(filesRoutes);
+      await api.register(agentsRoutes);
+      await api.register(designRoutes);
+      await api.register(evaluationsRoutes);
+      await api.register(abTestsRoutes);
+      await api.register(exportsRoutes);
+    },
+    { prefix: '/api' },
+  );
+  return app;
+}

@@ -1,0 +1,30 @@
+import { asc, desc, eq, sql } from 'drizzle-orm';
+import type { DbOrTx } from '../../db/client.js';
+import { designEvents, projects } from '../../db/schema.js';
+
+export type EventRow = typeof designEvents.$inferSelect;
+
+/** Serialises history writes for one project. */
+export async function lockProject(tx: DbOrTx, projectId: string): Promise<void> {
+  await tx.execute(sql`SELECT 1 FROM ${projects} WHERE ${projects.id} = ${projectId} FOR UPDATE`);
+}
+
+export async function findLastEvent(tx: DbOrTx, projectId: string): Promise<{ seq: number; hash: string } | undefined> {
+  const [last] = await tx
+    .select({ seq: designEvents.seq, hash: designEvents.hash })
+    .from(designEvents)
+    .where(eq(designEvents.projectId, projectId))
+    .orderBy(desc(designEvents.seq))
+    .limit(1);
+  return last;
+}
+
+export async function insertEvent(tx: DbOrTx, row: typeof designEvents.$inferInsert): Promise<EventRow> {
+  const [inserted] = await tx.insert(designEvents).values(row).returning();
+  if (!inserted) throw new Error('Could not append history event');
+  return inserted;
+}
+
+export async function findProjectEvents(db: DbOrTx, projectId: string): Promise<EventRow[]> {
+  return db.select().from(designEvents).where(eq(designEvents.projectId, projectId)).orderBy(asc(designEvents.seq));
+}

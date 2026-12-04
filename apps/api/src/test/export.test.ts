@@ -1,0 +1,209 @@
+/**
+ * End-to-end check of the trust rules on a seeded project, through the HTTP API:
+ * append-only hash chain, approval gate, export refusal, manifest hashes, provenance.
+ * Uses TEST_DATABASE_URL (wiped and migrated here) and a temporary storage folder.
+ */
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import type { FastifyInstance } from 'fastify';
+import { readZip } from './zip-reader.js';
+
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+if (!testDatabaseUrl) throw new Error('Set TEST_DATABASE_URL to run the API tests');
+process.env.DATABASE_URL = testDatabaseUrl;
+process.env.STORAGE_DIR = mkdtempSync(join(tmpdir(), 'thumbdesk-test-'));
+process.env.FAKE_AGENT_DELAY_MS = '0';
+process.env.AB_TEST_DAY_MS = '20';
+
+const { sqlClient, db } = await import('../db/client.js');
+const { migrate } = await import('drizzle-orm/postgres-js/migrator');
+const shared = await import('@thumbdesk/shared');
+const images = await import('../lib/placeholder-images.js');
+
+let app: FastifyInstance;
+
+type Json<T> = { data: T; error?: { code: string; message: string } };
+type Doc = import('@thumbdesk/shared').DesignDocument;
+type HistoryEvent = import('@thumbdesk/shared').DesignEvent & { documentAfter: Doc | null };
+
+// Response bodies are parsed JSON; each call site names the shape it expects.
+async function call<T = Record<string, unknown>>(method: 'GET' | 'POST' | 'PATCH', url: string, body?: unknown, raw?: { type: string; data: Buffer }): Promise<{ status: number; json: Json<T> }> {
+  const res = await app.inject({
+    method,
+    url: `/api${url}`,
+    ...(raw ? { payload: raw.data, headers: { 'content-type': raw.type } } : body !== undefined ? { payload: body as object } : {}),
+  });
+  return { status: res.statusCode, json: (res.body ? JSON.parse(res.body) : {}) as Json<T> };
+}
+
+async function waitIdle(projectId: string): Promise<void> {
+  for (let i = 0; i < 300; i += 1) {
+    const { json } = await call<import('@thumbdesk/shared').AgentState>('GET', `/projects/${projectId}/agent-state`);
+    if (!json.data.runningAgentId && json.data.activeTeamRun?.status !== 'running') return;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  throw new Error('agents did not finish');
+}
+
+const sha = (b: Buffer | string) => createHash('sha256').update(b).digest('hex');
+
+before(async () => {
+  await sqlClient.unsafe('DROP SCHEMA IF EXISTS public CASCADE; DROP SCHEMA IF EXISTS drizzle CASCADE; CREATE SCHEMA public;');
+  await migrate(db, { migrationsFolder: new URL('../../drizzle', import.meta.url).pathname });
+  await sqlClient.unsafe(`INSERT INTO channels (id, updated_by, name, style_notes) VALUES ('${shared.uuidv7()}', 'system', 'Garage Zero', '')`);
+  const { buildApp } = await import('../app.js');
+  app = await buildApp({ logger: false });
+});
+
+after(async () => {
+  await app?.close();
+  await sqlClient.end();
+});
+
+test('a seeded project goes from resources to a verifiable export', async () => {
+  // Resources
+  const project = (await call<{ id: string }>('POST', '/projects', { fileName: 'Barn first start' })).json.data;
+  const pid = project.id;
+  const blocked = await call('POST', `/projects/${pid}/team-runs`, { team: 'create' });
+  assert.equal(blocked.status, 400, 'Create with AI needs a description and photos');
+
+  await call('PATCH', `/projects/${pid}`, { description: 'Mặt người thợ ngạc nhiên. Chữ tối đa 3 từ, màu đỏ.', videoTitle: 'First start after 20 years' });
+  const uploads: Array<[string, string, Buffer]> = [
+    ['character', 'IMG_2041.jpg', await images.mechanicPhoto('#2F4A6B')],
+    ['background', 'IMG_2033.jpg', await images.barnPhoto({ sky: '#7A2A22', wall: '#5A3A1E', floor: '#3A2A1A' })],
+    ['prop', 'IMG_2038.jpg', await images.truckPhoto('#8A2B22')],
+  ];
+  const uploaded: Record<string, string> = {};
+  for (const [kind, name, data] of uploads) {
+    const res = await call<{ sha256: string }>('POST', `/projects/${pid}/source-images?layerKind=${kind}&fileName=${name}`, undefined, { type: 'image/jpeg', data });
+    assert.equal(res.status, 201);
+    assert.equal(res.json.data.sha256, sha(data), 'original stored with its sha256');
+    uploaded[name] = sha(data);
+  }
+  const notImage = await call('POST', `/projects/${pid}/source-images?layerKind=prop&fileName=x.jpg`, undefined, { type: 'image/jpeg', data: Buffer.from('nope') });
+  assert.equal(notImage.json.error?.code, 'UNSUPPORTED_FILE');
+
+  const ref = (await call<{ id: string }>('POST', '/files?kind=image', undefined, { type: 'image/jpeg', data: await images.thumbnailCard('#7A3FC4', 'Dead?') })).json.data;
+  const noNote = await call('POST', `/projects/${pid}/idea-references`, { fileId: ref.id, learnNote: '' });
+  assert.equal(noNote.status, 400, 'an idea reference needs a learn note');
+  assert.equal((await call('POST', `/projects/${pid}/idea-references`, { fileId: ref.id, learnNote: 'Học bố cục: mặt trái, xe phải' })).status, 201);
+
+  await call('POST', `/projects/${pid}/team-runs`, { team: 'create' });
+  await waitIdle(pid);
+  const bundle = (await call<import('@thumbdesk/shared').ProjectBundle>('GET', `/projects/${pid}`)).json.data;
+  assert.equal(bundle.options.length, 3);
+  const optionB = bundle.options.find((o) => o.label === 'B');
+  const optionC = bundle.options.find((o) => o.label === 'C');
+  assert.ok(optionB && optionC);
+
+  // Export before approval is refused.
+  const png = await (await import('sharp')).default({ create: { width: 1280, height: 720, channels: 3, background: '#B4232A' } }).png().toBuffer();
+  const composite = (await call<{ id: string }>('POST', '/files?kind=png', undefined, { type: 'image/png', data: png })).json.data;
+  const psd = (await call<{ id: string }>('POST', '/files?kind=psd', undefined, { type: 'application/octet-stream', data: Buffer.concat([Buffer.from('8BPS'), Buffer.alloc(64)]) })).json.data;
+  const exportBody = {
+    selectedFiles: ['jpg', 'png', 'psd', 'originals', 'history', 'ownership', 'reference'],
+    psdOptions: { embedOriginals: true, keepTextEditable: true, keepMasks: true },
+    compositeFileId: composite.id,
+    psdFileId: psd.id,
+  };
+  assert.equal((await call('POST', `/projects/${pid}/exports`, exportBody)).json.error?.code, 'PROJECT_NOT_APPROVED');
+
+  // Design: a manual edit, an agent proposal kept, one discarded.
+  const text = optionB.document.layers.find((l) => l.kind === 'text');
+  assert.ok(text);
+  await call('POST', `/design-options/${optionB.id}/patches`, {
+    baseVersion: optionB.documentVersion,
+    patch: [{ op: 'updateLayer', layerId: text.id, changes: { transform: { ...text.transform, x: 90 } } }],
+    summary: 'Moved the text',
+  });
+  const color = (await call<{ id: string }>('POST', `/projects/${pid}/agent-runs`, { agentId: 'color', optionId: optionB.id })).json.data;
+  await waitIdle(pid);
+  assert.equal((await call('POST', `/agent-runs/${color.id}/decision`, { decision: 'kept' })).status, 200);
+  const layout = (await call<{ id: string }>('POST', `/projects/${pid}/agent-runs`, { agentId: 'layout', optionId: optionB.id })).json.data;
+  await waitIdle(pid);
+  assert.equal((await call('POST', `/agent-runs/${layout.id}/decision`, { decision: 'discarded' })).status, 200);
+
+  // Evaluate: option C is under 75 and cannot be approved, even through the API.
+  await call('POST', `/projects/${pid}/select-option`, { optionId: optionC.id });
+  await call('POST', `/design-options/${optionC.id}/evaluations`);
+  await waitIdle(pid);
+  const low = await call('POST', `/projects/${pid}/approve`);
+  assert.equal(low.json.error?.code, 'SCORE_BELOW_THRESHOLD');
+
+  await call('POST', `/projects/${pid}/select-option`, { optionId: optionB.id });
+  await call('POST', `/design-options/${optionB.id}/evaluations`);
+  await waitIdle(pid);
+  const latest = (await call<{ evaluation: import('@thumbdesk/shared').Evaluation }>('GET', `/design-options/${optionB.id}/evaluations/latest`)).json.data.evaluation;
+  assert.equal(latest.total, latest.criteria.reduce((sum, c) => sum + c.score, 0), 'total is the sum of the criteria');
+  assert.ok(latest.criteria.every((c) => c.reason.length > 0), 'every criterion has a reason');
+  assert.equal((await call('POST', `/projects/${pid}/approve`)).status, 200);
+
+  // Export
+  const started = await call<{ export: { id: string } }>('POST', `/projects/${pid}/exports`, exportBody);
+  assert.equal(started.status, 202);
+  await waitIdle(pid);
+  const exp = (await call<import('@thumbdesk/shared').Export>('GET', `/exports/${started.json.data.export.id}`)).json.data;
+  assert.equal(exp.status, 'active', exp.errorMessage ?? '');
+  const zipRes = await app.inject({ method: 'GET', url: `/api/exports/${exp.id}/download` });
+  const entries = readZip(zipRes.rawPayload);
+  const file = (path: string) => {
+    const data = entries.get(`barn-first-start/${path}`);
+    assert.ok(data, `${path} is in the zip`);
+    return data;
+  };
+
+  // 7. Every file's sha256 matches the manifest.
+  const manifest = shared.manifestSchema.parse(JSON.parse(file('manifest.json').toString('utf8')));
+  assert.ok(manifest.files.length >= 9);
+  for (const f of manifest.files) assert.equal(sha(file(f.path)), f.sha256, `${f.path} hash matches manifest`);
+  // 8. Originals match the upload hashes.
+  for (const [name, hash] of Object.entries(uploaded)) assert.equal(sha(file(`originals/${name}`)), hash);
+  assert.equal(manifest.humanWork.originalPhotos, 3);
+  assert.ok(manifest.humanWork.manualEdits >= 1 && manifest.humanWork.decisions >= 4 && manifest.humanWork.agentSteps >= 5);
+
+  // 9. The history chain re-computes from the first row, with an independent implementation.
+  const history = JSON.parse(file('edit-history.json').toString('utf8')) as { events: HistoryEvent[] };
+  let prev = '0'.repeat(64);
+  for (const e of history.events) {
+    const content = shared.canonicalJson({
+      projectId: e.projectId, optionId: e.optionId, seq: e.seq, actorType: e.actorType, actorUserId: e.actorUserId, agentId: e.agentId,
+      action: e.action, summary: e.summary, patch: e.patch, documentAfter: e.documentAfter, approvedBy: e.approvedBy,
+      documentVersion: e.documentVersion, createdAt: e.createdAt,
+    });
+    assert.equal(e.prevHash, prev, `prevHash at seq ${e.seq}`);
+    assert.equal(sha(prev + content), e.hash, `hash at seq ${e.seq}`);
+    prev = e.hash;
+  }
+  assert.equal(prev, manifest.historyHeadHash);
+
+  // A changed row breaks the chain.
+  const { verifyChain, listProjectEvents } = await import('../modules/history/history.service.js');
+  const rows = await listProjectEvents(db, pid);
+  assert.deepEqual(verifyChain(rows), { isValid: true });
+  const tampered = rows.map((r, i) => (i === 3 ? { ...r, summary: 'I did it all by hand' } : r));
+  assert.deepEqual(verifyChain(tampered), { isValid: false, brokenAtSeq: rows[3]?.seq });
+
+  // The database refuses to rewrite history.
+  await assert.rejects(sqlClient.unsafe(`UPDATE design_events SET summary = 'x' WHERE project_id = '${pid}'`), /append-only/);
+  await assert.rejects(sqlClient.unsafe(`DELETE FROM design_events WHERE project_id = '${pid}'`), /append-only/);
+
+  // 10. Nothing an agent made is labelled as made by a person.
+  const option = (await call<import('@thumbdesk/shared').DesignOption>('GET', `/design-options/${optionB.id}`)).json.data;
+  const agentAdded = new Set<string>();
+  for (const e of history.events) {
+    if (e.actorType === 'agent' && e.patch) for (const op of e.patch) if (op.op === 'addLayer') agentAdded.add(op.layer.id);
+    if (e.action === 'options_created' && e.documentAfter) for (const l of e.documentAfter.layers) if (l.provenance.origin === 'agent') agentAdded.add(l.id);
+  }
+  assert.ok(agentAdded.size > 0);
+  for (const layer of option.document.layers) {
+    if (agentAdded.has(layer.id)) assert.equal(layer.provenance.origin, 'agent', `${layer.name} stays an agent layer`);
+  }
+  const kept = history.events.find((e) => e.action === 'proposal_kept');
+  assert.equal(kept?.actorType, 'agent');
+  assert.ok(kept?.approvedBy, 'a kept agent change records who approved it');
+  assert.ok(history.events.some((e) => e.action === 'decision' && e.summary.startsWith('Discarded')), 'a discard is logged');
+});

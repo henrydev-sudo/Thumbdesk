@@ -1,0 +1,486 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import {
+  AGENT_META,
+  applyPatch,
+  PatchError,
+  PROPOSAL_AGENT_IDS,
+  TEAMS,
+  type AgentId,
+  type AgentRun,
+  type AgentState,
+  type DesignDocument,
+  type DocumentPatch,
+  type Proposal,
+  type TeamId,
+  type TeamRun,
+} from '@thumbdesk/shared';
+import { uuidv7 } from '@thumbdesk/shared';
+import { db, type DbOrTx } from '../../db/client.js';
+import { storage } from '../../deps.js';
+import { env } from '../../env.js';
+import { AppError, notFound } from '../../lib/app-error.js';
+import { commitPatch } from '../design/design.service.js';
+import { findOption } from '../design/design.queries.js';
+import { appendEvent } from '../history/history.service.js';
+import { listBenchmarks, listSourceImages, requireProject } from '../projects/projects.service.js';
+import { findLatestEvaluationForVersion } from '../evaluations/evaluations.queries.js';
+import { AgentFailure, type AgentContext } from './agent-types.js';
+import {
+  failInterruptedRuns,
+  findAgentRun,
+  findAgentRunForUpdate,
+  findAgentRuns,
+  findLatestTeamRun,
+  findRecentRuns,
+  findRunningAgentRun,
+  findRunningTeamRun,
+  findTeamRun,
+  findTeamRunForUpdate,
+  insertAgentRun,
+  insertTeamRun,
+  isUniqueViolation,
+  updateAgentRun,
+  updateTeamRun,
+  type AgentRunRow,
+  type TeamRunRow,
+} from './agents.queries.js';
+import { keywordRouter, type MessageRouter } from './chat-router.js';
+import { AGENTS } from './registry.js';
+
+const iso = (d: Date | null) => (d ? d.toISOString() : null);
+const BUSY_MESSAGE = 'Một agent khác đang chạy. Chờ agent đó xong rồi thử lại.';
+
+export function toRunDto(row: AgentRunRow): AgentRun {
+  return {
+    id: row.id,
+    projectId: row.projectId,
+    agentId: row.agentId,
+    teamRunId: row.teamRunId,
+    status: row.status,
+    resultNote: row.resultNote,
+    output: row.output ?? null,
+    proposal: row.proposal ?? null,
+    decision: row.decision,
+    errorMessage: row.errorMessage,
+    startedAt: iso(row.startedAt),
+    finishedAt: iso(row.finishedAt),
+  };
+}
+
+export function toTeamDto(row: TeamRunRow): TeamRun {
+  return {
+    id: row.id,
+    projectId: row.projectId,
+    team: row.team,
+    status: row.status,
+    currentAgentId: row.currentAgentId,
+    runIds: row.runIds,
+    proposal: row.proposal ?? null,
+    decision: row.decision,
+    errorMessage: row.errorMessage,
+    startedAt: row.startedAt.toISOString(),
+    finishedAt: iso(row.finishedAt),
+  };
+}
+
+function isProposalAgent(agentId: AgentId): boolean {
+  return (PROPOSAL_AGENT_IDS as readonly AgentId[]).includes(agentId);
+}
+
+async function buildContext(tx: DbOrTx, run: AgentRunRow, userId: string, document: DesignDocument | undefined): Promise<AgentContext> {
+  const project = await requireProject(tx, run.projectId);
+  const option = run.optionId ? ((await findOption(tx, run.optionId)) ?? null) : null;
+  const [sourceImages, benchmarks] = await Promise.all([listSourceImages(tx, run.projectId), listBenchmarks(tx, run.projectId)]);
+  // Agents get a deep copy: nothing they do to it can reach the stored document.
+  const doc = document ?? option?.document ?? null;
+  return {
+    tx,
+    storage,
+    runId: run.id,
+    userId,
+    project,
+    sourceImages,
+    benchmarks,
+    option,
+    document: doc ? (structuredClone(doc) as DesignDocument) : null,
+  };
+}
+
+/** Runs one agent to completion. Never throws: failures are stored on the run. */
+async function executeRun(runId: string, userId: string, document?: DesignDocument): Promise<AgentRunRow> {
+  await delay(env.FAKE_AGENT_DELAY_MS);
+  try {
+    return await db.transaction(async (tx) => {
+      const run = await findAgentRun(tx, runId);
+      if (!run) throw new Error('Run disappeared');
+      const handler = AGENTS[run.agentId];
+      const ctx = await buildContext(tx, run, userId, document);
+      if (handler.needsOption && (!ctx.option || !ctx.document)) throw new AgentFailure('Chưa chọn phương án để làm việc.');
+      const input = handler.inputSchema.parse(run.input);
+      const outcome = await handler.run(input, ctx);
+      handler.outputSchema.parse(outcome.output);
+      let proposal: Proposal | null = null;
+      if (outcome.proposal) {
+        if (!ctx.option || !ctx.document) throw new AgentFailure('Đề xuất cần một phương án.');
+        // A proposal must apply cleanly to the document it was made for.
+        if (outcome.proposal.patch) applyPatch(ctx.document, outcome.proposal.patch);
+        proposal = {
+          agentId: run.agentId,
+          label: outcome.proposal.label,
+          note: outcome.proposal.note,
+          optionId: ctx.option.id,
+          baseVersion: ctx.option.documentVersion,
+          patch: outcome.proposal.patch,
+        };
+      }
+      if (outcome.event) {
+        await appendEvent(tx, {
+          projectId: run.projectId,
+          optionId: outcome.event.optionId ?? null,
+          actorType: 'agent',
+          agentId: run.agentId,
+          action: 'agent_result',
+          summary: outcome.event.summary,
+        });
+      }
+      return updateAgentRun(tx, runId, {
+        status: 'done',
+        output: outcome.output ?? null,
+        resultNote: outcome.resultNote,
+        proposal,
+        finishedAt: new Date(),
+        updatedBy: 'system',
+      });
+    });
+  } catch (error) {
+    const message =
+      error instanceof AgentFailure
+        ? error.message
+        : error instanceof PatchError
+          ? 'Đề xuất của agent không áp được vào thiết kế. Chạy lại agent.'
+          : 'Agent gặp lỗi không mong muốn. Thử chạy lại.';
+    if (!(error instanceof AgentFailure)) console.error(`agent run ${runId} failed`, error);
+    return updateAgentRun(db, runId, { status: 'failed', errorMessage: message, finishedAt: new Date(), updatedBy: 'system' });
+  }
+}
+
+async function ensureIdle(projectId: string, exceptTeamRunId?: string): Promise<void> {
+  const [team, run] = await Promise.all([findRunningTeamRun(db, projectId), findRunningAgentRun(db, projectId)]);
+  if ((team && team.id !== exceptTeamRunId) || run) throw new AppError('AGENT_BUSY', BUSY_MESSAGE);
+}
+
+async function resolveOptionId(projectId: string, agentId: AgentId, optionId: string | undefined): Promise<string | null> {
+  const handler = AGENTS[agentId];
+  const project = await requireProject(db, projectId);
+  const chosen = optionId ?? (handler.needsOption ? project.selectedOptionId : null) ?? null;
+  if (handler.needsOption && !chosen) throw new AppError('VALIDATION_FAILED', 'Chưa có phương án nào. Chạy "Create with AI" ở bước Resources trước.');
+  if (chosen) {
+    const option = await findOption(db, chosen);
+    if (!option || option.projectId !== projectId) throw notFound('Design option');
+  }
+  return chosen;
+}
+
+async function insertRunningRun(input: {
+  projectId: string;
+  agentId: AgentId;
+  optionId: string | null;
+  input: Record<string, unknown>;
+  teamRunId: string | null;
+  userId: string;
+}): Promise<AgentRunRow> {
+  try {
+    return await insertAgentRun(db, {
+      id: uuidv7(),
+      projectId: input.projectId,
+      agentId: input.agentId,
+      teamRunId: input.teamRunId,
+      optionId: input.optionId,
+      status: 'running',
+      input: input.input,
+      startedAt: new Date(),
+      updatedBy: input.userId,
+    });
+  } catch (error) {
+    if (isUniqueViolation(error)) throw new AppError('AGENT_BUSY', BUSY_MESSAGE);
+    throw error;
+  }
+}
+
+/** Starts one agent in the background and returns the running run (poll GET /agent-runs/:id). */
+export async function startAgentRun(input: {
+  projectId: string;
+  agentId: AgentId;
+  optionId?: string;
+  input?: Record<string, unknown>;
+  userId: string;
+}): Promise<AgentRun> {
+  const handler = AGENTS[input.agentId];
+  const parsed = handler.inputSchema.safeParse(input.input ?? {});
+  if (!parsed.success) throw new AppError('VALIDATION_FAILED', `Invalid input for ${AGENT_META[input.agentId].label}`);
+  const optionId = await resolveOptionId(input.projectId, input.agentId, input.optionId);
+  await ensureIdle(input.projectId);
+  const run = await insertRunningRun({
+    projectId: input.projectId,
+    agentId: input.agentId,
+    optionId,
+    input: (input.input ?? {}) as Record<string, unknown>,
+    teamRunId: null,
+    userId: input.userId,
+  });
+  void executeRun(run.id, input.userId).catch((error: unknown) => console.error(`agent run ${run.id} crashed`, error));
+  return toRunDto(run);
+}
+
+type TeamStep = { agentId: AgentId; input: Record<string, unknown> };
+
+async function executeTeam(teamRunId: string, steps: TeamStep[], optionId: string | null, userId: string): Promise<void> {
+  const team = await findTeamRun(db, teamRunId);
+  if (!team) return;
+  const option = optionId ? await findOption(db, optionId) : undefined;
+  let document = option?.document;
+  const patches: DocumentPatch = [];
+  const runIds: string[] = [];
+  for (const step of steps) {
+    await updateTeamRun(db, teamRunId, { currentAgentId: step.agentId, updatedBy: 'system' });
+    const run = await insertRunningRun({ projectId: team.projectId, agentId: step.agentId, optionId, input: step.input, teamRunId, userId });
+    runIds.push(run.id);
+    await updateTeamRun(db, teamRunId, { runIds: [...runIds], updatedBy: 'system' });
+    const result = await executeRun(run.id, userId, document);
+    if (result.status === 'failed') {
+      await updateTeamRun(db, teamRunId, {
+        status: 'failed',
+        currentAgentId: null,
+        errorMessage: `${AGENT_META[step.agentId].label}: ${result.errorMessage ?? 'lỗi'}`,
+        finishedAt: new Date(),
+        updatedBy: 'system',
+      });
+      return;
+    }
+    if (document && result.proposal?.patch) {
+      document = applyPatch(document, result.proposal.patch);
+      patches.push(...result.proposal.patch);
+    }
+  }
+  let proposal: Proposal | null = null;
+  if (option && (team.team === 'design' || team.team === 'fix')) {
+    const names = steps.map((s) => AGENT_META[s.agentId].label.replace(' agent', ''));
+    proposal = {
+      agentId: steps[0]?.agentId ?? 'critic',
+      label: `Team finished ${steps.length} jobs`,
+      note: `${names.join(', ')} agent đã làm xong. Bạn duyệt một lần cho cả ${steps.length}.`,
+      optionId: option.id,
+      baseVersion: option.documentVersion,
+      patch: patches.length > 0 ? patches : null,
+    };
+  }
+  await updateTeamRun(db, teamRunId, { status: 'done', currentAgentId: null, proposal, finishedAt: new Date(), updatedBy: 'system' });
+}
+
+async function insertRunningTeam(projectId: string, team: TeamId, optionId: string | null, userId: string): Promise<TeamRunRow> {
+  await ensureIdle(projectId);
+  try {
+    return await insertTeamRun(db, {
+      id: uuidv7(),
+      projectId,
+      team,
+      optionId,
+      status: 'running',
+      startedAt: new Date(),
+      updatedBy: userId,
+    });
+  } catch (error) {
+    if (isUniqueViolation(error)) throw new AppError('AGENT_BUSY', BUSY_MESSAGE);
+    throw error;
+  }
+}
+
+/** Starts a team run (docs/02-ai-agents.md section 4). Export teams start from the export endpoint. */
+export async function startTeamRun(input: { projectId: string; team: TeamId; optionId?: string; userId: string }): Promise<TeamRun> {
+  const project = await requireProject(db, input.projectId);
+  if (input.team === 'export') throw new AppError('VALIDATION_FAILED', 'Start an export with POST /projects/:id/exports');
+  let steps: TeamStep[];
+  let optionId: string | null = null;
+  if (input.team === 'create') {
+    const images = await listSourceImages(db, input.projectId);
+    if (!project.description.trim() || images.length === 0) {
+      throw new AppError('VALIDATION_FAILED', 'Cần mô tả và ít nhất một ảnh gốc trước khi tạo bằng AI.');
+    }
+    steps = TEAMS.create.map((agentId) => ({ agentId, input: {} }));
+  } else {
+    optionId = await resolveOptionId(input.projectId, 'text', input.optionId);
+    if (!optionId) throw new AppError('VALIDATION_FAILED', 'Chưa chọn phương án.');
+    if (input.team === 'design') {
+      steps = TEAMS.design.map((agentId) => ({ agentId, input: agentId === 'critic' ? { mode: 'check' } : {} }));
+    } else {
+      const option = await findOption(db, optionId);
+      const evaluation = option ? await findLatestEvaluationForVersion(db, optionId, option.documentVersion) : undefined;
+      if (!evaluation) throw new AppError('EVALUATION_MISSING', 'Chấm điểm bản hiện tại trước khi sửa.');
+      const agents = new Set(
+        evaluation.criteria.filter((c) => c.fixAgent && c.score / c.max < 0.8).map((c) => c.fixAgent as AgentId),
+      );
+      steps = TEAMS.fix.filter((a) => agents.has(a)).map((agentId) => ({ agentId, input: { mode: 'fix' } }));
+      if (steps.length === 0) throw new AppError('CONFLICT', 'Không còn tiêu chí nào agent sửa được.');
+    }
+  }
+  const team = await insertRunningTeam(input.projectId, input.team, optionId, input.userId);
+  if (input.team === 'create') {
+    const images = await listSourceImages(db, input.projectId);
+    await db.transaction((tx) =>
+      appendEvent(tx, {
+        projectId: input.projectId,
+        actorType: 'user',
+        actorUserId: input.userId,
+        action: 'request',
+        summary: `Wrote the request and asked the AI team for options (${images.length} photos): "${project.description.slice(0, 160)}"`,
+      }),
+    );
+  }
+  void executeTeam(team.id, steps, optionId, input.userId).catch(async (error: unknown) => {
+    console.error('team run failed', error);
+    await updateTeamRun(db, team.id, { status: 'failed', errorMessage: 'Đội agent gặp lỗi không mong muốn.', finishedAt: new Date(), updatedBy: 'system' });
+  });
+  return toTeamDto(team);
+}
+
+/** Used by the export pipeline: export → copyright, with the export id as input. */
+export async function startExportTeam(projectId: string, optionId: string, exportId: string, userId: string): Promise<TeamRun> {
+  const team = await insertRunningTeam(projectId, 'export', optionId, userId);
+  const steps = TEAMS.export.map((agentId) => ({ agentId, input: { exportId } }));
+  void executeTeam(team.id, steps, optionId, userId).catch((error: unknown) => console.error('export team failed', error));
+  return toTeamDto(team);
+}
+
+function shortLabel(label: string): string {
+  return label.split(' · ').pop() ?? label;
+}
+
+async function rescoreAfterFix(projectId: string, optionId: string, userId: string): Promise<void> {
+  try {
+    await startAgentRun({ projectId, agentId: 'critic', optionId, input: { mode: 'score' }, userId });
+  } catch (error) {
+    if (!(error instanceof AppError && error.code === 'AGENT_BUSY')) throw error;
+  }
+}
+
+/** Keep or Discard one agent's proposal. Both decisions are written to the history. */
+export async function decideRun(runId: string, decision: 'kept' | 'discarded', userId: string): Promise<AgentRun> {
+  const result = await db.transaction(async (tx) => {
+    const run = await findAgentRunForUpdate(tx, runId);
+    if (!run) throw notFound('Agent run');
+    const proposal = run.proposal;
+    if (!proposal || !proposal.patch) throw new AppError('VALIDATION_FAILED', 'Lần chạy này không có thay đổi để giữ hay bỏ.');
+    if (run.teamRunId) throw new AppError('VALIDATION_FAILED', 'Đề xuất của cả đội được duyệt một lần ở thẻ của đội.');
+    if (run.decision) throw new AppError('PROPOSAL_ALREADY_DECIDED', 'Đề xuất này đã được quyết định.');
+    await appendEvent(tx, {
+      projectId: run.projectId,
+      optionId: proposal.optionId,
+      actorType: 'user',
+      actorUserId: userId,
+      agentId: run.agentId,
+      action: 'decision',
+      summary: `${decision === 'kept' ? 'Kept' : 'Discarded'}: ${proposal.label}`,
+    });
+    if (decision === 'kept') {
+      await commitPatch(tx, proposal.optionId, proposal.baseVersion, {
+        kind: 'agent',
+        agentId: run.agentId,
+        approvedByUserId: userId,
+        patch: proposal.patch,
+        summary: shortLabel(proposal.label),
+      });
+    }
+    return updateAgentRun(tx, runId, { decision, decidedBy: userId, updatedBy: userId });
+  });
+  const input = result.input as { mode?: string };
+  if (decision === 'kept' && input.mode === 'fix' && result.proposal) await rescoreAfterFix(result.projectId, result.proposal.optionId, userId);
+  return toRunDto(result);
+}
+
+export async function decideTeamRun(teamRunId: string, decision: 'kept' | 'discarded', userId: string): Promise<TeamRun> {
+  const result = await db.transaction(async (tx) => {
+    const team = await findTeamRunForUpdate(tx, teamRunId);
+    if (!team) throw notFound('Team run');
+    if (!team.proposal?.patch) throw new AppError('VALIDATION_FAILED', 'Cả đội không đề xuất thay đổi nào.');
+    if (team.decision) throw new AppError('PROPOSAL_ALREADY_DECIDED', 'Đề xuất này đã được quyết định.');
+    const runs = await findAgentRuns(tx, team.runIds);
+    const ordered = team.runIds.map((id) => runs.find((r) => r.id === id)).filter((r): r is AgentRunRow => Boolean(r));
+    const withPatch = ordered.filter((r) => r.proposal?.patch);
+    await appendEvent(tx, {
+      projectId: team.projectId,
+      optionId: team.proposal.optionId,
+      actorType: 'user',
+      actorUserId: userId,
+      action: 'decision',
+      summary: `${decision === 'kept' ? 'Kept' : 'Discarded'} the team's ${withPatch.length} changes (${withPatch.map((r) => AGENT_META[r.agentId].label).join(', ')})`,
+    });
+    if (decision === 'kept') {
+      let version = team.proposal.baseVersion;
+      for (const run of withPatch) {
+        const proposal = run.proposal as Proposal;
+        const committed = await commitPatch(tx, proposal.optionId, version, {
+          kind: 'agent',
+          agentId: run.agentId,
+          approvedByUserId: userId,
+          patch: proposal.patch as DocumentPatch,
+          summary: shortLabel(proposal.label),
+        });
+        version = committed.option.documentVersion;
+      }
+    }
+    for (const run of withPatch) await updateAgentRun(tx, run.id, { decision, decidedBy: userId, updatedBy: userId });
+    return updateTeamRun(tx, teamRunId, { decision, decidedBy: userId, updatedBy: userId });
+  });
+  if (decision === 'kept' && result.team === 'fix' && result.proposal) await rescoreAfterFix(result.projectId, result.proposal.optionId, userId);
+  return toTeamDto(result);
+}
+
+export async function getAgentRun(runId: string): Promise<AgentRun> {
+  const run = await findAgentRun(db, runId);
+  if (!run) throw notFound('Agent run');
+  return toRunDto(run);
+}
+
+export async function getTeamRun(teamRunId: string): Promise<TeamRun> {
+  const team = await findTeamRun(db, teamRunId);
+  if (!team) throw notFound('Team run');
+  return toTeamDto(team);
+}
+
+export async function getAgentState(projectId: string): Promise<AgentState> {
+  await requireProject(db, projectId);
+  const [runs, team] = await Promise.all([findRecentRuns(db, projectId), findLatestTeamRun(db, projectId)]);
+  const latest = new Map<AgentId, AgentRunRow>();
+  for (const run of runs) if (!latest.has(run.agentId)) latest.set(run.agentId, run);
+  const running = runs.find((r) => r.status === 'running');
+  const isActiveTeam = team && (team.status === 'running' || (team.status === 'done' && team.proposal?.patch && !team.decision) || team.status === 'failed');
+  return {
+    runningAgentId: running?.agentId ?? null,
+    latest: [...latest.values()].map(toRunDto),
+    activeTeamRun: isActiveTeam && team ? toTeamDto(team) : null,
+  };
+}
+
+/** Free-text request from the Design screen. The request itself is evidence and is logged. */
+export async function chat(input: { projectId: string; optionId: string; message: string; userId: string }, router: MessageRouter = keywordRouter): Promise<AgentRun> {
+  await requireProject(db, input.projectId);
+  await ensureIdle(input.projectId);
+  const agentId = await router(input.message);
+  await db.transaction((tx) =>
+    appendEvent(tx, {
+      projectId: input.projectId,
+      optionId: input.optionId,
+      actorType: 'user',
+      actorUserId: input.userId,
+      action: 'asked',
+      summary: `Asked: ${input.message}`,
+    }),
+  );
+  return startAgentRun({ projectId: input.projectId, agentId, optionId: input.optionId, input: agentId === 'critic' ? { mode: 'check' } : {}, userId: input.userId });
+}
+
+export async function recoverInterruptedRuns(): Promise<number> {
+  return failInterruptedRuns(db, 'Máy chủ khởi động lại khi agent đang chạy. Chạy lại agent.');
+}
+
+export { isProposalAgent };

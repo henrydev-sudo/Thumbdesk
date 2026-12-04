@@ -1,0 +1,140 @@
+import {
+  CANVAS_HEIGHT,
+  CANVAS_WIDTH,
+  uuidv7,
+  type AdjustmentLayer,
+  type DesignDocument,
+  type ImageLayer,
+  type Layer,
+  type OptionLabel,
+  type SourceImage,
+  type TextLayer,
+} from '@thumbdesk/shared';
+
+/** Seed wording and colours per option, as in the prototype. */
+export const OPTION_STYLE: Record<OptionLabel, { words: string[]; fill: string; isFlipped: boolean }> = {
+  A: { words: ['20 years', 'Still alive', 'Barn start'], fill: '#FFD23F', isFlipped: false },
+  B: { words: ['It runs', 'Alive!', 'First start'], fill: '#FFFFFF', isFlipped: false },
+  C: { words: ['Barn find', 'Woke up', 'It lives'], fill: '#7CFFB2', isFlipped: true },
+};
+
+export const BASE_TEXT_SIZE = 128;
+
+export function textLayers(doc: DesignDocument): TextLayer[] {
+  return doc.layers.filter((l): l is TextLayer => l.kind === 'text');
+}
+
+export function mainText(doc: DesignDocument): TextLayer | undefined {
+  return textLayers(doc)[0];
+}
+
+export function adjustment(doc: DesignDocument): AdjustmentLayer | undefined {
+  return doc.layers.find((l): l is AdjustmentLayer => l.kind === 'adjustment');
+}
+
+export function characterLayer(doc: DesignDocument): ImageLayer | undefined {
+  return doc.layers.find((l): l is ImageLayer => l.kind === 'image' && l.name.startsWith('Character'));
+}
+
+/** Rough width of Anton text: about 0.46 em per character. */
+export function estimateTextWidth(layer: TextLayer): number {
+  return layer.fontSize * 0.46 * layer.text.length * Math.abs(layer.transform.scaleX);
+}
+
+export function imageSize(layer: ImageLayer, sources: SourceImage[]): { width: number; height: number } {
+  const source = sources.find((s) => s.fileId === layer.fileId);
+  return { width: source?.width ?? 1000, height: source?.height ?? 1000 };
+}
+
+const T = (x: number, y: number, scale: number) => ({ x, y, scaleX: scale, scaleY: scale, rotation: 0 });
+
+function stem(fileName: string): string {
+  return fileName.replace(/\.[^.]+$/, '');
+}
+
+/** Builds one option document from the uploaded photos (Idea agent, step 1). */
+export function buildOptionDocument(label: OptionLabel, sources: SourceImage[], maxWords: number): DesignDocument {
+  const style = OPTION_STYLE[label];
+  const backgrounds = sources.filter((s) => s.layerKind === 'background');
+  const characters = sources.filter((s) => s.layerKind === 'character');
+  const props = sources.filter((s) => s.layerKind === 'prop');
+  const bg = label === 'A' ? (backgrounds[1] ?? backgrounds[0]) : label === 'C' ? (backgrounds[2] ?? backgrounds[0]) : backgrounds[0];
+  const layers: Layer[] = [];
+  const word = style.words[0] ?? 'Watch';
+  const text = word.split(' ').slice(0, Math.max(1, maxWords)).join(' ');
+
+  layers.push({
+    id: uuidv7(),
+    kind: 'text',
+    name: `Text · ${text}`,
+    isVisible: true,
+    isLocked: false,
+    opacity: 1,
+    transform: T(style.isFlipped ? 700 : 56, 40, 1),
+    provenance: { origin: 'agent', agentId: 'idea' },
+    text,
+    fontFamily: 'Anton',
+    fontSize: BASE_TEXT_SIZE,
+    fill: style.fill,
+    strokeColor: '#000000',
+    strokeWidth: 8,
+    shadow: { color: 'rgba(0,0,0,0.55)', blur: 0, x: 0, y: 8 },
+  });
+
+  const character = characters[0];
+  if (character) {
+    const scale = 560 / character.height;
+    const width = character.width * scale;
+    layers.push({
+      id: uuidv7(),
+      kind: 'image',
+      name: `Character · ${stem(character.originalFileName)}`,
+      isVisible: true,
+      isLocked: false,
+      opacity: 1,
+      transform: T(style.isFlipped ? CANVAS_WIDTH - width - 40 : 40, CANVAS_HEIGHT - 560, scale),
+      provenance: { origin: 'user_photo', sourceImageId: character.id, agentId: 'cutout', note: character.maskFileId ? 'AI cut-out' : undefined },
+      fileId: character.fileId,
+      ...(character.maskFileId ? { maskFileId: character.maskFileId } : {}),
+    });
+  }
+
+  const prop = props[0];
+  if (prop) {
+    const scale = 620 / prop.width;
+    layers.push({
+      id: uuidv7(),
+      kind: 'image',
+      name: `Props · ${stem(prop.originalFileName)}`,
+      isVisible: true,
+      isLocked: false,
+      opacity: 1,
+      transform: T(style.isFlipped ? 20 : CANVAS_WIDTH - 640, CANVAS_HEIGHT - prop.height * scale + 40, scale),
+      provenance: { origin: 'user_photo', sourceImageId: prop.id, agentId: 'cutout', note: prop.maskFileId ? 'AI cut-out' : undefined },
+      fileId: prop.fileId,
+      ...(prop.maskFileId ? { maskFileId: prop.maskFileId } : {}),
+    });
+  }
+
+  if (bg) {
+    const scale = Math.max(CANVAS_WIDTH / bg.width, CANVAS_HEIGHT / bg.height);
+    layers.push({
+      id: uuidv7(),
+      kind: 'image',
+      name: `Background · ${stem(bg.originalFileName)}`,
+      isVisible: true,
+      isLocked: true,
+      opacity: 1,
+      transform: T((CANVAS_WIDTH - bg.width * scale) / 2, (CANVAS_HEIGHT - bg.height * scale) / 2, scale),
+      provenance: { origin: 'user_photo', sourceImageId: bg.id },
+      fileId: bg.fileId,
+    });
+  }
+
+  // Provenance notes must not be undefined-valued keys in stored JSON.
+  for (const layer of layers) {
+    if (layer.provenance.note === undefined) delete layer.provenance.note;
+    if (layer.kind === 'image' && !layer.provenance.note && layer.provenance.agentId === 'cutout') delete layer.provenance.agentId;
+  }
+  return { width: CANVAS_WIDTH, height: CANVAS_HEIGHT, layers };
+}

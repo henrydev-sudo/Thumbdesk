@@ -1,0 +1,267 @@
+import { sql } from 'drizzle-orm';
+import { boolean, check, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid, index } from 'drizzle-orm/pg-core';
+import type {
+  AgentId,
+  Brief,
+  CriterionResult,
+  DesignDocument,
+  DocumentPatch,
+  ExportFileId,
+  Manifest,
+  Proposal,
+  PsdOptions,
+} from '@thumbdesk/shared';
+
+const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
+
+/** Audit fields on every table (CLAUDE.md). `updated_by` is a user id or 'system'. */
+const audit = {
+  id: uuid('id').primaryKey(),
+  createdAt: ts('created_at').notNull().defaultNow(),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+  updatedBy: text('updated_by').notNull(),
+};
+
+export const users = pgTable('users', {
+  ...audit,
+  name: text('name').notNull(),
+  initials: text('initials').notNull(),
+});
+
+export const channels = pgTable('channels', {
+  ...audit,
+  name: text('name').notNull(),
+  youtubeChannelId: text('youtube_channel_id'),
+  styleNotes: text('style_notes').notNull().default(''),
+});
+
+export const projects = pgTable('projects', {
+  ...audit,
+  channelId: uuid('channel_id').notNull().references(() => channels.id),
+  fileName: text('file_name').notNull(),
+  description: text('description').notNull().default(''),
+  videoTitle: text('video_title').notNull().default(''),
+  youtubeVideoId: text('youtube_video_id'),
+  brief: jsonb('brief').$type<Brief>(),
+  selectedOptionId: uuid('selected_option_id'),
+  approvedAt: ts('approved_at'),
+  approvedBy: uuid('approved_by').references(() => users.id),
+  approvedOptionId: uuid('approved_option_id'),
+  approvedDocumentVersion: integer('approved_document_version'),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  deletedAt: ts('deleted_at'),
+});
+
+export const files = pgTable(
+  'files',
+  {
+    ...audit,
+    storageKey: text('storage_key').notNull(),
+    mimeType: text('mime_type').notNull(),
+    byteSize: integer('byte_size').notNull(),
+    sha256: text('sha256').notNull(),
+    width: integer('width'),
+    height: integer('height'),
+  },
+  (t) => [uniqueIndex('files_sha256_mime_unique').on(t.sha256, t.mimeType)],
+);
+
+export const sourceImages = pgTable(
+  'source_images',
+  {
+    ...audit,
+    projectId: uuid('project_id').notNull().references(() => projects.id),
+    fileId: uuid('file_id').notNull().references(() => files.id),
+    layerKind: text('layer_kind', { enum: ['character', 'background', 'prop'] }).notNull(),
+    originalFileName: text('original_file_name').notNull(),
+    cutoutFileId: uuid('cutout_file_id').references(() => files.id),
+    maskFileId: uuid('mask_file_id').references(() => files.id),
+    deletedAt: ts('deleted_at'),
+  },
+  (t) => [index('source_images_project_idx').on(t.projectId)],
+);
+
+export const benchmarks = pgTable(
+  'benchmarks',
+  {
+    ...audit,
+    projectId: uuid('project_id').notNull().references(() => projects.id),
+    source: text('source', { enum: ['tubeiq', 'own_channel'] }).notNull(),
+    label: text('label').notNull(),
+    thumbnailFileId: uuid('thumbnail_file_id').notNull().references(() => files.id),
+    metricKind: text('metric_kind', { enum: ['views_multiple', 'ctr'] }).notNull(),
+    metricValueBp: integer('metric_value_bp').notNull(),
+    scoreTotal: integer('score_total'),
+    rubricVersion: integer('rubric_version'),
+    deletedAt: ts('deleted_at'),
+  },
+  (t) => [index('benchmarks_project_idx').on(t.projectId)],
+);
+
+export const ideaReferences = pgTable(
+  'idea_references',
+  {
+    ...audit,
+    projectId: uuid('project_id').notNull().references(() => projects.id),
+    fileId: uuid('file_id').notNull().references(() => files.id),
+    learnNote: text('learn_note').notNull(),
+    deletedAt: ts('deleted_at'),
+  },
+  (t) => [check('idea_references_learn_note_present', sql`length(trim(${t.learnNote})) > 0`)],
+);
+
+export const designOptions = pgTable(
+  'design_options',
+  {
+    ...audit,
+    projectId: uuid('project_id').notNull().references(() => projects.id),
+    label: text('label', { enum: ['A', 'B', 'C'] }).notNull(),
+    document: jsonb('document').$type<DesignDocument>().notNull(),
+    documentVersion: integer('document_version').notNull().default(1),
+  },
+  (t) => [uniqueIndex('design_options_project_label_unique').on(t.projectId, t.label)],
+);
+
+/** Append-only. A database trigger rejects UPDATE and DELETE (see migration 0001). */
+export const designEvents = pgTable(
+  'design_events',
+  {
+    ...audit,
+    projectId: uuid('project_id').notNull().references(() => projects.id),
+    optionId: uuid('option_id').references(() => designOptions.id),
+    seq: integer('seq').notNull(),
+    actorType: text('actor_type', { enum: ['user', 'agent'] }).notNull(),
+    actorUserId: uuid('actor_user_id').references(() => users.id),
+    agentId: text('agent_id').$type<AgentId>(),
+    action: text('action').notNull(),
+    summary: text('summary').notNull(),
+    patch: jsonb('patch').$type<DocumentPatch>(),
+    /** Full document after this step, for events that change a document. Undo/redo restore these. */
+    documentAfter: jsonb('document_after').$type<DesignDocument>(),
+    approvedBy: uuid('approved_by').references(() => users.id),
+    documentVersion: integer('document_version'),
+    prevHash: text('prev_hash').notNull(),
+    hash: text('hash').notNull(),
+  },
+  (t) => [
+    uniqueIndex('design_events_project_seq_unique').on(t.projectId, t.seq),
+    check('design_events_agent_has_id', sql`${t.actorType} <> 'agent' OR ${t.agentId} IS NOT NULL`),
+    check('design_events_user_has_id', sql`${t.actorType} <> 'user' OR ${t.actorUserId} IS NOT NULL`),
+  ],
+);
+
+export const teamRuns = pgTable(
+  'team_runs',
+  {
+    ...audit,
+    projectId: uuid('project_id').notNull().references(() => projects.id),
+    team: text('team', { enum: ['create', 'design', 'fix', 'export'] }).notNull(),
+    optionId: uuid('option_id').references(() => designOptions.id),
+    status: text('status', { enum: ['idle', 'running', 'done', 'failed'] }).notNull(),
+    currentAgentId: text('current_agent_id').$type<AgentId>(),
+    runIds: jsonb('run_ids').$type<string[]>().notNull().default([]),
+    proposal: jsonb('proposal').$type<Proposal>(),
+    decision: text('decision', { enum: ['kept', 'discarded'] }),
+    decidedBy: uuid('decided_by').references(() => users.id),
+    errorMessage: text('error_message'),
+    startedAt: ts('started_at').notNull(),
+    finishedAt: ts('finished_at'),
+  },
+  (t) => [uniqueIndex('team_runs_one_running').on(t.projectId).where(sql`${t.status} = 'running'`)],
+);
+
+export const agentRuns = pgTable(
+  'agent_runs',
+  {
+    ...audit,
+    projectId: uuid('project_id').notNull().references(() => projects.id),
+    agentId: text('agent_id').$type<AgentId>().notNull(),
+    teamRunId: uuid('team_run_id').references(() => teamRuns.id),
+    optionId: uuid('option_id').references(() => designOptions.id),
+    status: text('status', { enum: ['idle', 'running', 'done', 'failed'] }).notNull(),
+    input: jsonb('input').$type<Record<string, unknown>>().notNull().default({}),
+    output: jsonb('output'),
+    resultNote: text('result_note'),
+    proposal: jsonb('proposal').$type<Proposal>(),
+    decision: text('decision', { enum: ['kept', 'discarded'] }),
+    decidedBy: uuid('decided_by').references(() => users.id),
+    errorMessage: text('error_message'),
+    startedAt: ts('started_at'),
+    finishedAt: ts('finished_at'),
+  },
+  (t) => [
+    // One agent at a time per project (docs/02-ai-agents.md section 3).
+    uniqueIndex('agent_runs_one_running').on(t.projectId).where(sql`${t.status} = 'running'`),
+    index('agent_runs_project_idx').on(t.projectId, t.agentId),
+  ],
+);
+
+export const evaluations = pgTable(
+  'evaluations',
+  {
+    ...audit,
+    optionId: uuid('option_id').notNull().references(() => designOptions.id),
+    documentVersion: integer('document_version').notNull(),
+    rubricVersion: integer('rubric_version').notNull(),
+    criteria: jsonb('criteria').$type<CriterionResult[]>().notNull(),
+    total: integer('total').notNull(),
+  },
+  (t) => [index('evaluations_option_idx').on(t.optionId)],
+);
+
+export const abTests = pgTable('ab_tests', {
+  ...audit,
+  projectId: uuid('project_id').notNull().references(() => projects.id),
+  method: text('method', { enum: ['take_turns', 'youtube_test'] }).notNull(),
+  optionAId: uuid('option_a_id').notNull().references(() => designOptions.id),
+  optionBId: uuid('option_b_id').notNull().references(() => designOptions.id),
+  durationDays: integer('duration_days').notNull(),
+  status: text('status', { enum: ['active', 'pending', 'archived', 'failed'] }).notNull(),
+  isSimulated: boolean('is_simulated').notNull(),
+  startedAt: ts('started_at').notNull(),
+  finishedAt: ts('finished_at'),
+  winnerOptionId: uuid('winner_option_id').references(() => designOptions.id),
+});
+
+export const abTestDays = pgTable(
+  'ab_test_days',
+  {
+    ...audit,
+    abTestId: uuid('ab_test_id').notNull().references(() => abTests.id),
+    day: integer('day').notNull(),
+    optionId: uuid('option_id').notNull().references(() => designOptions.id),
+    impressions: integer('impressions').notNull(),
+    ctrBp: integer('ctr_bp').notNull(),
+    watchTimeShareBp: integer('watch_time_share_bp').notNull(),
+  },
+  (t) => [uniqueIndex('ab_test_days_unique').on(t.abTestId, t.day, t.optionId)],
+);
+
+export const exports = pgTable('exports', {
+  ...audit,
+  projectId: uuid('project_id').notNull().references(() => projects.id),
+  optionId: uuid('option_id').notNull().references(() => designOptions.id),
+  psdOptions: jsonb('psd_options').$type<PsdOptions>().notNull(),
+  selectedFiles: jsonb('selected_files').$type<ExportFileId[]>().notNull(),
+  /** Flattened PNG and PSD written in the browser, uploaded before the export starts. */
+  compositeFileId: uuid('composite_file_id').notNull().references(() => files.id),
+  psdFileId: uuid('psd_file_id').references(() => files.id),
+  teamRunId: uuid('team_run_id').references(() => teamRuns.id),
+  /** Files staged by the Export agent for the zip: path inside the zip → file id. */
+  contents: jsonb('contents').$type<Array<{ path: string; fileId: string }>>().notNull().default([]),
+  manifest: jsonb('manifest').$type<Manifest>(),
+  zipFileId: uuid('zip_file_id').references(() => files.id),
+  zipFileName: text('zip_file_name'),
+  status: text('status', { enum: ['pending', 'active', 'failed'] }).notNull(),
+  errorMessage: text('error_message'),
+});
+
+export const channelUploads = pgTable('channel_uploads', {
+  ...audit,
+  projectId: uuid('project_id').notNull().references(() => projects.id),
+  exportId: uuid('export_id').notNull().references(() => exports.id),
+  youtubeVideoId: text('youtube_video_id'),
+  status: text('status', { enum: ['pending', 'active', 'failed'] }).notNull(),
+  isSimulated: boolean('is_simulated').notNull(),
+  errorMessage: text('error_message'),
+});

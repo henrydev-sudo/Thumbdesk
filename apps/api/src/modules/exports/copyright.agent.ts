@@ -1,0 +1,203 @@
+import { ZipArchive } from 'archiver';
+import { z } from 'zod';
+import {
+  AGENT_META,
+  OWNER_NAME,
+  RUBRIC_VERSION,
+  slugify,
+  type AgentId,
+  type Manifest,
+} from '@thumbdesk/shared';
+import { sha256 } from '../../lib/hash.js';
+import { AgentFailure, defineAgent } from '../agents/agent-types.js';
+import { readFileBytes, saveFile } from '../files/files.service.js';
+import { countHumanWork, listProjectEvents, verifyChain, type EventRow } from '../history/history.service.js';
+import { findChannel, findIdeaReferences } from '../projects/projects.queries.js';
+import { listUsers } from '../projects/projects.service.js';
+import { findLatestEvaluationForVersion } from '../evaluations/evaluations.queries.js';
+import { findOption } from '../design/design.queries.js';
+import { findExport, updateExport } from './exports.queries.js';
+import { renderPdf } from './pdf.js';
+
+const fmt = (d: Date) => d.toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+
+function actorName(e: EventRow, names: Map<string, string>): string {
+  if (e.actorType === 'agent') {
+    const agent = e.agentId ? AGENT_META[e.agentId].label : 'AI agent';
+    return e.approvedBy ? `${agent}, approved by ${names.get(e.approvedBy) ?? 'a user'}` : agent;
+  }
+  return names.get(e.actorUserId ?? '') ?? 'User';
+}
+
+async function zip(folder: string, entries: Array<{ path: string; data: Buffer }>): Promise<Buffer> {
+  const archive = new ZipArchive({ zlib: { level: 6 } });
+  const chunks: Buffer[] = [];
+  archive.on('data', (c: Buffer) => chunks.push(c));
+  const done = new Promise<Buffer>((resolve, reject) => {
+    archive.on('end', () => resolve(Buffer.concat(chunks)));
+    archive.on('error', reject);
+  });
+  for (const e of entries) archive.append(e.data, { name: `${folder}/${e.path}`, date: new Date('2000-01-01T00:00:00Z') });
+  await archive.finalize();
+  return done;
+}
+
+/**
+ * Copyright agent: writes the records (history JSON + PDF, ownership statement, reference
+ * note), the manifest with a sha256 for every file, and the zip. All numbers come from
+ * stored rows. Nothing made by an agent is labelled as made by a person.
+ */
+export const copyrightAgent = defineAgent({
+  id: 'copyright',
+  needsOption: false,
+  inputSchema: z.object({ exportId: z.string().uuid() }),
+  outputSchema: z.object({ zipFileId: z.string(), bytes: z.number().int() }),
+  async run(input, ctx) {
+    const exportRow = await findExport(ctx.tx, input.exportId);
+    if (!exportRow) throw new AgentFailure('Không tìm thấy lần xuất.');
+    const project = ctx.project;
+    const option = await findOption(ctx.tx, exportRow.optionId);
+    if (!option || project.approvedDocumentVersion === null) throw new AgentFailure('Thiết kế chưa được duyệt.');
+    const evaluation = await findLatestEvaluationForVersion(ctx.tx, option.id, project.approvedDocumentVersion);
+    if (!evaluation) throw new AgentFailure('Thiếu điểm của bản đã duyệt.');
+    const [events, users, channel, references] = await Promise.all([
+      listProjectEvents(ctx.tx, project.id),
+      listUsers(ctx.tx),
+      findChannel(ctx.tx, project.channelId),
+      findIdeaReferences(ctx.tx, project.id),
+    ]);
+    const chain = verifyChain(events);
+    if (!chain.isValid) throw new AgentFailure(`Lịch sử bị sửa ở bước ${chain.brokenAtSeq}. Không xuất hồ sơ.`);
+    const names = new Map(users.map((u) => [u.id, u.name]));
+    const designer = names.get(project.createdBy) ?? 'Designer';
+    const human = countHumanWork(events, ctx.sourceImages.length);
+    const selected = new Set(exportRow.selectedFiles);
+    const exportedAt = new Date();
+    const slug = slugify(project.fileName);
+    const headHash = events.at(-1)?.hash ?? '';
+    const agentsUsed = [...new Set(events.filter((e) => e.actorType === 'agent').map((e) => e.agentId as AgentId))];
+
+    const entries: Array<{ path: string; data: Buffer }> = [];
+    for (const item of exportRow.contents) {
+      entries.push({ path: item.path, data: (await readFileBytes(ctx.tx, ctx.storage, item.fileId)).data });
+    }
+
+    if (selected.has('history')) {
+      const json = {
+        project: slug,
+        generatedAt: exportedAt.toISOString(),
+        hashRule: 'hash = sha256(prevHash + canonicalJson(content)); content = {projectId, optionId, seq, actorType, actorUserId, agentId, action, summary, patch, documentAfter, approvedBy, documentVersion, createdAt}; canonicalJson sorts object keys; the first prevHash is 64 zeros',
+        headHash,
+        events: events.map((e) => ({
+          seq: e.seq,
+          createdAt: e.createdAt.toISOString(),
+          actorType: e.actorType,
+          actor: actorName(e, names),
+          actorUserId: e.actorUserId,
+          agentId: e.agentId,
+          action: e.action,
+          summary: e.summary,
+          approvedBy: e.approvedBy,
+          approvedByName: e.approvedBy ? (names.get(e.approvedBy) ?? null) : null,
+          projectId: e.projectId,
+          optionId: e.optionId,
+          patch: e.patch,
+          documentAfter: e.documentAfter,
+          documentVersion: e.documentVersion,
+          prevHash: e.prevHash,
+          hash: e.hash,
+        })),
+      };
+      entries.push({ path: 'edit-history.json', data: Buffer.from(JSON.stringify(json, null, 2)) });
+      const pdf = await renderPdf({ title: `Edit history · ${project.fileName}`, subject: 'Edit history' }, (w) => {
+        w.title(`Edit history · ${project.fileName}`);
+        w.paragraph(`Lịch sử từng bước của thumbnail "${project.videoTitle || project.fileName}". Mỗi bước ghi ai làm (người hay AI agent), làm gì, lúc nào. Bước do AI làm luôn ghi là AI làm, kèm người đã duyệt.`);
+        w.table(
+          ['Mục', 'Số lượng', 'Cách đếm'],
+          [
+            ['Ảnh gốc do người tải lên', String(human.originalPhotos), 'Số ảnh gốc trong dự án'],
+            ['Thao tác tay', String(human.manualEdits), 'Bước do người làm có thay đổi thiết kế (gồm hoàn tác, làm lại)'],
+            ['Quyết định của người', String(human.decisions), 'Giữ hoặc bỏ đề xuất AI, chọn phương án, duyệt'],
+            ['Bước AI làm', String(human.agentSteps), 'Bước do AI agent làm'],
+          ],
+          [170, 70, 259],
+        );
+        w.heading(`${events.length} bước`);
+        w.table(
+          ['#', 'Time (UTC)', 'Who', 'What'],
+          events.map((e) => [String(e.seq), fmt(e.createdAt).replace(' UTC', ''), actorName(e, names), e.summary]),
+          [28, 92, 130, 249],
+        );
+        w.muted(`Chuỗi hash: mỗi bước lưu hash của bước trước. Hash bước cuối: ${headHash}. Bản máy đọc: edit-history.json.`);
+      });
+      entries.push({ path: 'edit-history.pdf', data: pdf });
+    }
+
+    if (selected.has('ownership')) {
+      const pdf = await renderPdf({ title: 'Ownership statement', subject: project.fileName }, (w) => {
+        w.title('Ownership statement');
+        w.keyValues([
+          ['Owner', OWNER_NAME],
+          ['Designer', `${designer}, with the AI team`],
+          ['Project', project.fileName],
+          ['Video', project.videoTitle || '—'],
+          ['Channel', channel?.name ?? '—'],
+          ['Created', fmt(project.createdAt)],
+          ['Approved', project.approvedAt ? fmt(project.approvedAt) : '—'],
+          ['Exported', fmt(exportedAt)],
+          ['Score', `${evaluation.total} of 100 (rubric v${evaluation.rubricVersion})`],
+        ]);
+        w.heading('Tuyên bố');
+        w.paragraph(`${OWNER_NAME} là chủ sở hữu thumbnail này. Thumbnail được dựng từ ${human.originalPhotos} ảnh gốc do người của ${OWNER_NAME} tải lên, qua ${human.manualEdits} thao tác tay và ${human.decisions} quyết định của người, cùng ${human.agentSteps} bước do AI agent làm theo yêu cầu và được người duyệt.`);
+        w.paragraph('Mỗi layer trong design.psd ghi nguồn gốc trong tên layer: ảnh gốc của người dùng, phần người làm, hoặc phần AI làm kèm người duyệt. Phần AI làm không bị ghi thành người làm.');
+        w.heading('AI agents đã tham gia');
+        w.paragraph(agentsUsed.map((a) => AGENT_META[a].label).join(', ') || '—');
+        w.heading('Ghi chú kỹ thuật về file PSD');
+        w.paragraph('Layer chữ trong design.psd được ghi kèm ảnh chữ đã vẽ sẵn. Khi mở bằng Photoshop, chương trình có thể hỏi cập nhật layer chữ; dù chọn gì, hình hiển thị vẫn khớp thumbnail. Font cần có trên máy để sửa chữ: Anton, Inter.');
+        w.paragraph('Layer chỉnh màu do Photoshop tự tính lại khi mở, nên có thể khác rất nhẹ so với thumbnail.png. Ảnh tổng hợp gắn trong file PSD trùng với thumbnail.png.');
+        w.muted('Chưa xác nhận YouTube chấp nhận loại bằng chứng nào trong từng loại khiếu nại (docs/04-psd-export.md mục 2).');
+      });
+      entries.push({ path: 'ownership-statement.pdf', data: pdf });
+    }
+
+    if (selected.has('reference')) {
+      const pdf = await renderPdf({ title: 'Reference note', subject: project.fileName }, (w) => {
+        w.title('Reference note');
+        w.paragraph(`Các thumbnail mẫu dưới đây chỉ dùng để học ý tưởng. AI nhận ghi chú "học điều gì" bằng chữ, không nhận và không ghép hình ảnh của mẫu vào thiết kế.`);
+        w.table(
+          ['#', 'Học điều gì', 'Thêm lúc'],
+          references.map((r, i) => [String(i + 1), r.learnNote, fmt(r.createdAt)]),
+          [28, 340, 131],
+        );
+        if (references.length === 0) w.muted('Dự án không dùng thumbnail mẫu nào.');
+        w.heading('Thumbnail đối chiếu');
+        w.paragraph(`Thumbnail của đối thủ (từ TubeIQ) và của kênh chỉ dùng để so sánh điểm theo cùng bộ tiêu chí (rubric v${RUBRIC_VERSION}). Chúng không được đưa vào thiết kế.`);
+      });
+      entries.push({ path: 'reference-note.pdf', data: pdf });
+    }
+
+    const manifest: Manifest = {
+      project: slug,
+      owner: OWNER_NAME,
+      designer,
+      createdAt: project.createdAt.toISOString(),
+      exportedAt: exportedAt.toISOString(),
+      rubricVersion: evaluation.rubricVersion,
+      score: evaluation.total,
+      files: entries.map((e) => ({ path: e.path, sha256: sha256(e.data), bytes: e.data.byteLength })),
+      historyHeadHash: headHash,
+      humanWork: human,
+    };
+    entries.push({ path: 'manifest.json', data: Buffer.from(JSON.stringify(manifest, null, 2)) });
+
+    const archive = await zip(slug, entries);
+    const zipFile = await saveFile(ctx.tx, ctx.storage, archive, 'application/zip', 'system');
+    await updateExport(ctx.tx, exportRow.id, { manifest, zipFileId: zipFile.id, zipFileName: `${slug}.zip`, status: 'active', updatedBy: 'system' });
+    const totalBytes = manifest.files.reduce((s, f) => s + f.bytes, 0);
+    return {
+      resultNote: `Đã lập hồ sơ và đóng gói ${slug}.zip`,
+      output: { zipFileId: zipFile.id, bytes: archive.byteLength },
+      event: { summary: `Exported ${manifest.files.length} files (${(totalBytes / 1024 / 1024).toFixed(1)} MB) with edit history, ownership statement and manifest`, optionId: option.id },
+    };
+  },
+});

@@ -1,0 +1,56 @@
+import { z } from 'zod';
+import { RUBRIC_VERSION, uuidv7, type DocumentPatch } from '@thumbdesk/shared';
+import { AgentFailure, defineAgent } from '../agent-types.js';
+import { insertEvaluation } from '../agents.queries.js';
+import { mainText } from '../shared/design-helpers.js';
+import { findChannel } from '../../projects/projects.queries.js';
+import { scoreDocument } from './scoring.js';
+
+const inputSchema = z.object({ mode: z.enum(['check', 'score']).default('check') }).passthrough();
+
+/**
+ * Fake critic. "check" (Design screen): phone-size check, may propose a bigger text.
+ * "score" (Evaluate screen): scores the 8 criteria with a reason each and stores an evaluation.
+ */
+export const criticAgent = defineAgent({
+  id: 'critic',
+  needsOption: true,
+  inputSchema,
+  outputSchema: z.object({ evaluationId: z.string().optional(), total: z.number().int().optional() }),
+  async run(input, ctx) {
+    const doc = ctx.document;
+    if (!doc || !ctx.option) throw new AgentFailure('Chưa có thiết kế để chấm.');
+    if (input.mode === 'score') {
+      const channel = await findChannel(ctx.tx, ctx.project.channelId);
+      const criteria = scoreDocument(ctx.option.label, doc, ctx.sourceImages, channel?.name ?? 'kênh');
+      if (criteria.some((c) => !c.reason.trim())) throw new AgentFailure('Critic trả điểm thiếu lý do.');
+      const total = criteria.reduce((sum, c) => sum + c.score, 0);
+      const row = await insertEvaluation(ctx.tx, {
+        id: uuidv7(),
+        optionId: ctx.option.id,
+        documentVersion: ctx.option.documentVersion,
+        rubricVersion: RUBRIC_VERSION,
+        criteria,
+        total,
+        updatedBy: 'system',
+      });
+      return {
+        resultNote: `Scored ${total}`,
+        output: { evaluationId: row.id, total },
+        event: { summary: `Scored option ${ctx.option.label}: ${total} of 100 on 8 criteria (rubric v${RUBRIC_VERSION})`, optionId: ctx.option.id },
+      };
+    }
+    const text = mainText(doc);
+    const isSmall = Boolean(text && text.fontSize < 150);
+    const patch: DocumentPatch | null = text && isSmall ? [{ op: 'updateLayer', layerId: text.id, changes: { fontSize: 160 } }] : null;
+    return {
+      resultNote: isSmall ? 'Chữ hơi nhỏ ở cỡ điện thoại' : 'Đọc được ở cỡ điện thoại',
+      output: {},
+      proposal: {
+        label: 'Critic agent · phone size check',
+        note: isSmall ? 'Chữ hơi nhỏ ở cỡ điện thoại. Đề xuất tăng cỡ chữ.' : 'Chữ đã đọc được ở cỡ điện thoại. Không cần đổi.',
+        patch,
+      },
+    };
+  },
+});

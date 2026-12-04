@@ -1,5 +1,21 @@
 import { z } from 'zod';
 
+/** Agents that have a real implementation, plus `chat` for the Design screen's chat router. */
+export const REAL_AGENT_CHOICES = ['brief', 'cutout', 'idea', 'layout', 'text', 'retouch', 'color', 'critic', 'chat'] as const;
+export type RealAgentChoice = (typeof REAL_AGENT_CHOICES)[number];
+
+/** Real agents that call Claude (the rest of the list calls fal.ai). */
+const CLAUDE_AGENTS: readonly RealAgentChoice[] = ['brief', 'idea', 'layout', 'text', 'retouch', 'color', 'critic', 'chat'];
+
+/** An empty value in .env means "not set". */
+const optionalText = z.preprocess((v) => (v === '' ? undefined : v), z.string().min(1).optional());
+
+const realAgentsSchema = z
+  .string()
+  .default('')
+  .transform((v) => v.split(',').map((s) => s.trim()).filter(Boolean))
+  .pipe(z.array(z.enum(REAL_AGENT_CHOICES)));
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   API_PORT: z.coerce.number().int().positive().default(3001),
@@ -14,6 +30,28 @@ const envSchema = z.object({
   AB_TEST_DAY_MS: z.coerce.number().int().min(10).default(1000),
   MAX_IMAGE_BYTES: z.coerce.number().int().positive().default(25 * 1024 * 1024),
   MAX_IMAGES_PER_ZONE: z.coerce.number().int().positive().default(12),
+  /**
+   * Comma-separated agents that run for real (docs/06 phase 5); the rest stay fake.
+   * Example: REAL_AGENTS=critic,brief,cutout. Use "all" for every real agent.
+   */
+  REAL_AGENTS: z.preprocess((v) => (v === 'all' ? REAL_AGENT_CHOICES.join(',') : v), realAgentsSchema),
+  /** Read by the Anthropic SDK. Required when a Claude agent is in REAL_AGENTS. */
+  ANTHROPIC_API_KEY: optionalText,
+  /** Claude model id. Required when a Claude agent is in REAL_AGENTS; no default on purpose. */
+  CLAUDE_MODEL: optionalText,
+  /** Read by the fal.ai client. Required when cutout is in REAL_AGENTS. */
+  FAL_KEY: optionalText,
+  FAL_CUTOUT_MODEL: z.string().min(1).default('fal-ai/birefnet/v2'),
+}).superRefine((v, ctx) => {
+  if (v.REAL_AGENTS.some((a) => CLAUDE_AGENTS.includes(a)) && !v.ANTHROPIC_API_KEY) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['ANTHROPIC_API_KEY'], message: 'required when REAL_AGENTS includes a Claude agent' });
+  }
+  if (v.REAL_AGENTS.some((a) => CLAUDE_AGENTS.includes(a)) && !v.CLAUDE_MODEL) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['CLAUDE_MODEL'], message: 'required when REAL_AGENTS includes a Claude agent' });
+  }
+  if (v.REAL_AGENTS.includes('cutout') && !v.FAL_KEY) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['FAL_KEY'], message: 'required when REAL_AGENTS includes cutout' });
+  }
 });
 
 export type Env = z.infer<typeof envSchema>;

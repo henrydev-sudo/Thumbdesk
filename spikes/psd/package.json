@@ -1,0 +1,12 @@
+{
+  "name": "@thumbdesk/spike-psd",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx write-psd.ts",
+    "verify": "tsx read-psd.ts"
+  },
+  "dependencies": {
+    "ag-psd": "^34.2.3"
+  }
+}

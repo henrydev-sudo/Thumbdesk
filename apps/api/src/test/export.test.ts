@@ -17,6 +17,9 @@ if (!testDatabaseUrl) throw new Error('Set TEST_DATABASE_URL to run the API test
 process.env.DATABASE_URL = testDatabaseUrl;
 process.env.STORAGE_DIR = mkdtempSync(join(tmpdir(), 'thumbdesk-test-'));
 process.env.FAKE_AGENT_DELAY_MS = '0';
+// This test runs on fake agents, whatever .env switches on.
+process.env.REAL_AGENTS = '';
+process.env.TEXT_PROVIDER = 'claude-api';
 process.env.AB_TEST_DAY_MS = '20';
 
 const { sqlClient, db } = await import('../db/client.js');

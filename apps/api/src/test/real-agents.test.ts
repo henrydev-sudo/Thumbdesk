@@ -20,6 +20,7 @@ process.env.DATABASE_URL = testDatabaseUrl;
 process.env.STORAGE_DIR = mkdtempSync(join(tmpdir(), 'thumbdesk-test-'));
 process.env.FAKE_AGENT_DELAY_MS = '0';
 process.env.REAL_AGENTS = 'all';
+process.env.TEXT_PROVIDER = 'claude-api';
 // Placeholders that satisfy env.ts; the stub providers below never send them anywhere.
 process.env.ANTHROPIC_API_KEY = 'stub-not-a-key';
 process.env.CLAUDE_MODEL = 'stub-model';

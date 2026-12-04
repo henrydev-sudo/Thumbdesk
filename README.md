@@ -18,10 +18,11 @@ cp .env.example .env
 docker compose up -d postgres   # or point DATABASE_URL at your own PostgreSQL 16
 pnpm db:migrate
 pnpm db:seed                    # demo project "barn-first-start" with three options
-pnpm dev                        # API on :3001, web on :5173 (proxies /api to the API)
+pnpm dev                        # API on :3001, web on :5280 (proxies /api to the API)
 ```
 
-Open http://localhost:5173. Sign-in is a single temporary user named by `DEV_USER_NAME`
+Open http://localhost:5280. Ports are `API_PORT` and `WEB_PORT` in `.env`; if a port is taken,
+the server stops with an error instead of moving elsewhere. Sign-in is a single temporary user named by `DEV_USER_NAME`
 (open decision #4 in `docs/06-build-plan.md`).
 
 Checks:
@@ -60,16 +61,15 @@ Tests use stub providers (`src/test/real-agents.test.ts`); no test calls a model
 
 ### Trying the real agents without an API key: the MCP model bridge
 
+`.env.example` starts in this mode, with the Claude agents switched on. Empty `REAL_AGENTS`
+to try the app with fake agents only.
+
 With `TEXT_PROVIDER=mcp-bridge` (development only) the API does not call the Claude API.
 Each agent request waits in a queue until a Claude session answers it through the
 ThumbDesk MCP server (`apps/api/src/mcp/model-bridge-server.ts`, registered in `.mcp.json`
 as `thumbdesk-model-bridge`).
 
-```bash
-TEXT_PROVIDER=mcp-bridge REAL_AGENTS=brief,idea,critic,text,chat pnpm --filter @thumbdesk/api dev
-```
-
-Then open Claude Code in this repository (it offers to enable the server from `.mcp.json`),
+Run `pnpm dev`, then open Claude Code in this repository (it offers to enable the server from `.mcp.json`),
 start an agent in the app, and ask Claude to answer the ThumbDesk requests. Its tools:
 `wait_for_model_request`, `get_model_request` (system text, pictures of the design, prompt and
 the answer's JSON Schema), `answer_model_request` (a wrong answer is refused with the reasons

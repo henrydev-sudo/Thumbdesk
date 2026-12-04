@@ -126,6 +126,9 @@ if grep -qE '^TEXT_PROVIDER=mcp-bridge' .env && grep -qE '^REAL_AGENTS=.+' .env;
   if command -v claude >/dev/null 2>&1; then
     osascript -e "tell application \"Terminal\" to do script \"cd '$TARGET' && claude 'Trả lời các yêu cầu ThumbDesk: dùng wait_for_model_request, get_model_request rồi answer_model_request, lặp lại cho đến khi tôi bảo dừng.'\"" >/dev/null || true
     echo "Đã mở Claude Code ở cửa sổ Terminal khác. Đồng ý bật thumbdesk-model-bridge khi được hỏi."
+    if grep -qE '^REAL_AGENTS=.*research' .env; then
+      echo "Research đang bật: trong cửa sổ Claude Code đó, gõ /mcp và kiểm tra có dòng claude.ai TubeIQ ở trạng thái connected."
+    fi
   else
     echo "Chưa có Claude Code, nên các agent Claude sẽ chờ mà không ai trả lời."
     echo "Muốn dùng agent giả: sửa REAL_AGENTS= (để trống) trong $TARGET/.env rồi chạy lại script."

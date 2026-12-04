@@ -127,7 +127,9 @@ If you have no TubeIQ tools, or TubeIQ fails, answer status "unavailable" with t
       effort: 'medium',
     });
     if (answer.status === 'unavailable') {
-      throw new AgentFailure(`TubeIQ chưa trả dữ liệu: ${answer.note.trim() || 'không rõ lý do'}. Thumbnail đối chiếu cũ được giữ nguyên.`);
+      throw new AgentFailure(
+        `TubeIQ chưa trả dữ liệu (${answer.note.trim() || 'không rõ lý do'}). Phiên Claude Code trả lời ThumbDesk cần thấy TubeIQ: gõ /mcp trong phiên đó để kiểm tra. Thumbnail đối chiếu cũ được giữ nguyên.`,
+      );
     }
 
     const candidates = toCandidates(answer, ownChannelId);

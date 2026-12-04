@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.env
+*.log
+storage/
+spikes/psd/out/
+.vite/
+coverage/

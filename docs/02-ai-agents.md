@@ -1,0 +1,100 @@
+# 02 · Đội AI Agent
+
+Mười ba agent, mỗi agent một việc. Người dùng chỉ đưa yêu cầu và duyệt.
+
+## 1. Bảng agent
+
+| `agentId` | Bước | Việc | Đầu vào | Đầu ra | Người làm gì |
+|---|---|---|---|---|---|
+| `brief` | 1 | Đọc mô tả và tiêu đề, rút thành brief | mô tả, tiêu đề, kênh | `Brief`: cảm xúc, số từ tối đa, màu chính, thứ bắt buộc có | Gõ mô tả |
+| `cutout` | 1 | Tách nền ảnh gốc, xếp vào nhóm layer | ảnh gốc | ảnh đã tách nền + mask, ảnh gốc giữ nguyên | Tải ảnh |
+| `research` | 1, 3 | Lấy thumbnail đối chiếu và chỉ số | kênh, chủ đề | danh sách `Benchmark` từ TubeIQ và từ kênh | Không |
+| `idea` | 1, 2 | Đề xuất phương án bố cục và chữ | brief, layer, benchmark, mẫu ý tưởng | 3 `DesignOption` (bước 1) hoặc 1 đề xuất đổi phương án (bước 2) | Chọn 1 |
+| `layout` | 2 | Sắp bố cục | thiết kế hiện tại | đề xuất đổi vị trí, cỡ, lật bố cục | Keep / Discard |
+| `text` | 2, 3 | Viết và dàn chữ | thiết kế, brief | đề xuất đổi nội dung, cỡ, vị trí chữ | Keep / Discard |
+| `retouch` | 2 | Chỉnh mặt, biểu cảm | layer nhân vật | đề xuất phóng mặt, làm rõ biểu cảm | Keep / Discard |
+| `color` | 2, 3 | Màu và ánh sáng | thiết kế, benchmark | đề xuất thêm hoặc đổi layer chỉnh màu | Keep / Discard |
+| `critic` | 2, 3 | Chấm 8 tiêu chí, kiểm tra cỡ điện thoại | thiết kế, tiêu đề, benchmark | `Evaluation` kèm lý do từng tiêu chí; có thể kèm đề xuất | Đọc điểm |
+| `test` | 3 | Chạy A/B test | 2 phương án, video, cách test | kết quả theo ngày, bản thắng | Chọn bản thắng |
+| `export` | 4 | Dựng JPG, PNG, PSD, đóng zip | thiết kế đã duyệt, tuỳ chọn | bộ file + sha256 | Bấm Export |
+| `copyright` | 4 | Lập hồ sơ | lịch sử, nguồn layer, mẫu ý tưởng | PDF lịch sử, tuyên bố sở hữu, ghi chú tham khảo, `manifest.json` | Không |
+| `upload` | 4 | Đặt thumbnail cho video | JPG, id video | kết quả từ YouTube | Bấm Upload |
+
+## 2. Hai loại agent
+
+**Agent đề xuất** (`idea`, `layout`, `text`, `retouch`, `color`, và `critic` khi kèm đề
+xuất): không bao giờ ghi thẳng vào thiết kế. Trả về:
+
+```ts
+type Proposal = {
+  agentId: AgentId;
+  label: string;          // "Text agent · new wording"
+  note: string;           // một câu tiếng Việt giải thích
+  patch: DocumentPatch;   // thay đổi áp lên DesignDocument
+};
+```
+
+Giao diện hiện xem trước, người dùng Keep hoặc Discard. Cả hai quyết định đều ghi vào
+`design_events`.
+
+**Agent thực thi** (`brief`, `cutout`, `research`, `test`, `export`, `copyright`,
+`upload`): làm việc rồi trả kết quả. Không đụng vào thiết kế. Việc có tác động ra ngoài
+(`upload`, `test` đổi thumbnail trên kênh) chỉ chạy khi người dùng bấm nút.
+
+## 3. Vòng đời một lần chạy
+
+```
+idle → running → done
+              ↘ failed
+```
+
+- Mỗi lần chạy là một dòng `agent_runs`: agent, đầu vào, đầu ra, trạng thái, thời gian,
+  lý do lỗi.
+- Tại một thời điểm, mỗi dự án chỉ có một agent chạy. Giao diện khoá các nút Run khác.
+- Lỗi: hiện lý do bằng tiếng Việt và nút chạy lại. Không tự chạy lại ngầm quá một lần.
+- Giao diện hỏi trạng thái bằng polling mỗi 1 giây (đủ dùng, không cần websocket).
+
+## 4. Chạy cả đội
+
+| Nút | Thứ tự | Kết quả |
+|---|---|---|
+| Create with AI (bước 1) | brief → cutout → research → idea | 3 phương án |
+| Run the whole team (bước 2) | text → retouch → color → critic | 1 đề xuất gộp, duyệt một lần |
+| Fix everything with AI (bước 3) | các agent sửa của tiêu chí chưa đạt | điểm mới |
+| Export (bước 4) | export → copyright | file zip |
+
+Một agent trong chuỗi lỗi thì chuỗi dừng, giữ kết quả các agent trước.
+
+## 5. Ô chat ở bước 2
+
+Người dùng gõ tự do. Một bước phân loại chọn `agentId` phù hợp, rồi chạy như bấm Run.
+Câu người dùng gõ được ghi vào lịch sử ("Asked: …") vì đó là bằng chứng người ra yêu cầu.
+
+## 6. Cách cài đặt
+
+Mỗi agent là một module trong `apps/api/src/modules/agents/<agentId>/` có cùng một giao
+diện:
+
+```ts
+type AgentHandler<I, O> = {
+  id: AgentId;
+  inputSchema: z.ZodType<I>;
+  outputSchema: z.ZodType<O>;
+  run(input: I, ctx: AgentContext): Promise<O>;
+};
+```
+
+Mô hình AI đứng sau một lớp trung gian (`ImageProvider`, `TextProvider`) để đổi nhà cung
+cấp không phải sửa agent. Nhà cung cấp chưa chốt; xem `docs/06-build-plan.md`.
+
+**Giai đoạn đầu dùng agent giả:** mỗi handler trả kết quả cố định sau 1 giây, đúng như
+bản thử. Nhờ vậy làm xong toàn bộ giao diện và luồng dữ liệu trước, rồi thay từng agent
+giả bằng agent thật mà không đổi giao diện.
+
+## 7. Ràng buộc
+
+- Agent `idea` và `layout` nhận mẫu ý tưởng dưới dạng ghi chú "học điều gì" và mô tả,
+  không ghép hình ảnh của mẫu vào thiết kế.
+- Agent `cutout` không sửa ảnh gốc; kết quả là file mới trỏ về ảnh gốc.
+- Agent `critic` phải trả lý do cho từng tiêu chí; điểm không có lý do bị coi là lỗi.
+- Mọi thứ agent tạo ra mang `provenance.origin = 'agent'` và `agentId`. Không đổi được.

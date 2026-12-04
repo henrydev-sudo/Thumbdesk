@@ -1,0 +1,198 @@
+# 01 · Đặc tả sản phẩm
+
+## 1. Sản phẩm là gì
+
+Một phần mềm thiết kế thumbnail YouTube chạy trên trình duyệt, dùng nội bộ DIGINOVATE.
+Người dùng đưa tài nguyên và câu mô tả; đội AI Agent dựng thumbnail; người dùng chỉnh,
+duyệt, rồi xuất file kèm bộ hồ sơ chứng minh quá trình thiết kế.
+
+Người dùng: designer và người quản lý kênh của DIGINOVATE. Dùng trên máy tính, màn hình
+từ 1280 px trở lên. Bản đầu chỉ có giao diện tối.
+
+Ngoài phạm vi bản đầu: quản lý nhiều dự án kiểu inbox, sản xuất hàng loạt, thư viện mẫu,
+quản lý tranh chấp, cấu hình agent, phân quyền nhiều tầng, bản điện thoại.
+
+## 2. Khung chung
+
+Một cửa sổ. Thanh trên cùng (`AppBar`, cao 52 px) có: logo, tên file đang làm, bốn bước
+đánh số, và tên người dùng. Bấm vào bước nào thì sang màn đó. Bước đang mở được tô màu nhấn.
+
+Mỗi màn có đúng **một** nút tô màu nhấn, là hành động chính đưa người dùng sang bước sau.
+
+| Bước | Màn | Việc duy nhất của màn | Nút chính |
+|---|---|---|---|
+| 1 | Resources | Nhận tài nguyên và yêu cầu | Create with AI → Open the 3 options |
+| 2 | Design | Chỉnh thumbnail cùng đội AI | Evaluate |
+| 3 | Evaluate | Chấm điểm, so sánh, A/B test | Approve and export |
+| 4 | Export | Xuất file và hồ sơ | Export N files · X MB |
+
+File tham chiếu trong `prototype/`: `S1-Resources`, `S2-Design`, `S3-Evaluate`,
+`S4-Export`, `AppBar`, `Thumb` (hình thumbnail giả lập bằng SVG, bản thật thay bằng canvas).
+
+## 3. Màn 1 · Resources
+
+**Việc:** người dùng đưa bốn loại tài nguyên rồi bấm một nút.
+
+Bốn thẻ, xếp lưới 2 × 2, cột phải là đội agent của bước này.
+
+1. **Describe the thumbnail.** Ô mô tả tự do (viết như nói với designer), ô tiêu đề video,
+   nhãn kênh.
+2. **Source images, by layer.** Ba vùng thả ảnh: Character, Background, Props. Mỗi vùng
+   tối đa 4 ảnh ở bản thử; bản thật đề xuất giới hạn 12 ảnh mỗi vùng, mỗi ảnh tối đa 25 MB (con số tạm, chỉnh được),
+   nhận JPG, PNG, WebP. Ảnh gốc được lưu nguyên vẹn (xem luật "Originals are immutable").
+3. **Benchmark thumbnails.** Thumbnail đối chiếu chất lượng, mỗi cái kèm một chỉ số và
+   nguồn: đối thủ lấy từ TubeIQ (số view so với trung bình kênh), kênh của mình lấy từ
+   YouTube (CTR). Nút "Get more from TubeIQ" lấy thêm.
+4. **Idea references.** Thumbnail mẫu để học ý tưởng. Mỗi mẫu bắt buộc có một dòng ghi
+   "học điều gì" (bố cục, kiểu chữ, màu). AI không được sao chép hình ảnh của mẫu.
+
+**Đội agent bước này:** Brief, Cutout, Research, Idea. Mỗi agent là một thẻ có trạng thái
+(Ready, Working, Done), một dòng mô tả việc hoặc kết quả, và nút Run / Run again.
+
+**Luồng chính:** bấm "Create with AI" → bốn agent chạy lần lượt → nút chính đổi thành
+"Open the 3 options" và dẫn sang màn 2.
+
+**Trạng thái phải có:**
+- Trống: chưa có ảnh nào, vùng thả ảnh hiện một câu hướng dẫn và nút chọn file.
+- Đang tải ảnh: thanh tiến độ trên từng ảnh.
+- Lỗi: ảnh sai định dạng hoặc quá lớn thì báo ngay tại ảnh đó, nói rõ lý do và giới hạn.
+- Thiếu: không lấy được dữ liệu TubeIQ thì hiện dải báo "Không lấy được thumbnail đối
+  thủ. Thử lại" và vẫn cho đi tiếp bằng thumbnail của kênh.
+- Một agent lỗi: thẻ agent hiện Failed kèm lý do và nút Run again; các agent sau nó dừng.
+
+**Nghiệm thu:**
+- Không bấm được "Create with AI" khi chưa có mô tả hoặc chưa có ảnh nào.
+- Sau khi tải lên, ảnh gốc có sha256 và thời điểm tải trong cơ sở dữ liệu.
+- Mẫu ý tưởng không có dòng "học điều gì" thì không lưu được.
+
+## 4. Màn 2 · Design
+
+**Việc:** chỉnh thumbnail đến khi ưng, bằng tay hoặc nhờ agent.
+
+Bố cục từ trái sang phải:
+
+- **Thanh công cụ dọc (48 px):** Move, Select area, Lasso, Crop, Brush, Eraser, Retouch,
+  Pen, Shape, Text, Color picker, Zoom. Công cụ đang chọn có viền màu nhấn. Dải ngang phía
+  trên hiện tên công cụ và một dòng hướng dẫn tiếng Việt.
+- **Vùng làm việc (nền xám #222222):** canvas 1280 × 720, thu nhỏ vừa khung. Layer đang
+  chọn có khung và 4 tay nắm. Bên dưới là dải "AI options" gồm ba phương án A, B, C để
+  chuyển qua lại, và một ô xem trước cỡ điện thoại cập nhật trực tiếp.
+- **Cột Layers và History (250 px):** danh sách layer có nút mắt để ẩn hiện, bấm tên để
+  chọn; mỗi layer ghi nguồn gốc (You, AI cut-out, Your photo). Phía dưới là lịch sử, bước
+  mới nhất ở trên, ghi rõ ai làm.
+- **Cột AI team (348 px):** sáu agent (Idea, Layout, Text, Retouch, Color, Critic), mỗi
+  agent một nút Run; nút "Run the whole team"; thẻ đề xuất; các nút gợi ý nhanh; ô chat.
+
+**Mẫu đề xuất (quan trọng nhất của màn này):**
+1. Agent chạy xong thì trả về một đề xuất, không tự sửa thiết kế.
+2. Canvas hiện bản xem trước, có nhãn "Preview of the AI change · not kept yet".
+3. Thẻ đề xuất hiện hai hình Before và After cùng hai nút Keep và Discard.
+4. Keep: áp thay đổi, ghi vào lịch sử "agent làm, bạn duyệt". Discard: bỏ, cũng ghi vào
+   lịch sử là bạn đã từ chối (bản thử chưa ghi phần từ chối; bản thật phải ghi).
+
+**Run the whole team:** chạy lần lượt Text, Retouch, Color, Critic, gộp thành một đề xuất
+để người dùng duyệt một lần.
+
+**Ô chat:** người dùng gõ yêu cầu tự do. Hệ thống chọn agent phù hợp rồi chạy theo mẫu đề
+xuất. Bản thử định tuyến theo từ khoá; bản thật để một bước phân loại bằng mô hình ngôn ngữ.
+
+**Thao tác tay phải có ở bản đầu:** di chuyển, đổi cỡ, xoay layer; sửa chữ (nội dung, cỡ,
+màu, viền, bóng); ẩn hiện, đổi thứ tự, khoá layer; cắt khung giữ 16:9; hoàn tác và làm lại
+không giới hạn trong phiên. Các công cụ Brush, Eraser, Retouch, Pen, Lasso làm sau, theo
+`docs/06-build-plan.md`.
+
+**Trạng thái phải có:** đang tải thiết kế (khung xương), agent đang chạy (khoá các nút Run
+khác, hiện tên agent đang làm), agent lỗi (thẻ đề xuất hiện lý do và nút thử lại), mất kết
+nối khi lưu (dải báo, giữ thay đổi trong bộ nhớ và tự lưu lại khi có mạng).
+
+**Nghiệm thu:**
+- Mọi thay đổi, tay hay agent, tạo đúng một dòng trong lịch sử với người thực hiện đúng.
+- Không có đường nào để agent sửa thiết kế mà không qua Keep.
+- Ô xem trước cỡ điện thoại luôn khớp với canvas.
+- Hoàn tác đưa thiết kế về đúng trạng thái trước và ghi một dòng "Undid last change".
+
+## 5. Màn 3 · Evaluate
+
+**Việc:** quyết định có dùng thumbnail này không, dựa trên điểm, so sánh và A/B test.
+
+Trên cùng là dải năm agent (Critic, Text, Color, Research, Test) có trạng thái và nút.
+Bên dưới ba cột:
+
+- **Cột trái:** thumbnail đang xét; ba nút chọn phương án A, B, C kèm điểm; khung "How it
+  looks on YouTube" có nút đổi cỡ Phone, Desktop, TV và nút Blur test.
+- **Cột giữa · Score:** tổng điểm trên 100, nhãn Pass hoặc Below 75, và tám tiêu chí. Mỗi
+  tiêu chí có điểm, thanh mức, một câu giải thích lý do. Tiêu chí sửa được có nút
+  "Fix with AI".
+- **Cột phải:** bảng so với thumbnail đối chiếu (cùng bộ tiêu chí, kèm chỉ số thật của
+  từng cái và thứ hạng của bản đang xét); thẻ A/B test.
+
+**Bộ tiêu chí (phiên bản 1, tổng 100):**
+
+| # | Tiêu chí | Điểm tối đa | Sửa bằng agent |
+|---|---|---|---|
+| 1 | One clear focal point | 20 | |
+| 2 | Readable at phone size | 20 | Text agent |
+| 3 | Makes you curious, with the title | 15 | |
+| 4 | Contrast, subject vs background | 15 | |
+| 5 | Face and emotion | 10 | |
+| 6 | Different from competitors | 10 | Color agent |
+| 7 | Matches the channel style | 5 | |
+| 8 | Technical (kích thước, dung lượng, vùng an toàn) | 5 | |
+
+Ngưỡng duyệt: **75/100**. Dưới ngưỡng thì nút chính bị khoá, hiện "Approve · needs 75".
+Thanh mức màu xanh khi đạt từ 80% điểm tối đa, màu vàng khi thấp hơn.
+
+**A/B test, hai cách:**
+- **Take turns:** phần mềm tự đổi thumbnail trên video theo ngày qua YouTube Data API và
+  đọc CTR, watch time từ YouTube Analytics. Mặc định 14 ngày.
+- **YouTube test:** dùng tính năng A/B có sẵn của YouTube Studio (tối đa 3 thumbnail,
+  YouTube chọn bản thắng theo watch time). Chưa xác nhận được có API cho tính năng này;
+  xem `docs/06-build-plan.md`, mục việc còn mở.
+
+Khi test xong: hiện bản thắng và nút "Use option B" để lấy bản đó đi xuất.
+
+**Nghiệm thu:**
+- Điểm tổng luôn bằng tổng tám tiêu chí; mỗi tiêu chí luôn có câu giải thích.
+- API từ chối duyệt khi điểm dưới 75, kể cả khi gọi thẳng không qua giao diện.
+- Bảng so sánh chấm thumbnail đối chiếu bằng đúng bộ tiêu chí và phiên bản tiêu chí đó.
+- A/B test ghi lại từng ngày: thumbnail nào đang chạy, số hiển thị, CTR, watch time.
+
+## 6. Màn 4 · Export
+
+**Việc:** xuất thumbnail và bộ hồ sơ chứng minh quá trình thiết kế.
+
+Trên cùng: dải ba agent (Export, Copyright, Upload). Ba cột:
+
+- **Cột trái:** thumbnail cuối và thông tin (video, kênh, kích thước, điểm, chủ sở hữu
+  DIGINOVATE, người thiết kế, ngày tạo); thẻ "Proof of human work" đếm số ảnh gốc, thao
+  tác tay, quyết định của người, và số bước AI làm.
+- **Cột giữa:** danh sách file có ô chọn và dung lượng; lịch sử chỉnh sửa (vạch trắng là
+  người làm, vạch hồng là AI làm).
+- **Cột phải · Inside the PSD:** danh sách layer đúng như sẽ thấy trong Photoshop, mỗi
+  layer ghi ai làm; ba tuỳ chọn PSD.
+
+**Danh sách file:**
+
+| File | Nội dung |
+|---|---|
+| JPG for YouTube | 1280 × 720, dùng để đăng |
+| PNG, full quality | Bản lưu trữ không nén |
+| Layered design file (PSD) | Mở bằng Photoshop, giữ layer, tên layer, mask, chữ sửa được |
+| Original source photos | Ảnh gốc chưa chỉnh, kèm thời điểm tải lên |
+| Edit history (PDF) | Từng bước: ai làm, làm gì, lúc nào |
+| Ownership statement (PDF) | Chủ sở hữu DIGINOVATE, người thiết kế, ngày tạo |
+| Reference note (PDF) | Đã học ý tưởng gì từ thumbnail mẫu, không sao chép hình ảnh |
+
+**Tuỳ chọn PSD:** Original photos as hidden layers; Keep text editable; Keep masks.
+
+**Luồng:** bấm nút chính → Export agent rồi Copyright agent chạy → dải xanh báo đã xuất,
+kèm tên file zip. Sau đó nút "Upload to channel" mới bấm được và chạy Upload agent.
+Bỏ chọn PSD thì hiện cảnh báo vàng: thiếu file này thì không chứng minh được quá trình
+thiết kế theo layer. Đổi lựa chọn sau khi xuất thì phải xuất lại.
+
+**Nghiệm thu:** xem `docs/04-psd-export.md`, mục 7.
+
+## 7. Dữ liệu mẫu trong bản thử
+
+Kênh ô tô hư cấu Garage Zero, đối thủ TorqueLab và Apex Archive. Không dùng logo hay
+khuôn mặt thật. Giữ bộ dữ liệu này làm seed cho môi trường phát triển.

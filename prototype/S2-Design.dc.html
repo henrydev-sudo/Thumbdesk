@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Design</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0F1419}
+a{color:#E8ECF1}a:hover{color:#E040C8}
+button{cursor:pointer}
+button:disabled{cursor:default;opacity:0.55}
+</style>
+</helmet>
+<div style="display: flex; flex-direction: column; min-height: 960px; background: #0F1419; color: #E8ECF1; font-family: Inter, sans-serif; font-size: 13px; line-height: 18px">
+<dc-import name="AppBar" step="2" file="barn-first-start" hint-size="100%,52px"></dc-import>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 44px; padding: 6px 16px; border-bottom: 1px solid #2A323C; background: #171D24">
+<button type="button" onClick="{{undoLast}}" disabled="{{noPast}}" style="height: 32px; padding: 0 10px; border-radius: 6px; border: 1px solid #3A4552; background: transparent; color: #E8ECF1; font: inherit">Undo last change</button>
+<span style="width: 1px; height: 20px; background: #2A323C"></span>
+<span style="font-weight: 600">{{toolLabel}}</span>
+<span style="flex: 1 1 200px; min-width: 0; color: #8B96A5">{{toolHint}}</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #8B96A5">1280 × 720</span>
+<a href="S3-Evaluate.dc.html" style="display: inline-flex; align-items: center; height: 32px; padding: 0 16px; border-radius: 6px; background: #E040C8; color: #0F1419; font-weight: 600; text-decoration: none">Evaluate</a>
+</div>
+<div style="flex: 1; display: flex; flex-wrap: wrap; align-items: stretch">
+<div role="toolbar" aria-label="Tools" style="flex: 0 0 48px; padding: 8px 6px; display: flex; flex-direction: column; gap: 4px; border-right: 1px solid #2A323C; background: #171D24">
+<sc-for list="{{tools}}" as="t" hint-placeholder-count="12">
+<button type="button" aria-label="{{t.label}}" title="{{t.label}}" onClick="{{t.pick}}" style="width: 36px; height: 36px; border-radius: 6px; border: 1px solid {{t.ring}}; background: {{t.bg}}; display: flex; align-items: center; justify-content: center">
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="{{t.ink}}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="{{t.d}}"></path></svg>
+</button>
+</sc-for>
+</div>
+<div style="flex: 999 1 480px; min-width: 0; padding: 24px 28px 16px; display: flex; flex-direction: column; align-items: center; gap: 16px; background: #222222">
+<div style="position: relative; width: 100%; max-width: 720px">
+<dc-import name="Thumb" bg="{{v.bg}}" word="{{v.word}}" face="{{v.face}}" car="{{v.car}}" flip="{{v.flip}}" bright="{{v.bright}}" word-size="{{v.wordSize}}" hint-size="100%,400px"></dc-import>
+<sc-if value="{{showSel}}" hint-placeholder-val="{{ true }}">
+<div style="position: absolute; left: 3%; top: 3%; right: 3%; height: 19%; border: 2px solid #E040C8; box-sizing: border-box; pointer-events: none">
+<span style="position: absolute; left: -5px; top: -5px; width: 8px; height: 8px; background: #FFFFFF; border: 1px solid #E040C8"></span>
+<span style="position: absolute; right: -5px; top: -5px; width: 8px; height: 8px; background: #FFFFFF; border: 1px solid #E040C8"></span>
+<span style="position: absolute; left: -5px; bottom: -5px; width: 8px; height: 8px; background: #FFFFFF; border: 1px solid #E040C8"></span>
+<span style="position: absolute; right: -5px; bottom: -5px; width: 8px; height: 8px; background: #FFFFFF; border: 1px solid #E040C8"></span>
+</div>
+</sc-if>
+<sc-if value="{{previewing}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; left: 12px; bottom: 12px; padding: 4px 10px; border-radius: 6px; background: #E040C8; color: #0F1419; font-weight: 600">Preview of the AI change · not kept yet</div>
+</sc-if>
+</div>
+<div style="width: 100%; max-width: 720px; box-sizing: border-box; padding: 10px 12px; border: 1px solid #3A3A3A; border-radius: 10px; background: #1B1B1B; display: flex; flex-direction: column; gap: 8px">
+<div style="color: #C8CFD8; font-weight: 600">AI options · click one to work on it</div>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; align-items: start">
+<sc-for list="{{options}}" as="o" hint-placeholder-count="3">
+<button type="button" aria-pressed="{{o.pressed}}" onClick="{{o.pick}}" style="padding: 4px; border-radius: 8px; border: 2px solid {{o.ring}}; background: transparent; color: #E8ECF1; font: inherit; text-align: left; display: flex; flex-direction: column; gap: 4px">
+<dc-import name="Thumb" bg="{{o.bg}}" word="{{o.word}}" hint-size="100%,84px"></dc-import>
+<span>{{o.label}}</span>
+</button>
+</sc-for>
+<div style="display: flex; flex-direction: column; gap: 4px; padding: 6px"><div style="width: 64%"><dc-import name="Thumb" bg="{{v.bg}}" word="{{v.word}}" face="{{v.face}}" car="{{v.car}}" flip="{{v.flip}}" bright="{{v.bright}}" word-size="{{v.wordSize}}" hint-size="100%,54px"></dc-import></div><span style="color: #A6A6A6">Phone size, live</span></div>
+</div>
+</div>
+</div>
+<div style="flex: 1 1 220px; max-width: 250px; min-width: 0; border-left: 1px solid #2A323C; background: #171D24; display: flex; flex-direction: column">
+<div style="padding: 12px; border-bottom: 1px solid #2A323C; display: flex; flex-direction: column; gap: 4px">
+<h2 style="margin: 0 0 4px; font-size: 13px; line-height: 18px; font-weight: 600">Layers</h2>
+<sc-for list="{{layers}}" as="l" hint-placeholder-count="4">
+<div style="display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 4px; border-radius: 6px; background: {{l.bg}}">
+<button type="button" aria-label="{{l.eyeLabel}}" aria-pressed="{{l.hiddenStr}}" onClick="{{l.toggle}}" disabled="{{l.locked}}" style="flex: none; width: 28px; height: 28px; border-radius: 6px; border: none; background: transparent; display: flex; align-items: center; justify-content: center">
+<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="{{l.eyeInk}}" stroke-width="2" stroke-linecap="round"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+</button>
+<button type="button" onClick="{{l.select}}" style="flex: 1; min-width: 0; height: 28px; padding: 0 4px; border: none; background: transparent; color: #E8ECF1; font: inherit; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{l.label}}</button>
+<span style="font-size: 11px; color: #8B96A5">{{l.by}}</span>
+</div>
+</sc-for>
+<div style="font-size: 12px; line-height: 16px; color: #8B96A5; padding-top: 4px">Bấm con mắt để ẩn hoặc hiện một layer.</div>
+</div>
+<div style="padding: 12px; display: flex; flex-direction: column; gap: 6px">
+<h2 style="margin: 0; font-size: 13px; line-height: 18px; font-weight: 600">History · {{histCount}} steps</h2>
+<sc-for list="{{history}}" as="h" hint-placeholder-count="4">
+<div>{{h.what}}<div style="font-size: 12px; color: #8B96A5">{{h.who}}</div></div>
+</sc-for>
+<div style="font-size: 12px; line-height: 16px; color: #8B96A5">Mọi bước được lưu lại và đi kèm file xuất để chứng minh quá trình thiết kế.</div>
+</div>
+</div>
+<div style="flex: 1 1 300px; max-width: 348px; min-width: 0; border-left: 1px solid #2A323C; background: #171D24; padding: 12px; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: center; gap: 8px"><h2 style="margin: 0; flex: 1; font-size: 16px; line-height: 24px; font-weight: 600">AI team</h2>
+<button type="button" onClick="{{runAll}}" disabled="{{busy}}" style="height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid #E040C8; background: rgba(224,64,200,0.12); color: #E8ECF1; font: inherit; font-weight: 600">Run the whole team</button></div>
+<sc-for list="{{agents}}" as="a" hint-placeholder-count="6">
+<div style="display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid {{a.ring}}; border-radius: 8px">
+<span style="flex: none; width: 8px; height: 8px; border-radius: 999px; background: {{a.dot}}"></span>
+<span style="flex: 1; min-width: 0"><span style="font-weight: 600">{{a.label}}</span><div style="font-size: 12px; line-height: 16px; color: #8B96A5">{{a.job}}</div></span>
+<button type="button" onClick="{{a.run}}" disabled="{{busy}}" style="height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid #3A4552; background: transparent; color: #E8ECF1; font: inherit">{{a.btn}}</button>
+</div>
+</sc-for>
+<sc-if value="{{hasPending}}" hint-placeholder-val="{{ false }}">
+<div style="padding: 10px; border: 1px solid #E040C8; border-radius: 10px; display: flex; flex-direction: column; gap: 8px">
+<div style="font-weight: 600">{{pendLabel}}</div>
+<div style="color: #8B96A5">{{pendNote}}</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+<div><dc-import name="Thumb" bg="{{d.bg}}" word="{{d.word}}" face="{{d.face}}" car="{{d.car}}" flip="{{d.flip}}" bright="{{d.bright}}" word-size="{{d.wordSize}}" hint-size="100%,80px"></dc-import><div style="font-size: 12px; color: #8B96A5; padding-top: 4px">Before</div></div>
+<div><dc-import name="Thumb" bg="{{v.bg}}" word="{{v.word}}" face="{{v.face}}" car="{{v.car}}" flip="{{v.flip}}" bright="{{v.bright}}" word-size="{{v.wordSize}}" hint-size="100%,80px"></dc-import><div style="font-size: 12px; color: #8B96A5; padding-top: 4px">After</div></div>
+</div>
+<div style="display: flex; gap: 8px">
+<button type="button" onClick="{{keep}}" style="flex: 1; height: 32px; border-radius: 6px; border: 1px solid #E040C8; background: rgba(224,64,200,0.12); color: #E8ECF1; font: inherit; font-weight: 600">Keep</button>
+<button type="button" onClick="{{discard}}" style="flex: 1; height: 32px; border-radius: 6px; border: 1px solid #3A4552; background: transparent; color: #E8ECF1; font: inherit">Discard</button>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{noPending}}" hint-placeholder-val="{{ true }}">
+<div style="padding: 10px; border: 1px dashed #3A4552; border-radius: 10px; color: #8B96A5">{{idleNote}}</div>
+</sc-if>
+<span style="flex: 1"></span>
+<div style="display: flex; flex-wrap: wrap; gap: 6px">
+<sc-for list="{{chips}}" as="c" hint-placeholder-count="3">
+<button type="button" onClick="{{c.run}}" disabled="{{busy}}" style="height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid #3A4552; background: #1E2630; color: #E8ECF1; font: inherit; font-size: 12px">{{c.label}}</button>
+</sc-for>
+</div>
+<label style="display: flex; flex-direction: column; gap: 6px"><span style="font-size: 12px; color: #8B96A5">Tell the team what to change</span>
+<textarea rows="2" value="{{msg}}" onChange="{{setMsg}}" placeholder="Ví dụ: làm mặt to hơn, đổi chữ, làm sáng hơn, đổi bố cục" style="resize: none; padding: 8px 10px; border-radius: 6px; border: 1px solid #3A4552; background: #1E2630; color: #E8ECF1; font: inherit"></textarea></label>
+<button type="button" onClick="{{send}}" disabled="{{busy}}" style="height: 32px; border-radius: 6px; border: 1px solid #3A4552; background: transparent; color: #E8ECF1; font: inherit; font-weight: 600">Send to the team</button>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":960}}'>
+class Component extends DCLogic {
+constructor(props) {
+super(props);
+this.state = {
+tool: 'text', sel: 'word', hidden: {}, msg: '', running: null, pending: null, past: [],
+design: { option: 'B', wordIdx: 0, face: 'show', flip: '0', bright: '0', wordSize: 'normal' },
+history: [{ what: 'Picked option B', who: 'You' }, { what: 'Proposed 3 options', who: 'Idea agent' }, { what: 'Cut out mechanic from photo', who: 'Cutout agent' }, { what: 'Wrote the request, added 6 photos', who: 'You' }]
+};
+}
+componentWillUnmount() { clearTimeout(this._t); }
+patchFor(id, base) {
+const next = { A: 'B', B: 'C', C: 'A' };
+if (id === 'idea') return { label: 'Idea agent · a different option', note: 'Đề xuất chuyển sang phương án khác để so sánh.', patch: { option: next[base.option], wordIdx: 0 } };
+if (id === 'layout') return { label: 'Layout agent · mirrored the layout', note: 'Đổi bên: nhân vật và xe hoán vị trí, chữ căn theo.', patch: { flip: base.flip === '1' ? '0' : '1' } };
+if (id === 'text') return { label: 'Text agent · new wording', note: 'Chữ mới, vẫn không quá 3 từ.', patch: { wordIdx: (base.wordIdx + 1) % 3 } };
+if (id === 'retouch') return { label: 'Retouch agent · bigger face', note: 'Mặt to hơn, biểu cảm rõ hơn ở cỡ điện thoại.', patch: { face: base.face === 'big' ? 'show' : 'big' } };
+if (id === 'color') return { label: 'Color agent · light and color', note: 'Chỉnh sáng và màu cho chủ thể khớp với nền.', patch: { bright: base.bright === '1' ? '0' : '1' } };
+return { label: 'Critic agent · phone size check', note: base.wordSize === 'big' ? 'Chữ đã đọc được ở cỡ điện thoại. Không cần đổi.' : 'Chữ hơi nhỏ ở cỡ điện thoại. Đề xuất tăng cỡ chữ.', patch: { wordSize: 'big' } };
+}
+run(id) {
+if (this.state.running) return;
+this.setState({ running: id, pending: null });
+this._t = setTimeout(() => {
+const p = this.patchFor(id, this.state.design);
+this.setState({ running: null, pending: { ...p, who: p.label.split(' · ')[0] } });
+}, 900);
+}
+runSeq(ids, i, acc) {
+if (i >= ids.length) {
+this.setState({ running: null, pending: { label: 'Team finished 4 jobs', note: 'Text, Retouch, Color và Critic agent đã làm xong. Bạn duyệt một lần cho cả bốn.', patch: acc, who: 'AI team' } });
+return;
+}
+this.setState({ running: ids[i], pending: null });
+this._t = setTimeout(() => {
+const p = this.patchFor(ids[i], { ...this.state.design, ...acc });
+this.runSeq(ids, i + 1, { ...acc, ...p.patch });
+}, 700);
+}
+renderVals() {
+const s = this.state;
+const busy = !!s.running;
+const opts = { A: { bg: '#1F5FBF', words: ['20 years', 'Still alive', 'Barn start'] }, B: { bg: '#B4232A', words: ['It runs', 'Alive!', 'First start'] }, C: { bg: '#0E7C66', words: ['Barn find', 'Woke up', 'It lives'] } };
+const view = (d) => ({
+bg: opts[d.option].bg,
+word: s.hidden.word ? '' : opts[d.option].words[d.wordIdx],
+face: s.hidden.face ? 'none' : d.face,
+car: s.hidden.car ? 'none' : 'show',
+flip: d.flip, bright: d.bright, wordSize: d.wordSize
+});
+const merged = s.pending ? { ...s.design, ...s.pending.patch } : s.design;
+const push = (what, who) => [{ what, who }, ...s.history];
+const toolDefs = [
+['move', 'Move', 'Kéo để di chuyển layer đang chọn.', 'M12 2v20M2 12h20M12 2l-3 3M12 2l3 3M12 22l-3-3M12 22l3-3M2 12l3-3M2 12l3 3M22 12l-3-3M22 12l-3 3'],
+['select', 'Select area', 'Khoanh một vùng để chỉnh riêng vùng đó.', 'M4 4h4M12 4h4M20 4v4M20 12v4M20 20h-4M12 20H8M4 20v-4M4 12V8'],
+['lasso', 'Lasso', 'Vẽ tự do quanh vật thể để chọn.', 'M12 4c5 0 9 2.5 9 6s-4 6-9 6-9-2.5-9-6 4-6 9-6zM7 15c-1 2 0 5 3 6'],
+['crop', 'Crop', 'Cắt khung, giữ tỉ lệ 16:9.', 'M6 2v16h16M2 6h16v16'],
+['brush', 'Brush', 'Vẽ tay lên layer.', 'M18 3l3 3-9 9-4 1 1-4zM7 16c-2 0-3 2-3 5 3 0 5-1 5-3'],
+['eraser', 'Eraser', 'Xoá một phần layer.', 'M20 20H8l-5-5 10-10 8 8-7 7M9 9l6 6'],
+['retouch', 'Retouch', 'Xoá vết, làm mịn, sửa chi tiết nhỏ.', 'M5 21h14M7 17h10v-3H7zM9 14c0-3 1-4 1-6a2 2 0 0 1 4 0c0 2 1 3 1 6'],
+['pen', 'Pen', 'Vẽ đường nét chính xác để cắt hình.', 'M12 19l7-7 3 3-7 7zM18 13l-1.5-7.5L2 2l3.5 14.5L13 18z'],
+['shape', 'Shape', 'Thêm mũi tên, khung, vòng tròn.', 'M3 3h10v10H3zM16 21a5 5 0 1 0 0-10 5 5 0 0 0 0 10z'],
+['text', 'Text', 'Bấm vào chữ trên ảnh để sửa. Font Anton, viền và bóng.', 'M4 6V4h16v2M12 4v16M9 20h6'],
+['picker', 'Color picker', 'Lấy màu từ ảnh.', 'M3 21l2-6 9-9 4 4-9 9zM14 6l2-2a2 2 0 0 1 4 4l-2 2'],
+['zoom', 'Zoom', 'Phóng to, thu nhỏ vùng làm việc.', 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3M11 8v6M8 11h6']
+];
+const tools = toolDefs.map(([id, label, hint, d]) => ({ label, d, ring: s.tool === id ? '#E040C8' : 'transparent', bg: s.tool === id ? 'rgba(224,64,200,0.14)' : 'transparent', ink: s.tool === id ? '#E040C8' : '#C8CFD8', pick: () => this.setState({ tool: id }) }));
+const cur = toolDefs.find((t) => t[0] === s.tool);
+const options = ['A', 'B', 'C'].map((k) => ({ bg: opts[k].bg, word: opts[k].words[0], label: s.design.option === k ? 'Option ' + k + ' · editing' : 'Option ' + k, ring: s.design.option === k ? '#E040C8' : 'transparent', pressed: s.design.option === k ? 'true' : 'false', pick: () => this.setState({ past: [...s.past, s.design], design: { ...s.design, option: k, wordIdx: 0 }, pending: null, history: push('Picked option ' + k, 'You') }) }));
+const layerDefs = [['word', 'Text · main words', 'You'], ['face', 'Character · mechanic', 'AI cut-out'], ['car', 'Props · pickup truck', 'Your photo'], ['back', 'Background · barn', 'Your photo']];
+const layers = layerDefs.map(([id, label, by]) => ({ label, by, locked: id === 'back', bg: s.sel === id ? 'rgba(224,64,200,0.14)' : 'transparent', eyeInk: s.hidden[id] ? '#5B6472' : '#E8ECF1', eyeLabel: (s.hidden[id] ? 'Show ' : 'Hide ') + label, hiddenStr: s.hidden[id] ? 'true' : 'false', select: () => this.setState({ sel: id }), toggle: () => this.setState({ hidden: { ...s.hidden, [id]: !s.hidden[id] }, history: push((s.hidden[id] ? 'Showed ' : 'Hid ') + label, 'You') }) }));
+const agentDefs = [['idea', 'Idea agent', 'Đề xuất phương án khác'], ['layout', 'Layout agent', 'Sắp xếp bố cục'], ['text', 'Text agent', 'Viết và dàn chữ'], ['retouch', 'Retouch agent', 'Chỉnh mặt, biểu cảm'], ['color', 'Color agent', 'Màu và ánh sáng'], ['critic', 'Critic agent', 'Kiểm tra ở cỡ điện thoại']];
+const agents = agentDefs.map(([id, label, job]) => ({ label, job, dot: s.running === id ? '#E040C8' : '#5B6472', ring: s.running === id ? '#E040C8' : '#2A323C', btn: s.running === id ? 'Working' : 'Run', run: () => this.run(id) }));
+const route = (t) => { const x = t.toLowerCase(); if (x.includes('mặt') || x.includes('face')) return 'retouch'; if (x.includes('chữ') || x.includes('text')) return 'text'; if (x.includes('sáng') || x.includes('màu') || x.includes('light') || x.includes('color')) return 'color'; if (x.includes('bố cục') || x.includes('layout') || x.includes('đổi bên')) return 'layout'; return 'idea'; };
+const names = { idea: 'Idea agent', layout: 'Layout agent', text: 'Text agent', retouch: 'Retouch agent', color: 'Color agent', critic: 'Critic agent' };
+return {
+v: view(merged), d: view(s.design), busy, tools, options, layers, agents,
+toolLabel: cur[1], toolHint: cur[2],
+showSel: s.sel === 'word' && !s.hidden.word,
+previewing: !!s.pending,
+hasPending: !!s.pending, noPending: !s.pending,
+pendLabel: s.pending ? s.pending.label : '', pendNote: s.pending ? s.pending.note : '',
+idleNote: busy ? names[s.running] + ' đang làm việc trên canvas…' : 'Chạy một agent hoặc cả đội. Kết quả hiện ở đây để bạn giữ hoặc bỏ.',
+keep: () => this.setState({ past: [...s.past, s.design], design: merged, pending: null, history: push(s.pending.label.split(' · ').pop(), s.pending.who + ' · kept by you') }),
+discard: () => this.setState({ pending: null }),
+undoLast: () => this.setState({ design: s.past[s.past.length - 1], past: s.past.slice(0, -1), pending: null, history: push('Undid last change', 'You') }),
+noPast: s.past.length === 0,
+runAll: () => this.runSeq(['text', 'retouch', 'color', 'critic'], 0, {}),
+chips: [['Bigger face', 'retouch'], ['3 text options', 'text'], ['Make it brighter', 'color'], ['Swap sides', 'layout']].map(([label, id]) => ({ label, run: () => this.run(id) })),
+msg: s.msg, setMsg: (e) => this.setState({ msg: e.target.value }),
+send: () => { const t = s.msg.trim(); if (!t) return; const id = route(t); this.setState({ msg: '', history: push('Asked: ' + t, 'You') }); this.run(id); },
+history: s.history.slice(0, 5), histCount: String(38 + s.history.length)
+};
+}
+}
+</script>
+</body>
+</html>

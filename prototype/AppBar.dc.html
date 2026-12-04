@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>App bar</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<header style="box-sizing: border-box; width: 100%; min-height: 52px; padding: 8px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; border-bottom: 1px solid #2A323C; background: #171D24; font-family: Inter, sans-serif; font-size: 13px; color: #E8ECF1">
+<div style="display: flex; align-items: center; gap: 10px; flex: 1 1 220px; min-width: 0">
+<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24"><rect x="1" y="4" width="22" height="16" rx="4" fill="#E040C8"></rect><path d="M10 9v6l5-3z" fill="#0F1419"></path></svg>
+<span style="font-size: 16px; font-weight: 600">ThumbDesk</span>
+<span style="color: #8B96A5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{file}}</span>
+</div>
+<nav aria-label="Steps" style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px">
+<sc-for list="{{steps}}" as="s" hint-placeholder-count="4">
+<div style="display: flex; align-items: center; gap: 4px">
+<sc-if value="{{s.now}}" hint-placeholder-val="{{ false }}">
+<a href="{{s.href}}" aria-current="step" style="display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border-radius: 6px; text-decoration: none; color: #E8ECF1; font-weight: 600; background: rgba(224,64,200,0.14); border: 1px solid rgba(224,64,200,0.5)">
+<span style="width: 20px; height: 20px; border-radius: 999px; background: #E040C8; color: #0F1419; font-size: 12px; display: flex; align-items: center; justify-content: center">{{s.n}}</span>{{s.label}}</a>
+</sc-if>
+<sc-if value="{{s.other}}" hint-placeholder-val="{{ true }}">
+<a href="{{s.href}}" style="display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border-radius: 6px; text-decoration: none; color: #8B96A5; border: 1px solid transparent">
+<span style="width: 20px; height: 20px; border-radius: 999px; border: 1px solid #5B6472; box-sizing: border-box; font-size: 12px; display: flex; align-items: center; justify-content: center">{{s.n}}</span>{{s.label}}</a>
+</sc-if>
+<sc-if value="{{s.more}}" hint-placeholder-val="{{ true }}">
+<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#5B6472" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"></path></svg>
+</sc-if>
+</div>
+</sc-for>
+</nav>
+<div style="display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex: 1 1 220px">
+<div role="group" aria-label="Language" style="display: flex; height: 32px; border: 1px solid #3A4552; border-radius: 6px; overflow: hidden">
+<button type="button" aria-pressed="true" style="padding: 0 10px; border: none; background: #2A323C; color: #E8ECF1; font: inherit; font-weight: 600; cursor: pointer">EN</button>
+<button type="button" aria-pressed="false" style="padding: 0 10px; border: none; background: transparent; color: #8B96A5; font: inherit; cursor: pointer">VI</button>
+</div>
+<div aria-label="Signed in as Henry" role="img" style="width: 32px; height: 32px; border-radius: 999px; background: #2A323C; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600">HN</div>
+</div>
+</header>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"step":{"editor":"int","min":1,"max":4,"default":2},"file":{"editor":"text","default":"barn-first-start"},"$preview":{"width":1440,"height":52}}'>
+class Component extends DCLogic {
+renderVals() {
+const n = Number(this.props.step ?? 2);
+const raw = [['Resources', 'S1-Resources.dc.html'], ['Design', 'S2-Design.dc.html'], ['Evaluate', 'S3-Evaluate.dc.html'], ['Export', 'S4-Export.dc.html']];
+return {
+file: this.props.file ?? 'barn-first-start',
+steps: raw.map(([label, href], i) => ({ label, href, n: String(i + 1), now: i + 1 === n, other: i + 1 !== n, more: i < 3 }))
+};
+}
+}
+</script>
+</body>
+</html>

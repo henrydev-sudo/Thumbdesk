@@ -1,0 +1,149 @@
+# 04 · Xuất PSD và bộ hồ sơ
+
+## 1. Mục tiêu
+
+Khi YouTube hoặc bên thứ ba hỏi "thumbnail này ai làm, làm thế nào", DIGINOVATE đưa ra
+được một bộ file cho thấy: ảnh gốc là của mình, thumbnail được dựng qua từng layer và
+từng bước, có người thật ra yêu cầu, chỉnh tay và quyết định.
+
+Phần quan trọng nhất là **file PSD mở được bằng Photoshop, còn nguyên layer**.
+
+## 2. Nguyên tắc trung thực
+
+Hồ sơ ghi đúng ai làm từng layer và từng bước. Phần AI làm ghi là AI làm, kèm người đã
+duyệt. Không có tuỳ chọn nào ẩn hay đổi nhãn phần AI làm.
+
+Lý do: một hồ sơ ghi sai sẽ mất giá trị ngay khi bị kiểm tra, và kéo theo nghi ngờ với
+mọi hồ sơ khác của công ty. Bằng chứng mạnh đến từ phần người có thật: ảnh gốc tự chụp,
+thao tác tay, câu yêu cầu, quyết định giữ hoặc bỏ. Phần mềm ghi lại đầy đủ những thứ đó.
+
+Chưa tra cứu YouTube chấp nhận loại bằng chứng nào trong từng loại khiếu nại. Cần người
+phụ trách chính sách kênh xác nhận trước khi coi bộ hồ sơ này là đủ.
+
+## 3. Bộ file xuất ra
+
+Một file zip, tên theo dự án:
+
+```
+barn-first-start/
+├── thumbnail.jpg              1280 × 720, mục tiêu dưới 2 MB
+├── thumbnail.png              không nén
+├── design.psd                 file thiết kế theo layer
+├── originals/                 ảnh gốc chưa chỉnh, giữ tên file ban đầu
+│   ├── IMG_2033.jpg
+│   └── …
+├── edit-history.pdf           lịch sử cho người đọc
+├── edit-history.json          lịch sử cho máy đọc, có chuỗi hash
+├── ownership-statement.pdf    chủ sở hữu, người thiết kế, ngày tạo
+├── reference-note.pdf         đã học gì từ thumbnail mẫu
+└── manifest.json              danh sách file, sha256, thời điểm, tóm tắt
+```
+
+Người dùng chọn file nào đưa vào. Bỏ `design.psd` thì giao diện cảnh báo.
+
+Về giới hạn dung lượng JPG: tài liệu API của YouTube hiện ghi tối đa 50 MB cho
+`thumbnails.set`, bản tài liệu cũ ghi 2 MB. Giữ mục tiêu dưới 2 MB cho an toàn.
+
+## 4. Cấu trúc layer trong PSD
+
+Từ trên xuống, đúng thứ tự trong `DesignDocument`:
+
+| Layer trong PSD | Loại | Nguồn gốc ghi trong tên layer |
+|---|---|---|
+| `Text · It runs` | Chữ, sửa được | `[You · AI resized]` |
+| `Adjustment · light and color` | Layer chỉnh màu | `[AI · approved by Henry]` |
+| `Character · mechanic` | Ảnh + mask | `[Your photo IMG_2041 · AI cut-out]` |
+| `Props · pickup truck` | Ảnh | `[Your photo IMG_2038]` |
+| `Background · barn` | Ảnh | `[Your photo IMG_2033]` |
+| `Rejected options` (nhóm, ẩn) | Ảnh phẳng của phương án bị loại | `[AI · rejected by Henry]` |
+| `Originals` (nhóm, ẩn) | Ảnh gốc chưa chỉnh | `[Your photos]` |
+
+Quy tắc tên layer: `<Nhóm> · <tên> [<nguồn gốc>]`. Nguồn gốc lấy từ `provenance` của
+layer, không cho sửa tay.
+
+**Ba tuỳ chọn:**
+
+| Tuỳ chọn | Bật (mặc định) | Tắt |
+|---|---|---|
+| Original photos as hidden layers | Có nhóm `Originals` | Không có nhóm, file nhỏ hơn; ảnh gốc vẫn nằm trong `originals/` |
+| Keep text editable | Layer chữ sửa được | Chữ thành ảnh |
+| Keep masks | Mask tách nền giữ riêng, bật tắt được | Mask áp thẳng vào ảnh |
+
+## 5. Cách làm kỹ thuật
+
+Thư viện đề xuất: **`ag-psd`** (đọc và ghi PSD, chạy được trên trình duyệt và Node, có sẵn
+kiểu TypeScript). Hàm chính: `writePsd`, `writePsdBuffer`.
+
+Hạn chế đã biết của `ag-psd`, phải xử lý:
+
+- Hỗ trợ layer chữ chưa đầy đủ. Thư viện không tự vẽ lại ảnh của layer chữ, nên khi mở
+  file có layer chữ do thư viện ghi, Photoshop sẽ hiện hộp thoại hỏi cập nhật layer chữ.
+  Cách xử lý: tự vẽ ảnh của chữ từ canvas và gắn vào layer, để dù người mở chọn gì thì
+  hình vẫn đúng. Ghi chú hành vi này vào `ownership-statement.pdf`.
+- Chữ viết dọc có thể làm hỏng file. Bản đầu không cho chữ dọc.
+- Font phải có trên máy người mở thì mới sửa chữ được. Bộ font mặc định: Anton, Inter.
+- Thư viện không tự vẽ lại ảnh tổng hợp. Phải tự vẽ ảnh phẳng 1280 × 720 từ canvas và gắn
+  vào file làm ảnh xem trước.
+
+Nơi dựng PSD: **trên trình duyệt, trong Web Worker**, vì các layer đã được vẽ sẵn ở đó.
+Xong thì gửi file lên máy chủ; máy chủ tính sha256, lưu, rồi đóng zip. Máy chủ dùng
+`sharp` để tạo JPG và PNG cuối, `pdfkit` cho ba file PDF, `archiver` để đóng zip.
+
+**Phải làm thử trước (spike), trước khi code màn Export:** ghi một file PSD có đủ sáu loại
+ở bảng mục 4, mở bằng Photoshop bản hiện hành, kiểm tra theo mục 7. Nếu layer chỉnh màu
+không ghi được đúng, phương án lùi là xuất nó thành layer ảnh thường, tên
+`Adjustment (baked)`.
+
+## 6. Lịch sử và manifest
+
+`edit-history.json`: toàn bộ `design_events` của phương án được duyệt, mỗi dòng có
+`seq`, thời điểm UTC, `actorType`, người hoặc agent, `action`, `summary`, `approvedBy`,
+`prevHash`, `hash`.
+
+`edit-history.pdf`: cùng nội dung, trình bày cho người đọc. Đầu trang có bảng tổng hợp:
+
+| Mục | Cách đếm |
+|---|---|
+| Ảnh gốc do người tải lên | số `source_images` |
+| Thao tác tay | số event `actorType = user` có patch |
+| Quyết định của người | số lần Keep và Discard, cộng lần chọn phương án và lần duyệt |
+| Bước AI làm | số event `actorType = agent` |
+
+Bốn con số này cũng là thẻ "Proof of human work" trên màn Export. Phải đếm từ dữ liệu
+thật, không nhập tay.
+
+`manifest.json`:
+
+```json
+{
+  "project": "barn-first-start",
+  "owner": "DIGINOVATE",
+  "designer": "Henry",
+  "createdAt": "2026-12-04T13:52:00Z",
+  "exportedAt": "2026-12-04T14:15:00Z",
+  "rubricVersion": 1,
+  "score": 84,
+  "files": [{ "path": "design.psd", "sha256": "…", "bytes": 25794969 }],
+  "historyHeadHash": "…",
+  "humanWork": { "originalPhotos": 6, "manualEdits": 14, "decisions": 9, "agentSteps": 19 }
+}
+```
+
+## 7. Nghiệm thu
+
+Mở `design.psd` bằng Photoshop và kiểm tra:
+
+1. Số layer, tên, thứ tự đúng như cột "Inside the PSD" trên màn Export.
+2. Bật tắt từng layer được; tắt hết các layer trên thì thấy đúng ảnh nền gốc.
+3. Layer nhân vật có mask riêng; tắt mask thì thấy lại ảnh gốc chưa tách nền.
+4. Layer chữ sửa được nội dung sau khi đồng ý cập nhật; hình hiển thị đúng với thumbnail.
+5. Nhóm `Originals` và `Rejected options` ở trạng thái ẩn.
+6. Ảnh tổng hợp của PSD trùng với `thumbnail.png`.
+
+Kiểm tra bộ hồ sơ:
+
+7. sha256 của từng file khớp với `manifest.json`.
+8. Mỗi ảnh trong `originals/` có sha256 trùng với lúc tải lên.
+9. Chuỗi hash trong `edit-history.json` kiểm tra lại được từ đầu đến cuối.
+10. Không có layer hay event nào do agent tạo mà mang nhãn người làm.
+11. Dự án chưa duyệt (điểm dưới 75) thì API từ chối xuất.

@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Export</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0F1419}
+a{color:#E8ECF1}a:hover{color:#E040C8}
+button{cursor:pointer}
+button:disabled{cursor:default;opacity:0.55}
+</style>
+</helmet>
+<div style="display: flex; flex-direction: column; min-height: 1080px; background: #0F1419; color: #E8ECF1; font-family: Inter, sans-serif; font-size: 13px; line-height: 18px">
+<dc-import name="AppBar" step="4" file="barn-first-start" hint-size="100%,52px"></dc-import>
+<main style="box-sizing: border-box; width: 100%; padding: 24px; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+<div style="flex: 1 1 320px; min-width: 0">
+<h1 style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 600">Export</h1>
+<p style="margin: 4px 0 0; color: #8B96A5">Xuất thumbnail kèm file PSD đủ layer và hồ sơ quá trình, để chứng minh với YouTube rằng thumbnail do người của bạn thiết kế.</p>
+</div>
+<a href="S3-Evaluate.dc.html" style="display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: 6px; border: 1px solid #3A4552; text-decoration: none">Back to evaluate</a>
+<button type="button" onClick="{{upload}}" disabled="{{uploadOff}}" style="height: 32px; padding: 0 12px; border-radius: 6px; border: 1px solid #3A4552; background: transparent; color: #E8ECF1; font: inherit">{{uploadLabel}}</button>
+<button type="button" onClick="{{exportNow}}" disabled="{{exportOff}}" style="height: 32px; padding: 0 16px; border-radius: 6px; border: none; background: #E040C8; color: #0F1419; font: inherit; font-weight: 600">{{exportLabel}}</button>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px">
+<sc-for list="{{agents}}" as="a" hint-placeholder-count="3">
+<div style="display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid {{a.ring}}; border-radius: 8px; background: #171D24">
+<span style="flex: none; width: 8px; height: 8px; border-radius: 999px; background: {{a.dot}}"></span>
+<span style="flex: 1; min-width: 0"><span style="font-weight: 600">{{a.label}}</span> <span style="color: #8B96A5">· {{a.status}}</span><div style="font-size: 12px; line-height: 16px; color: #8B96A5">{{a.job}}</div></span>
+</div>
+</sc-for>
+</div>
+<sc-if value="{{exported}}" hint-placeholder-val="{{ false }}">
+<div role="status" style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid #30A46C; border-radius: 10px; background: rgba(48,164,108,0.12)">
+<span style="width: 8px; height: 8px; border-radius: 999px; background: #30A46C"></span>
+<span style="font-weight: 600">{{doneText}}</span>
+<span style="font-family: 'JetBrains Mono', monospace; color: #8B96A5">barn-first-start.zip</span>
+<span style="color: #8B96A5">{{uploadText}}</span>
+</div>
+</sc-if>
+<div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+<div style="flex: 1 1 320px; max-width: 380px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+<section style="padding: 16px; border: 1px solid #2A323C; border-radius: 10px; background: #171D24; display: flex; flex-direction: column; gap: 12px">
+<dc-import name="Thumb" bg="#B4232A" word="It runs" hint-size="100%,190px"></dc-import>
+<div style="display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 6px 12px">
+<span style="color: #8B96A5">Video</span><span>First start after 20 years in a barn</span>
+<span style="color: #8B96A5">Channel</span><span>Garage Zero</span>
+<span style="color: #8B96A5">Size</span><span style="font-family: 'JetBrains Mono', monospace">1280 × 720</span>
+<span style="color: #8B96A5">Score</span><span><span style="font-family: 'JetBrains Mono', monospace">84</span> · pass</span>
+<span style="color: #8B96A5">Owner</span><span>DIGINOVATE</span>
+<span style="color: #8B96A5">Designer</span><span>Henry, with the AI team</span>
+<span style="color: #8B96A5">Created</span><span style="font-family: 'JetBrains Mono', monospace">2026-12-04 13:52</span>
+</div>
+</section>
+<section style="padding: 16px; border: 1px solid #2A323C; border-radius: 10px; background: #171D24; display: flex; flex-direction: column; gap: 8px">
+<h2 style="margin: 0; font-size: 16px; line-height: 24px; font-weight: 600">Proof of human work</h2>
+<sc-for list="{{human}}" as="h" hint-placeholder-count="4">
+<div style="display: flex; align-items: baseline; gap: 10px"><span style="flex: 0 0 28px; font-family: 'JetBrains Mono', monospace; font-size: 16px; text-align: right">{{h.n}}</span><span style="flex: 1; min-width: 0">{{h.what}}</span></div>
+</sc-for>
+<div style="font-size: 12px; line-height: 16px; color: #8B96A5">Hồ sơ ghi đúng ai làm từng layer và từng bước. Phần AI làm không bị ghi thành người làm, nên hồ sơ đứng vững khi bị kiểm tra.</div>
+</section>
+</div>
+<div style="flex: 999 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+<section style="padding: 16px; border: 1px solid #2A323C; border-radius: 10px; background: #171D24; display: flex; flex-direction: column; gap: 4px">
+<h2 style="margin: 0 0 6px; font-size: 16px; line-height: 24px; font-weight: 600">Thumbnail</h2>
+<sc-for list="{{images}}" as="f" hint-placeholder-count="2">
+<label style="display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 0; border-top: 1px solid #2A323C">
+<input type="checkbox" checked="{{f.on}}" onChange="{{f.toggle}}" style="width: 16px; height: 16px; accent-color: #E040C8">
+<span style="flex: 1; min-width: 0"><span style="font-weight: 600">{{f.label}}</span><div style="font-size: 12px; line-height: 16px; color: #8B96A5">{{f.note}}</div></span>
+<span style="font-family: 'JetBrains Mono', monospace; color: #8B96A5">{{f.size}}</span>
+</label>
+</sc-for>
+</section>
+<section style="padding: 16px; border: 1px solid #2A323C; border-radius: 10px; background: #171D24; display: flex; flex-direction: column; gap: 4px">
+<h2 style="margin: 0; font-size: 16px; line-height: 24px; font-weight: 600">Design files · proof of the design process</h2>
+<div style="color: #8B96A5; padding-bottom: 6px">Bộ file cho thấy thumbnail được dựng từ ảnh gốc của bạn, qua từng layer và từng bước, theo thứ tự thời gian.</div>
+<sc-for list="{{proof}}" as="f" hint-placeholder-count="5">
+<label style="display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 0; border-top: 1px solid #2A323C">
+<input type="checkbox" checked="{{f.on}}" onChange="{{f.toggle}}" style="width: 16px; height: 16px; accent-color: #E040C8">
+<span style="flex: 1; min-width: 0"><span style="font-weight: 600">{{f.label}}</span><div style="font-size: 12px; line-height: 16px; color: #8B96A5">{{f.note}}</div></span>
+<span style="font-family: 'JetBrains Mono', monospace; color: #8B96A5">{{f.size}}</span>
+</label>
+</sc-for>
+<sc-if value="{{noPsd}}" hint-placeholder-val="{{ false }}">
+<div role="alert" style="display: flex; align-items: center; gap: 8px; margin-top: 6px; padding: 8px 10px; border: 1px solid #F0B429; border-radius: 6px; background: rgba(240,180,41,0.10)"><span style="flex: none; width: 8px; height: 8px; border-radius: 999px; background: #F0B429"></span>Chưa chọn file PSD. Thiếu file này thì không chứng minh được quá trình thiết kế theo layer.</div>
+</sc-if>
+</section>
+<section style="padding: 16px; border: 1px solid #2A323C; border-radius: 10px; background: #171D24; display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; align-items: center; gap: 8px"><h2 style="margin: 0; flex: 1; font-size: 16px; line-height: 24px; font-weight: 600">Edit history · 42 steps</h2>
+<button type="button" onClick="{{toggleMore}}" style="height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid #3A4552; background: transparent; color: #E8ECF1; font: inherit">{{moreLabel}}</button></div>
+<sc-for list="{{steps}}" as="s" hint-placeholder-count="5">
+<div style="display: flex; align-items: baseline; gap: 10px; padding: 2px 0 2px 10px; border-left: 2px solid {{s.col}}">
+<span style="flex: none; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #8B96A5">{{s.time}}</span>
+<span style="flex: 1; min-width: 0; font-weight: 600">{{s.what}}</span>
+<span style="font-size: 12px; color: #8B96A5">{{s.who}}</span>
+</div>
+</sc-for>
+<div style="font-size: 12px; line-height: 16px; color: #8B96A5">Vạch trắng: bạn làm. Vạch hồng: AI làm theo yêu cầu của bạn.</div>
+</section>
+</div>
+<section style="flex: 1 1 340px; max-width: 420px; min-width: 0; padding: 16px; border: 1px solid #2A323C; border-radius: 10px; background: #171D24; display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; align-items: baseline; gap: 8px"><h2 style="margin: 0; flex: 1; font-size: 16px; line-height: 24px; font-weight: 600">Inside the PSD</h2><span style="font-family: 'JetBrains Mono', monospace; color: #8B96A5">{{psdSize}}</span></div>
+<div style="color: #8B96A5; padding-bottom: 4px">Mở bằng Photoshop sẽ thấy đúng các layer này, đúng tên, đúng thứ tự.</div>
+<sc-for list="{{layers}}" as="l" hint-placeholder-count="7">
+<div style="display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 0; border-top: 1px solid #2A323C; opacity: {{l.op}}">
+<span style="flex: none; width: 28px; height: 28px; border-radius: 6px; border: 1px solid #3A4552; background: {{l.sw}}; display: flex; align-items: center; justify-content: center; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #E8ECF1">{{l.tag}}</span>
+<span style="flex: 1; min-width: 0"><span style="font-weight: 600">{{l.name}}</span><div style="font-size: 12px; line-height: 16px; color: #8B96A5">{{l.note}}</div></span>
+<span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap"><span style="width: 8px; height: 8px; border-radius: 999px; background: {{l.dot}}"></span>{{l.by}}</span>
+</div>
+</sc-for>
+<h3 style="margin: 10px 0 0; font-size: 13px; line-height: 18px; font-weight: 600">PSD options</h3>
+<div style="display: flex; flex-wrap: wrap; gap: 6px">
+<sc-for list="{{opts}}" as="o" hint-placeholder-count="3">
+<button type="button" aria-pressed="{{o.pressed}}" onClick="{{o.toggle}}" style="height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid {{o.ring}}; background: {{o.bg}}; color: #E8ECF1; font: inherit; font-size: 12px">{{o.label}}</button>
+</sc-for>
+</div>
+<div style="font-size: 12px; line-height: 16px; color: #8B96A5; padding-top: 4px">Chấm xanh: ảnh gốc của bạn. Chấm trắng: bạn làm. Chấm hồng: AI làm, bạn duyệt. Nhãn này được ghi vào tên layer và vào lịch sử chỉnh sửa.</div>
+</section>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1080}}'>
+class Component extends DCLogic {
+constructor(props) {
+super(props);
+this.state = { sel: { jpg: true, png: true, psd: true, orig: true, hist: true, stmt: true, ref: true }, psd: { embed: true, text: true, mask: true }, running: null, exported: false, uploaded: false, more: false };
+}
+componentWillUnmount() { clearTimeout(this._t); }
+runSeq(ids, i, end) {
+if (i >= ids.length) { this.setState({ running: null, ...end }); return; }
+this.setState({ running: ids[i] });
+this._t = setTimeout(() => this.runSeq(ids, i + 1, end), 900);
+}
+renderVals() {
+const s = this.state;
+const busy = !!s.running;
+const psdMb = s.psd.embed ? 24.6 : 15.5;
+const defs = [
+['jpg', 'JPG for YouTube', '1280 × 720, dưới giới hạn dung lượng của YouTube', 1.4],
+['png', 'PNG, full quality', 'Bản lưu trữ không nén', 3.8],
+['psd', 'Layered design file (PSD)', 'Mở bằng Photoshop. Giữ từng layer, tên layer, mask và chữ còn sửa được', psdMb],
+['orig', 'Original source photos', '6 ảnh gốc chưa chỉnh sửa, kèm thời điểm tải lên', 9.1],
+['hist', 'Edit history (PDF)', '42 bước: ai làm (bạn hay AI), làm gì, lúc nào', 0.2],
+['stmt', 'Ownership statement (PDF)', 'Chủ sở hữu DIGINOVATE, người thiết kế, ngày tạo', 0.1],
+['ref', 'Reference note (PDF)', 'Ghi rõ đã học ý tưởng gì từ 2 thumbnail mẫu, không sao chép hình ảnh', 0.1]
+];
+const files = defs.map(([id, label, note, mb]) => ({ id, label, note, size: mb.toFixed(1) + ' MB', on: !!s.sel[id], toggle: () => this.setState({ sel: { ...s.sel, [id]: !s.sel[id] }, exported: false, uploaded: false }) }));
+const picked = defs.filter((d) => s.sel[d[0]]);
+const totalMb = picked.reduce((a, d) => a + d[3], 0).toFixed(1);
+const YOU = '#E8ECF1', AI = '#E040C8', PHOTO = '#4E80EE';
+const layers = [
+{ tag: 'T', sw: '#1E2630', name: 'Text · It runs', note: s.psd.text ? 'Layer chữ còn sửa được · font Anton, viền, bóng' : 'Chữ đã chuyển thành ảnh, không sửa được', by: 'You · AI resized', dot: YOU },
+{ tag: 'Adj', sw: '#1E2630', name: 'Adjustment · light and color', note: 'Layer chỉnh màu, tắt bật được', by: 'AI · you approved', dot: AI },
+{ tag: '', sw: '#C9A27A', name: 'Character · mechanic', note: s.psd.mask ? 'Ảnh IMG_2041 · mask cắt nền giữ nguyên' : 'Ảnh IMG_2041 · mask đã áp vào ảnh', by: 'Your photo · AI cut-out', dot: PHOTO },
+{ tag: '', sw: '#6E7B8A', name: 'Props · pickup truck', note: 'Ảnh IMG_2038', by: 'Your photo', dot: PHOTO },
+{ tag: '', sw: '#B4232A', name: 'Background · barn', note: 'Ảnh IMG_2033 · phủ màu đỏ', by: 'Your photo', dot: PHOTO },
+{ tag: '2', sw: '#1E2630', name: 'Group · Rejected options A, C', note: 'Layer ẩn · hai phương án AI đề xuất, bạn không chọn', by: 'AI · you rejected', dot: AI }
+].concat(s.psd.embed ? [{ tag: '6', sw: '#1E2630', name: 'Group · Originals', note: 'Layer ẩn · 6 ảnh gốc chưa chỉnh sửa', by: 'Your photos', dot: PHOTO }] : []).map((l) => ({ ...l, op: s.sel.psd ? '1' : '0.45' }));
+const O = (k, label) => ({ label, pressed: s.psd[k] ? 'true' : 'false', ring: s.psd[k] ? '#E040C8' : '#3A4552', bg: s.psd[k] ? 'rgba(224,64,200,0.14)' : 'transparent', toggle: () => this.setState({ psd: { ...s.psd, [k]: !s.psd[k] }, exported: false, uploaded: false }) });
+const all = [
+['13:52', 'Wrote the request, added 6 photos', 'You', YOU],
+['13:54', 'Proposed 3 options', 'Idea agent', AI],
+['13:57', 'Picked option B', 'You', YOU],
+['14:01', 'Made the face bigger', 'Retouch agent, on your request', AI],
+['14:02', 'Moved the text, approved', 'You', YOU],
+['14:05', 'Resized the main words', 'Text agent', AI],
+['14:06', 'Kept the bigger text', 'You', YOU],
+['14:09', 'Changed light and color', 'Color agent', AI],
+['14:10', 'Scored 84 on 8 criteria', 'Critic agent', AI],
+['14:12', 'Approved for export', 'You', YOU]
+];
+const A = (id, label, job, done) => ({ label, job, status: s.running === id ? 'Working' : (done ? 'Done' : 'Ready'), dot: s.running === id ? '#E040C8' : (done ? '#30A46C' : '#5B6472'), ring: s.running === id ? '#E040C8' : '#2A323C' });
+return {
+images: files.slice(0, 2), proof: files.slice(2), layers,
+noPsd: !s.sel.psd, psdSize: psdMb.toFixed(1) + ' MB',
+opts: [O('embed', 'Original photos as hidden layers'), O('text', 'Keep text editable'), O('mask', 'Keep masks')],
+human: [{ n: '6', what: 'ảnh gốc do bạn tải lên' }, { n: '14', what: 'thao tác tay: di chuyển, cắt, sửa chữ' }, { n: '9', what: 'quyết định: giữ hoặc bỏ đề xuất của AI' }, { n: '19', what: 'bước AI làm, mỗi bước do bạn yêu cầu hoặc duyệt' }],
+steps: all.slice(0, s.more ? 10 : 5).map(([time, what, who, col]) => ({ time, what, who, col })),
+moreLabel: s.more ? 'Show fewer' : 'Show 5 more', toggleMore: () => this.setState({ more: !s.more }),
+agents: [A('export', 'Export agent', 'Đóng gói file, dựng PSD theo layer, kiểm tra kích thước', s.exported), A('copyright', 'Copyright agent', 'Lập hồ sơ: lịch sử, nguồn từng layer, tuyên bố sở hữu', s.exported), A('upload', 'Upload agent', 'Đẩy thumbnail lên video trên kênh', s.uploaded)],
+exported: s.exported,
+doneText: 'Exported ' + picked.length + ' files · ' + totalMb + ' MB',
+uploadText: s.uploaded ? 'Uploaded to First start after 20 years in a barn · Garage Zero' : '',
+exportLabel: busy ? 'Working' : (s.exported ? 'Export again · ' + totalMb + ' MB' : 'Export ' + picked.length + ' files · ' + totalMb + ' MB'),
+exportOff: busy || picked.length === 0,
+exportNow: () => { if (busy) return; this.setState({ exported: false, uploaded: false }); this.runSeq(['export', 'copyright'], 0, { exported: true }); },
+uploadLabel: s.uploaded ? 'Uploaded' : 'Upload to channel',
+uploadOff: busy || !s.exported || s.uploaded || !s.sel.jpg,
+upload: () => { if (busy) return; this.runSeq(['upload'], 0, { uploaded: true }); }
+};
+}
+}
+</script>
+</body>
+</html>

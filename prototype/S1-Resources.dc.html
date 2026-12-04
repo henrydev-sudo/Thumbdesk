@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Resources</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0F1419}
+a{color:#E8ECF1}a:hover{color:#E040C8}
+button{cursor:pointer}
+button:disabled{cursor:default;opacity:0.55}
+</style>
+</helmet>
+<div style="display: flex; flex-direction: column; min-height: 960px; background: #0F1419; color: #E8ECF1; font-family: Inter, sans-serif; font-size: 13px; line-height: 18px">
+<dc-import name="AppBar" step="1" file="New thumbnail" hint-size="100%,52px"></dc-import>
+<main style="padding: 24px; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+<div style="flex: 1 1 320px; min-width: 0">
+<h1 style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 600">What thumbnail do you need?</h1>
+<p style="margin: 4px 0 0; color: #8B96A5">Đưa bốn loại tài nguyên bên dưới rồi bấm một nút. Đội AI lo phần còn lại; bạn chọn phương án ở bước Design.</p>
+</div>
+<sc-if value="{{notReady}}" hint-placeholder-val="{{ true }}">
+<button type="button" onClick="{{runAll}}" disabled="{{busy}}" style="height: 36px; padding: 0 20px; border-radius: 6px; border: none; background: #E040C8; color: #0F1419; font: inherit; font-weight: 600">{{mainLabel}}</button>
+</sc-if>
+<sc-if value="{{ready}}" hint-placeholder-val="{{ false }}">
+<a href="S2-Design.dc.html" style="display: inline-flex; align-items: center; height: 36px; padding: 0 20px; border-radius: 6px; background: #E040C8; color: #0F1419; font-weight: 600; text-decoration: none">Open the 3 options</a>
+</sc-if>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+<div style="flex: 999 1 640px; min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px">
+<section style="padding: 16px; border: 1px solid #2A323C; border-radius: 10px; background: #171D24; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 16px; line-height: 24px; font-weight: 600">1 · Describe the thumbnail</h2>
+<label style="display: flex; flex-direction: column; gap: 6px"><span style="color: #8B96A5">Yêu cầu của bạn, viết tự nhiên như nói với designer</span>
+<textarea rows="5" value="{{desc}}" onChange="{{setDesc}}" style="resize: none; padding: 10px 12px; border-radius: 6px; border: 1px solid #3A4552; background: #1E2630; color: #E8ECF1; font: inherit; font-size: 14px; line-height: 20px"></textarea></label>
+<label style="display: flex; flex-direction: column; gap: 6px"><span style="color: #8B96A5">Video title</span>
+<input type="text" value="{{title}}" onChange="{{setTitle}}" style="height: 36px; padding: 0 12px; border-radius: 6px; border: 1px solid #3A4552; background: #1E2630; color: #E8ECF1; font: inherit"></label>
+<div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center"><span style="color: #8B96A5">Channel</span><span style="padding: 2px 8px; border-radius: 6px; border: 1px solid rgba(224,64,200,0.5); background: rgba(224,64,200,0.12)">Garage Zero</span></div>
+</section>
+<section style="padding: 16px; border: 1px solid #2A323C; border-radius: 10px; background: #171D24; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 16px; line-height: 24px; font-weight: 600">2 · Source images, by layer</h2>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px">
+<sc-for list="{{zones}}" as="z" hint-placeholder-count="3">
+<div style="padding: 8px; border: 1px dashed #5B6472; border-radius: 10px; display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; justify-content: space-between; gap: 8px"><span style="font-weight: 600">{{z.label}}</span><span style="font-family: 'JetBrains Mono', monospace; color: #8B96A5">{{z.count}}</span></div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px">
+<sc-for list="{{z.imgs}}" as="im" hint-placeholder-count="2">
+<dc-import name="Thumb" bg="{{im.bg}}" word="" face="{{z.face}}" car="{{z.car}}" hint-size="100%,40px"></dc-import>
+</sc-for>
+</div>
+<button type="button" onClick="{{z.add}}" disabled="{{z.full}}" style="height: 32px; border-radius: 6px; border: 1px solid #3A4552; background: transparent; color: #E8ECF1; font: inherit">{{z.btn}}</button>
+</div>
+</sc-for>
+</div>
+<div style="font-size: 12px; line-height: 16px; color: #8B96A5">Ảnh gốc được giữ nguyên để làm hồ sơ bản quyền. Cutout agent tự cắt nền và đặt mỗi ảnh thành một layer.</div>
+</section>
+<section style="padding: 16px; border: 1px solid #2A323C; border-radius: 10px; background: #171D24; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: center; gap: 8px"><h2 style="margin: 0; flex: 1; font-size: 16px; line-height: 24px; font-weight: 600">3 · Benchmark thumbnails</h2>
+<button type="button" onClick="{{getBench}}" disabled="{{benchFull}}" style="height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid #3A4552; background: transparent; color: #E8ECF1; font: inherit">{{benchBtn}}</button></div>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px">
+<sc-for list="{{bench}}" as="b" hint-placeholder-count="4">
+<div style="display: flex; flex-direction: column; gap: 4px; min-width: 0">
+<dc-import name="Thumb" bg="{{b.bg}}" word="{{b.word}}" hint-size="100%,60px"></dc-import>
+<span style="font-family: 'JetBrains Mono', monospace">{{b.metric}}</span>
+<span style="font-size: 12px; line-height: 16px; color: #8B96A5">{{b.src}}</span>
+</div>
+</sc-for>
+</div>
+<div style="font-size: 12px; line-height: 16px; color: #8B96A5">Thumbnail để đối chiếu chất lượng: của đối thủ lấy từ TubeIQ, và thumbnail đang chạy trên kênh của bạn. Chỉ số so sánh: điểm chất lượng, view so với trung bình kênh, CTR.</div>
+</section>
+<section style="padding: 16px; border: 1px solid #2A323C; border-radius: 10px; background: #171D24; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: center; gap: 8px"><h2 style="margin: 0; flex: 1; font-size: 16px; line-height: 24px; font-weight: 600">4 · Idea references</h2>
+<button type="button" onClick="{{addRef}}" disabled="{{refFull}}" style="height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid #3A4552; background: transparent; color: #E8ECF1; font: inherit">Add reference</button></div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px">
+<sc-for list="{{refs}}" as="r" hint-placeholder-count="2">
+<div style="display: flex; flex-direction: column; gap: 6px"><dc-import name="Thumb" bg="{{r.bg}}" word="{{r.word}}" hint-size="100%,80px"></dc-import><span>{{r.learn}}</span></div>
+</sc-for>
+</div>
+<div style="font-size: 12px; line-height: 16px; color: #8B96A5">Thumbnail mẫu để AI học ý tưởng. Ghi rõ học điều gì; AI không sao chép hình ảnh của mẫu.</div>
+</section>
+</div>
+<aside style="flex: 1 1 300px; max-width: 340px; min-width: 0; padding: 16px; border: 1px solid #2A323C; border-radius: 10px; background: #171D24; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 16px; line-height: 24px; font-weight: 600">AI team · this step</h2>
+<div style="font-size: 12px; line-height: 16px; color: #8B96A5">Mỗi agent làm một việc. Bấm nút hồng phía trên để chạy cả đội, hoặc chạy riêng từng agent.</div>
+<sc-for list="{{agents}}" as="a" hint-placeholder-count="4">
+<div style="padding: 10px; border: 1px solid {{a.ring}}; border-radius: 10px; display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; align-items: center; gap: 8px"><span style="flex: 1; font-weight: 600">{{a.label}}</span><span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 8px; height: 8px; border-radius: 999px; background: {{a.dot}}"></span>{{a.status}}</span></div>
+<div style="color: #8B96A5">{{a.note}}</div>
+<button type="button" onClick="{{a.run}}" disabled="{{a.busy}}" style="align-self: flex-start; height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid #3A4552; background: transparent; color: #E8ECF1; font: inherit">{{a.btn}}</button>
+</div>
+</sc-for>
+<div style="font-size: 12px; line-height: 16px; color: #8B96A5">{{summary}}</div>
+</aside>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":960}}'>
+class Component extends DCLogic {
+constructor(props) {
+super(props);
+this.state = {
+desc: 'Thumbnail cho video nổ máy chiếc bán tải sau 20 năm nằm trong kho. Mặt người thợ ngạc nhiên, nhìn về phía xe, có khói từ ống xả. Chữ tối đa 3 từ, màu đỏ là chính.',
+title: 'First start after 20 years in a barn',
+zc: { ch: 2, bg: 2, pr: 2 }, moreBench: false, refN: 2, running: null, done: {}
+};
+}
+componentWillUnmount() { clearTimeout(this._t); }
+runTeam(ids, i) {
+if (i >= ids.length) { this.setState({ running: null }); return; }
+this.setState({ running: ids[i] });
+this._t = setTimeout(() => {
+const done = { ...this.state.done, [ids[i]]: true };
+this.setState({ done });
+this.runTeam(ids, i + 1);
+}, 900);
+}
+renderVals() {
+const s = this.state;
+const busy = !!s.running;
+const cols = { ch: ['#7A2A22', '#5A3A1E', '#8A4B2A', '#6A2F3A'], bg: ['#3A4552', '#2E4A3F', '#4A4038', '#2F3F5A'], pr: ['#6B5B2E', '#4A3A5E', '#3F5A4A', '#5E4A3A'] };
+const zdef = [['ch', 'Character', 'show', 'none'], ['bg', 'Background', 'none', 'none'], ['pr', 'Props', 'none', 'show']];
+const zones = zdef.map(([id, label, face, car]) => ({
+label, face, car, count: String(s.zc[id]), full: s.zc[id] >= 4, btn: s.zc[id] >= 4 ? '4 images added' : 'Add image',
+imgs: cols[id].slice(0, s.zc[id]).map((bg) => ({ bg })),
+add: () => this.setState({ zc: { ...s.zc, [id]: Math.min(4, s.zc[id] + 1) } })
+}));
+const benchAll = [
+{ bg: '#3A4552', word: 'Abandoned', metric: '4.2× views', src: 'Competitor · TubeIQ' },
+{ bg: '#C77A0A', word: 'Seized?', metric: '3.1× views', src: 'Competitor · TubeIQ' },
+{ bg: '#0E7C66', word: 'Sleeper', metric: 'CTR 9.8%', src: 'On your channel' },
+{ bg: '#1F5FBF', word: '30 years', metric: 'CTR 8.1%', src: 'On your channel' },
+{ bg: '#7A3FC4', word: 'Dead?', metric: '2.7× views', src: 'Competitor · TubeIQ' },
+{ bg: '#5A3A1E', word: 'Rust', metric: '2.4× views', src: 'Competitor · TubeIQ' },
+{ bg: '#7A2A22', word: 'Runs!', metric: '2.1× views', src: 'Competitor · TubeIQ' },
+{ bg: '#B4232A', word: '$500 fix', metric: 'CTR 7.6%', src: 'On your channel' }
+];
+const moreBench = s.moreBench || !!s.done.research;
+const refAll = [
+{ bg: '#7A3FC4', word: 'Dead?', learn: 'Học bố cục: mặt trái, xe phải' },
+{ bg: '#1F5FBF', word: 'Free car', learn: 'Học kiểu chữ: 2 từ, viền dày' },
+{ bg: '#0E7C66', word: 'Woke up', learn: 'Học màu: nền tối, một màu nóng' }
+];
+const total = s.zc.ch + s.zc.bg + s.zc.pr;
+const defs = [
+['brief', 'Brief agent', 'Đọc yêu cầu và tiêu đề, rút ra cảm xúc, số từ, màu chính.', 'Đã hiểu: ngạc nhiên · tối đa 3 từ · màu đỏ'],
+['cutout', 'Cutout agent', 'Cắt nền từng ảnh gốc, tách thành layer nhân vật, bối cảnh, đạo cụ.', 'Đã cắt nền ' + total + ' ảnh, xếp vào 3 nhóm layer'],
+['research', 'Research agent', 'Lấy thumbnail đối chiếu cùng chủ đề từ TubeIQ và từ kênh.', 'Đã lấy 8 thumbnail đối chiếu kèm chỉ số'],
+['idea', 'Idea agent', 'Đề xuất 3 phương án bố cục và chữ từ các tài nguyên trên.', '3 phương án đã sẵn sàng ở bước Design']
+];
+const agents = defs.map(([id, label, job, result]) => {
+const isDone = !!s.done[id], isRun = s.running === id;
+return { label, note: isDone ? result : job, status: isRun ? 'Working' : isDone ? 'Done' : 'Ready', dot: isRun ? '#E040C8' : isDone ? '#30A46C' : '#5B6472', ring: isRun ? '#E040C8' : '#2A323C', busy, btn: isDone ? 'Run again' : 'Run', run: () => this.runTeam([id], 0) };
+});
+const nDone = defs.filter(([id]) => s.done[id]).length;
+const ready = nDone === 4 && !busy;
+return {
+desc: s.desc, title: s.title,
+setDesc: (e) => this.setState({ desc: e.target.value }),
+setTitle: (e) => this.setState({ title: e.target.value }),
+zones, bench: benchAll.slice(0, moreBench ? 8 : 4), benchFull: moreBench, benchBtn: moreBench ? '8 loaded from TubeIQ' : 'Get more from TubeIQ',
+getBench: () => this.setState({ moreBench: true }),
+refs: refAll.slice(0, s.refN), refFull: s.refN >= 3, addRef: () => this.setState({ refN: 3 }),
+agents, busy, ready, notReady: !ready,
+mainLabel: busy ? 'AI team is working…' : 'Create with AI',
+runAll: () => this.runTeam(['brief', 'cutout', 'research', 'idea'], 0),
+summary: ready ? 'Cả đội đã xong. Bạn chỉ cần mở 3 phương án và chọn.' : nDone + ' of 4 agents done'
+};
+}
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Evaluate</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0F1419}
+a{color:#E8ECF1}a:hover{color:#E040C8}
+button{cursor:pointer}
+button:disabled{cursor:default;opacity:0.55}
+</style>
+</helmet>
+<div style="display: flex; flex-direction: column; min-height: 1040px; background: #0F1419; color: #E8ECF1; font-family: Inter, sans-serif; font-size: 13px; line-height: 18px">
+<dc-import name="AppBar" step="3" file="barn-first-start" hint-size="100%,52px"></dc-import>
+<main style="padding: 24px; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+<div style="flex: 1 1 320px; min-width: 0">
+<h1 style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 600">Evaluate</h1>
+<p style="margin: 4px 0 0; color: #8B96A5">Chấm theo tiêu chí rõ ràng, so với thumbnail đối chiếu, rồi A/B test trên kênh. Bạn quyết định có dùng hay không.</p>
+</div>
+<a href="S2-Design.dc.html" style="display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: 6px; border: 1px solid #3A4552; text-decoration: none">Back to design</a>
+<button type="button" onClick="{{fixAll}}" disabled="{{fixAllOff}}" style="height: 32px; padding: 0 12px; border-radius: 6px; border: 1px solid #3A4552; background: transparent; color: #E8ECF1; font: inherit">Fix everything with AI</button>
+<sc-if value="{{pass}}" hint-placeholder-val="{{ true }}">
+<a href="S4-Export.dc.html" style="display: inline-flex; align-items: center; height: 32px; padding: 0 16px; border-radius: 6px; background: #E040C8; color: #0F1419; font-weight: 600; text-decoration: none">Approve and export</a>
+</sc-if>
+<sc-if value="{{fail}}" hint-placeholder-val="{{ false }}">
+<span aria-disabled="true" style="display: inline-flex; align-items: center; height: 32px; padding: 0 16px; border-radius: 6px; border: 1px solid #3A4552; color: #5B6472; font-weight: 600">Approve · needs 75</span>
+</sc-if>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px">
+<sc-for list="{{agents}}" as="a" hint-placeholder-count="5">
+<div style="display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid {{a.ring}}; border-radius: 8px; background: #171D24">
+<span style="flex: none; width: 8px; height: 8px; border-radius: 999px; background: {{a.dot}}"></span>
+<span style="flex: 1; min-width: 0"><span style="font-weight: 600">{{a.label}}</span> <span style="color: #8B96A5">· {{a.status}}</span><div style="font-size: 12px; line-height: 16px; color: #8B96A5">{{a.job}}</div></span>
+<button type="button" onClick="{{a.run}}" disabled="{{a.off}}" style="height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid #3A4552; background: transparent; color: #E8ECF1; font: inherit">{{a.btn}}</button>
+</div>
+</sc-for>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+<section style="flex: 1 1 320px; max-width: 380px; min-width: 0; padding: 16px; border: 1px solid #2A323C; border-radius: 10px; background: #171D24; display: flex; flex-direction: column; gap: 12px">
+<dc-import name="Thumb" bg="{{m.bg}}" word="{{m.word}}" bright="{{m.bright}}" word-size="{{m.wordSize}}" hint-size="100%,190px"></dc-import>
+<div role="group" aria-label="Option" style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px">
+<sc-for list="{{options}}" as="o" hint-placeholder-count="3">
+<button type="button" aria-pressed="{{o.pressed}}" onClick="{{o.pick}}" style="height: 36px; border-radius: 6px; border: 1px solid {{o.ring}}; background: {{o.bg}}; color: {{o.ink}}; font: inherit; font-weight: 600">{{o.key}} · <span style="font-family: 'JetBrains Mono', monospace">{{o.score}}</span></button>
+</sc-for>
+</div>
+<h2 style="margin: 4px 0 0; font-size: 16px; line-height: 24px; font-weight: 600">How it looks on YouTube</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 10px; padding: 10px; border-radius: 10px; background: #0F1419; border: 1px solid #2A323C">
+<div style="flex: 0 0 {{pvW}}; max-width: 100%; filter: {{blurCss}}"><dc-import name="Thumb" bg="{{m.bg}}" word="{{m.word}}" bright="{{m.bright}}" word-size="{{m.wordSize}}" hint-size="100%,84px"></dc-import></div>
+<div style="flex: 1 1 120px; min-width: 0"><div style="font-weight: 600">First start after 20 years in a barn</div><div style="font-size: 12px; line-height: 16px; color: #8B96A5">Garage Zero · {{pvNote}}</div></div>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 6px">
+<sc-for list="{{devices}}" as="d" hint-placeholder-count="3">
+<button type="button" aria-pressed="{{d.pressed}}" onClick="{{d.pick}}" style="height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid {{d.ring}}; background: {{d.bg}}; color: #E8ECF1; font: inherit; font-size: 12px">{{d.label}}</button>
+</sc-for>
+<button type="button" aria-pressed="{{blurPressed}}" onClick="{{toggleBlur}}" style="height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid {{blurRing}}; background: {{blurBg}}; color: #E8ECF1; font: inherit; font-size: 12px">Blur test</button>
+</div>
+<div style="font-size: 12px; line-height: 16px; color: #8B96A5">Blur test: nếu làm mờ mà vẫn nhận ra chủ thể và chữ thì thumbnail đủ rõ.</div>
+</section>
+<section style="flex: 999 1 380px; min-width: 0; padding: 16px; border: 1px solid #2A323C; border-radius: 10px; background: #171D24; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px">
+<h2 style="margin: 0; flex: 1 1 140px; font-size: 16px; line-height: 24px; font-weight: 600">Score · option {{optKey}}</h2>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 20px; line-height: 28px">{{total}}</span><span style="color: #8B96A5">/100</span>
+<span style="display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 6px; background: {{passBg}}"><span style="width: 8px; height: 8px; border-radius: 999px; background: {{passDot}}"></span>{{passText}}</span>
+</div>
+<sc-for list="{{crit}}" as="c" hint-placeholder-count="8">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; align-items: center; gap: 8px"><span style="flex: 1; font-weight: 600">{{c.label}}</span><span style="font-family: 'JetBrains Mono', monospace; color: #8B96A5">{{c.val}}</span></div>
+<div style="height: 6px; border-radius: 6px; background: #2A323C"><div style="height: 6px; border-radius: 6px; background: {{c.color}}; width: {{c.pct}}"></div></div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: #8B96A5"><span style="flex: 1 1 200px">{{c.why}}</span>
+<sc-if value="{{c.fix}}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{c.run}}" disabled="{{busy}}" style="height: 26px; padding: 0 10px; border-radius: 6px; border: 1px solid #3A4552; background: transparent; color: #E8ECF1; font: inherit; font-size: 12px">{{c.fixLabel}}</button></sc-if>
+</div>
+</div>
+</sc-for>
+</section>
+<div style="flex: 1 1 340px; max-width: 420px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+<section style="padding: 16px; border: 1px solid #2A323C; border-radius: 10px; background: #171D24; display: flex; flex-direction: column; gap: 8px">
+<h2 style="margin: 0; font-size: 16px; line-height: 24px; font-weight: 600">Compare with benchmarks</h2>
+<div style="color: #8B96A5">{{rankText}}</div>
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="5">
+<div style="display: grid; grid-template-columns: 72px minmax(0, 1fr) 36px 84px; gap: 10px; align-items: center; padding: 4px 6px; border-radius: 6px; background: {{r.bg2}}">
+<dc-import name="Thumb" bg="{{r.bg}}" word="{{r.word}}" hint-size="72px,40px"></dc-import>
+<span style="min-width: 0"><span style="font-weight: 600">{{r.label}}</span><div style="font-size: 12px; line-height: 16px; color: #8B96A5">{{r.src}}</div></span>
+<span style="font-family: 'JetBrains Mono', monospace; text-align: right">{{r.score}}</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #8B96A5; text-align: right">{{r.metric}}</span>
+</div>
+</sc-for>
+<div style="font-size: 12px; line-height: 16px; color: #8B96A5">{{researchNote}}</div>
+</section>
+<section style="padding: 16px; border: 1px solid #2A323C; border-radius: 10px; background: #171D24; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px"><h2 style="margin: 0; flex: 1 1 100px; font-size: 16px; line-height: 24px; font-weight: 600">A/B test</h2>
+<div role="group" aria-label="Test method" style="display: flex; height: 28px; border: 1px solid #3A4552; border-radius: 6px; overflow: hidden">
+<sc-for list="{{methods}}" as="t" hint-placeholder-count="2">
+<button type="button" aria-pressed="{{t.pressed}}" onClick="{{t.pick}}" disabled="{{testRunning}}" style="padding: 0 10px; border: none; background: {{t.bg}}; color: {{t.ink}}; font: inherit; font-size: 12px; font-weight: 600">{{t.label}}</button>
+</sc-for>
+</div></div>
+<div style="display: grid; grid-template-columns: 72px minmax(0, 1fr) 64px 64px; gap: 10px; align-items: center; font-size: 12px; line-height: 16px; color: #8B96A5"><span></span><span></span><span style="text-align: right">CTR</span><span style="text-align: right">Watch time</span></div>
+<sc-for list="{{arms}}" as="x" hint-placeholder-count="2">
+<div style="display: grid; grid-template-columns: 72px minmax(0, 1fr) 64px 64px; gap: 10px; align-items: center">
+<dc-import name="Thumb" bg="{{x.bg}}" word="{{x.word}}" hint-size="72px,40px"></dc-import><span style="font-weight: {{x.weight}}">{{x.label}}</span><span style="font-family: 'JetBrains Mono', monospace; text-align: right">{{x.ctr}}</span><span style="font-family: 'JetBrains Mono', monospace; text-align: right">{{x.watch}}</span>
+</div>
+</sc-for>
+<div style="display: flex; align-items: center; gap: 8px"><span style="color: #8B96A5">{{dayLabel}}</span><div role="progressbar" aria-valuenow="{{dayNum}}" aria-valuemin="0" aria-valuemax="14" aria-label="Test progress" style="flex: 1; height: 6px; border-radius: 6px; background: #2A323C"><div style="width: {{dayPct}}; height: 6px; border-radius: 6px; background: #E040C8"></div></div></div>
+<div style="font-size: 12px; line-height: 16px; color: #8B96A5">{{methodNote}}</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+<button type="button" onClick="{{startTest}}" disabled="{{testRunning}}" style="height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid #3A4552; background: transparent; color: #E8ECF1; font: inherit">{{startLabel}}</button>
+<sc-if value="{{testDone}}" hint-placeholder-val="{{ false }}">
+<button type="button" onClick="{{useWinner}}" style="height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid #E040C8; background: rgba(224,64,200,0.12); color: #E8ECF1; font: inherit; font-weight: 600">Use option B</button>
+</sc-if>
+<span style="color: #8B96A5">{{winnerNote}}</span>
+</div>
+</section>
+</div>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1040}}'>
+class Component extends DCLogic {
+constructor(props) {
+super(props);
+this.state = { option: 'B', fixed: { A: {}, B: {}, C: {} }, device: 'phone', blur: false, method: 'turns', test: 'idle', day: 0, running: null, researched: false, used: false };
+}
+componentWillUnmount() { clearTimeout(this._t); clearInterval(this._i); }
+apply(id) {
+const s = this.state;
+if (id === 'text' || id === 'color') return { fixed: { ...s.fixed, [s.option]: { ...s.fixed[s.option], [id]: true } } };
+if (id === 'research') return { researched: true };
+return {};
+}
+run(id) {
+if (this.state.running) return;
+this.setState({ running: id });
+this._t = setTimeout(() => this.setState({ ...this.apply(id), running: null }), 900);
+}
+runSeq(ids, i) {
+if (i >= ids.length) { this.setState({ running: null }); return; }
+this.setState({ running: ids[i] });
+this._t = setTimeout(() => { this.setState(this.apply(ids[i])); this.runSeq(ids, i + 1); }, 800);
+}
+startTest() {
+if (this.state.test === 'running') return;
+clearInterval(this._i);
+this.setState({ test: 'running', day: 1, used: false });
+this._i = setInterval(() => {
+const d = this.state.day + 1;
+if (d >= 14) { clearInterval(this._i); this.setState({ day: 14, test: 'done' }); }
+else this.setState({ day: d });
+}, 450);
+}
+renderVals() {
+const s = this.state;
+const busy = !!s.running;
+const max = [20, 20, 15, 15, 10, 10, 5, 5];
+const base = { A: [16, 16, 12, 13, 8, 7, 5, 4], B: [18, 15, 13, 14, 9, 7, 4, 4], C: [14, 12, 11, 12, 8, 7, 4, 4] };
+const look = { A: { bg: '#1F5FBF', word: '20 years' }, B: { bg: '#B4232A', word: 'It runs' }, C: { bg: '#0E7C66', word: 'Barn find' } };
+const scores = (k) => base[k].map((v, i) => v + (i === 1 && s.fixed[k].text ? 3 : 0) + (i === 5 && s.fixed[k].color ? 2 : 0));
+const sum = (k) => scores(k).reduce((a, b) => a + b, 0);
+const f = s.fixed[s.option];
+const cur = scores(s.option);
+const total = sum(s.option);
+const pass = total >= 75;
+const labels = ['One clear focal point', 'Readable at phone size', 'Makes you curious, with the title', 'Contrast, subject vs background', 'Face and emotion', 'Different from competitors', 'Matches the channel style', 'Technical'];
+const whys = [
+'Mắt đi thẳng vào khuôn mặt, rồi tới chiếc xe.',
+f.text ? 'Text agent đã tăng cỡ chữ. Đọc được ở cỡ điện thoại.' : 'Chữ chính đọc được; dòng phụ quá nhỏ ở cỡ điện thoại.',
+'Ảnh cho thấy khoảnh khắc, tiêu đề nói bối cảnh. Không lặp nhau.',
+'Người và xe tách rõ khỏi nền tối.',
+'Biểu cảm ngạc nhiên rõ, mặt chiếm 24% khung.',
+f.color ? 'Color agent đã đổi tông nền để khác đối thủ.' : 'Màu nền trùng với 4 trong 12 thumbnail cùng chủ đề.',
+'Đúng font và kiểu viền chữ của Garage Zero.',
+'1280 × 720, 1.4 MB, không bị nhãn thời lượng che.'
+];
+const crit = labels.map((label, i) => {
+const id = i === 1 ? 'text' : i === 5 ? 'color' : null;
+return { label, val: cur[i] + '/' + max[i], pct: Math.round((cur[i] / max[i]) * 100) + '%', color: cur[i] / max[i] >= 0.8 ? '#30A46C' : '#F0B429', why: whys[i], fix: !!id && !f[id], fixLabel: s.running === id ? 'Working' : 'Fix with AI', run: () => this.run(id) };
+});
+const options = ['A', 'B', 'C'].map((k) => ({ key: k, score: String(sum(k)), pressed: s.option === k ? 'true' : 'false', ring: s.option === k ? '#E040C8' : '#3A4552', bg: s.option === k ? 'rgba(224,64,200,0.14)' : 'transparent', ink: s.option === k ? '#E8ECF1' : '#8B96A5', pick: () => this.setState({ option: k }) }));
+const dev = { phone: ['Phone', '150px', 'phone feed size'], desktop: ['Desktop', '210px', 'desktop home size'], tv: ['TV', '300px', 'TV app size'] };
+const devices = Object.keys(dev).map((k) => ({ label: dev[k][0], pressed: s.device === k ? 'true' : 'false', ring: s.device === k ? '#E040C8' : '#3A4552', bg: s.device === k ? 'rgba(224,64,200,0.14)' : 'transparent', pick: () => this.setState({ device: k }) }));
+const others = [['#3A4552', 'Abandoned', 'Competitor · TubeIQ', 88, '4.2× views'], ['#C77A0A', 'Seized?', 'Competitor · TubeIQ', 79, '3.1× views'], ['#0E7C66', 'Sleeper', 'On your channel', 86, 'CTR 9.8%'], ['#1F5FBF', '30 years', 'On your channel', 80, 'CTR 8.1%']];
+const rank = 1 + others.filter((o) => o[3] > total).length;
+const rows = [{ bg: look[s.option].bg, word: look[s.option].word, label: 'Yours · option ' + s.option, src: 'Not published yet', score: String(total), metric: '—', bg2: 'rgba(224,64,200,0.12)' }].concat(others.map((o) => ({ bg: o[0], word: o[1], label: o[1], src: o[2], score: String(o[3]), metric: o[4], bg2: 'transparent' })));
+const d = s.day;
+const idle = s.test === 'idle';
+const ctr = (fin, amp, k) => idle ? '—' : (fin + (14 - d) * amp * (d % k ? 1 : -1)).toFixed(1) + '%';
+const arms = [
+{ bg: look.A.bg, word: look.A.word, label: 'Option A', weight: '400', ctr: ctr(6.9, 0.05, 2), watch: idle ? '—' : (44 + ((14 - d) % 3)) + '%' },
+{ bg: look.B.bg, word: look.B.word, label: s.test === 'done' ? 'Option B · winner' : (d >= 5 ? 'Option B · ahead' : 'Option B'), weight: '600', ctr: ctr(8.4, 0.06, 3), watch: idle ? '—' : (56 - ((14 - d) % 2)) + '%' }
+];
+const dotOf = (id, done) => s.running === id ? '#E040C8' : (done ? '#30A46C' : '#5B6472');
+const A = (id, label, job, status, btn, done, off, run) => ({ label, job, status: s.running === id ? 'Working' : status, btn, dot: dotOf(id, done), ring: s.running === id ? '#E040C8' : '#2A323C', off: busy || off, run: run || (() => this.run(id)) });
+const agents = [
+A('critic', 'Critic agent', 'Chấm 8 tiêu chí', 'Scored ' + total, 'Score again', true, false),
+A('text', 'Text agent', 'Sửa chữ cho dễ đọc', f.text ? 'Done' : 'Ready', 'Fix', !!f.text, !!f.text),
+A('color', 'Color agent', 'Đổi tông màu cho khác đối thủ', f.color ? 'Done' : 'Ready', 'Fix', !!f.color, !!f.color),
+A('research', 'Research agent', 'So với TubeIQ và kênh của bạn', s.researched ? 'Updated' : 'Ready', 'Refresh', s.researched, false),
+{ label: 'Test agent', job: 'Chạy A/B trên kênh', status: s.test === 'running' ? 'Day ' + d + ' of 14' : (s.test === 'done' ? 'Done' : 'Ready'), btn: 'Start', dot: s.test === 'running' ? '#E040C8' : (s.test === 'done' ? '#30A46C' : '#5B6472'), ring: s.test === 'running' ? '#E040C8' : '#2A323C', off: s.test === 'running', run: () => this.startTest() }
+];
+const todo = ['text', 'color'].filter((id) => !f[id]);
+return {
+busy, crit, options, devices, rows, arms, agents,
+m: { bg: look[s.option].bg, word: look[s.option].word, bright: f.color ? '1' : '0', wordSize: f.text ? 'big' : 'normal' },
+optKey: s.option, total: String(total), pass, fail: !pass,
+passBg: pass ? 'rgba(48,164,108,0.14)' : 'rgba(229,72,77,0.14)', passDot: pass ? '#30A46C' : '#E5484D', passText: pass ? 'Pass · minimum 75' : 'Below 75 · fix before approving',
+fixAll: () => this.runSeq(todo, 0), fixAllOff: busy || todo.length === 0,
+pvW: dev[s.device][1], pvNote: dev[s.device][2],
+blurCss: s.blur ? 'blur(3px)' : 'none', blurPressed: s.blur ? 'true' : 'false', blurRing: s.blur ? '#E040C8' : '#3A4552', blurBg: s.blur ? 'rgba(224,64,200,0.14)' : 'transparent', toggleBlur: () => this.setState({ blur: !s.blur }),
+rankText: 'Yours ranks ' + rank + ' of 5 on the same criteria.',
+researchNote: s.researched ? 'Research agent vừa cập nhật: 12 thumbnail đối thủ từ TubeIQ, 8 thumbnail trên kênh của bạn.' : 'Mọi thumbnail được chấm bằng cùng một bộ tiêu chí. Số view của đối thủ lấy từ TubeIQ; CTR lấy từ kênh của bạn.',
+methods: [['turns', 'Take turns'], ['youtube', 'YouTube test']].map(([k, label]) => ({ label, pressed: s.method === k ? 'true' : 'false', bg: s.method === k ? '#2A323C' : 'transparent', ink: s.method === k ? '#E8ECF1' : '#8B96A5', pick: () => this.setState({ method: k }) })),
+methodNote: s.method === 'turns' ? 'Take turns: phần mềm tự đổi thumbnail trên video theo ngày và đọc số liệu từ YouTube. Bản thử này chạy 14 ngày trong vài giây.' : 'YouTube test: gửi hai thumbnail vào tính năng test có sẵn của YouTube, YouTube tự chia người xem. Bản thử này chạy 14 ngày trong vài giây.',
+testRunning: s.test === 'running', testDone: s.test === 'done' && !s.used,
+dayLabel: idle ? 'Not started' : (s.test === 'done' ? 'Finished · 14 days' : 'Day ' + d + ' of 14'), dayNum: String(d), dayPct: Math.round((d / 14) * 100) + '%',
+startLabel: idle ? 'Start A/B test' : (s.test === 'done' ? 'Run again' : 'Running'),
+startTest: () => this.startTest(),
+useWinner: () => this.setState({ option: 'B', used: true }),
+winnerNote: s.used ? 'Option B is the one to export.' : ''
+};
+}
+}
+</script>
+</body>
+</html>

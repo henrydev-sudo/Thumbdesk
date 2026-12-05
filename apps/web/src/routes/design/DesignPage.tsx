@@ -2,6 +2,7 @@ import { applyPatch, clampRegion, provenanceLabel, uuidv7, type DesignDocument, 
 import { ArrowRight, Minus, Plus, Redo2, Trash2, Type, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { navigate, screenPath } from '@/lib/router';
+import { layerBox } from '@/canvas/render';
 import { useDocumentAssets } from '@/canvas/use-document-assets';
 import { useAgentState } from '@/data/use-agent-state';
 import { selectedOption, useNameMaps } from '@/data/use-project';
@@ -19,9 +20,10 @@ import { pendingProposal } from '@/data/pending-proposal';
 import { PhotoPicker } from './photo-picker';
 import { PropertiesPanel } from './properties-panel';
 import { SaveAsTemplate } from './save-as-template';
+import { canDuplicate, duplicatePatch, SelectionActions } from './selection-actions';
 import { buildAreaAdjustment, buildShape, DEFAULT_SHAPE_COLOR, dragArea, SHAPE_VARIANTS, type DragLine, type ShapeVariant } from './shape-presets';
 import { ToolBar } from './tool-bar';
-import { toolById, type ToolId } from './tools';
+import { TOOLS, toolById, type ToolId } from './tools';
 import { useDesignEditor } from './useDesignEditor';
 import { useProjectEvents, useSelectOption } from '@/data/use-project-actions';
 
@@ -87,6 +89,8 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
   const [pickedColor, setPickedColor] = useState<string | null>(null);
   const [hoverColor, setHoverColor] = useState<string | null>(null);
   const textInput = useRef<HTMLTextAreaElement>(null);
+  /** Arrow-key moves in progress: shown live, saved as one change when the keys rest. */
+  const nudge = useRef<{ layerId: string; dx: number; dy: number; timer: number } | null>(null);
 
   const doc = editor.document;
   const pending = pendingProposal(agentState.data, optionId);
@@ -235,6 +239,34 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
     edit([{ op: 'updateLayer', layerId: selected.id, changes }], `Set ${selected.name} ${part === 'fill' ? (selected.kind === 'text' ? 'color' : 'fill') : 'outline color'} to ${pickedColor}, picked from the canvas`);
   };
 
+  const duplicateSelected = useCallback(() => {
+    if (!doc || !selected || !canDuplicate(selected) || selected.isLocked || isReadOnly) return;
+    const { patch, id } = duplicatePatch(doc, selected);
+    edit(patch, `Duplicated ${selected.name}`);
+    setSelectedId(id);
+  }, [doc, selected, isReadOnly, edit]);
+
+  /** Arrow keys: 1 unit a press, 10 with Shift. The presses of one burst are one history row. */
+  const nudgeSelected = useCallback(
+    (dx: number, dy: number) => {
+      if (!selected || selected.isLocked || isReadOnly || selected.kind === 'adjustment' || selected.kind === 'group') return;
+      const now = nudge.current?.layerId === selected.id ? nudge.current : null;
+      if (nudge.current) window.clearTimeout(nudge.current.timer);
+      const total = { dx: (now?.dx ?? 0) + dx, dy: (now?.dy ?? 0) + dy };
+      const base = selected.transform;
+      const transform = { ...base, x: base.x + total.dx, y: base.y + total.dy };
+      const { id: layerId, name } = selected;
+      setLive({ layerId, changes: { transform } });
+      const timer = window.setTimeout(() => {
+        nudge.current = null;
+        setLive(null);
+        edit([{ op: 'updateLayer', layerId, changes: { transform } }], `Moved ${name}`);
+      }, 450);
+      nudge.current = { layerId, ...total, timer };
+    },
+    [selected, isReadOnly, edit],
+  );
+
   const deleteSelected = useCallback(() => {
     if (!selected || !isDeletable(selected) || selected.isLocked || isReadOnly) return;
     edit([{ op: 'removeLayer', layerId: selected.id }], `Deleted ${selected.name}`);
@@ -255,10 +287,36 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
       }
       if (e.key === 'Escape') {
         setArea(null);
+        setSelectedId(null);
+        setTool('move');
         return;
       }
-      if (!(e.metaKey || e.ctrlKey)) return;
+      const step = e.shiftKey ? 10 : 1;
+      const arrows: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+      const arrow = arrows[e.key];
+      if (arrow && selected && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        nudgeSelected(arrow[0], arrow[1]);
+        return;
+      }
       const key = e.key.toLowerCase();
+      if (!(e.metaKey || e.ctrlKey)) {
+        if (e.altKey) return;
+        if ((key === '[' || key === ']') && doc && selected && !isReadOnly) {
+          const index = doc.layers.findIndex((l) => l.id === selected.id);
+          const toIndex = key === ']' ? index - 1 : index + 1;
+          if (toIndex >= 0 && toIndex < doc.layers.length) edit([{ op: 'reorderLayer', layerId: selected.id, toIndex }], `Moved ${selected.name} ${key === ']' ? 'up' : 'down'}`);
+          return;
+        }
+        const byKey = TOOLS.find((t) => t.isReady && t.shortcut === key);
+        if (byKey) setTool(byKey.id);
+        return;
+      }
+      if (key === 'd') {
+        e.preventDefault();
+        duplicateSelected();
+        return;
+      }
       if (key === 'z' && !e.shiftKey && editor.canUndo && !isReadOnly) {
         e.preventDefault();
         editor.undo();
@@ -269,7 +327,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [editor, isReadOnly, selected, deleteSelected]);
+  }, [editor, isReadOnly, selected, deleteSelected, duplicateSelected, nudgeSelected, doc, edit]);
 
   const viewerNames = useMemo(() => ({ ...names, viewerUserId: bundle.me.id }), [names, bundle.me.id]);
   const current = toolById(tool);
@@ -499,6 +557,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
             <section className="border-b border-border p-3" aria-label="Selected layer">
               <h2 className="mb-0.5 truncate text-sm font-semibold">{selected.name}</h2>
               <p className="mb-2 truncate text-[11px] text-text-2">{provenanceLabel(selected.provenance, viewerNames)}</p>
+              {doc && <SelectionActions document={doc} layer={selected} size={assets ? layerBox(selected, assets) : null} onEdit={edit} onDuplicate={duplicateSelected} isReadOnly={isReadOnly} />}
               <PropertiesPanel key={selected.id} ref={textInput} layer={selected} onEdit={edit} onLive={(changes) => setLive(changes ? { layerId: selected.id, changes } : null)} isReadOnly={isReadOnly} />
               {isDeletable(selected) && (
                 <Button size="sm" variant="ghost" className="mt-2" onClick={deleteSelected} disabled={isReadOnly || selected.isLocked} title="Delete">
@@ -518,7 +577,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
         </aside>
 
         {doc && editor.version !== null ? (
-          <AiTeamPanel projectId={projectId} optionId={option.id} document={doc} version={editor.version} state={agentState.data} isWorking={agentState.isWorking} hasUnsavedEdits={editor.pendingCount > 0} />
+          <AiTeamPanel projectId={projectId} optionId={option.id} document={doc} version={editor.version} state={agentState.data} isWorking={agentState.isWorking} hasUnsavedEdits={editor.pendingCount > 0} selected={selected} />
         ) : (
           <aside className="w-[348px] shrink-0 border-l border-border bg-surface p-4">
             <Skeleton className="h-64" />

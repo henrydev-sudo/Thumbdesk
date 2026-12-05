@@ -83,6 +83,12 @@ Một agent trong chuỗi lỗi thì chuỗi dừng, giữ kết quả các agen
 Người dùng gõ tự do. Một bước phân loại chọn `agentId` phù hợp, rồi chạy như bấm Run.
 Câu người dùng gõ được ghi vào lịch sử ("Asked: …") vì đó là bằng chứng người ra yêu cầu.
 
+Nếu người dùng đang chọn một layer, trình duyệt gửi kèm `layerId`. Máy chủ tìm layer đó
+trong thiết kế, ghi loại và tên layer vào câu gửi bước phân loại, và ghi thêm vào yêu cầu
+gửi agent rằng yêu cầu nói về layer này trừ khi người dùng nêu thứ khác. Dòng lịch sử thành
+"Asked: … · about <tên layer>". Id không có trong thiết kế thì bỏ qua, yêu cầu vẫn chạy
+như bình thường.
+
 ## 6. Cách cài đặt
 
 Mỗi agent là một module trong `apps/api/src/modules/agents/<agentId>/` có cùng một giao

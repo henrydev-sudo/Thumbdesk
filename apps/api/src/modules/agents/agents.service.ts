@@ -582,12 +582,16 @@ function defaultRouter(): MessageRouter {
 }
 
 /** Free-text request from the Design screen. The request itself is evidence and is logged. */
-export async function chat(input: { projectId: string; optionId: string; message: string; userId: string }, router: MessageRouter = defaultRouter()): Promise<AgentRun> {
+export async function chat(input: { projectId: string; optionId: string; message: string; layerId?: string; userId: string }, router: MessageRouter = defaultRouter()): Promise<AgentRun> {
   await requireProject(db, input.projectId);
   await ensureIdle(input.projectId);
+  // The layer the user has selected: the request is read as being about it. An id that is not in the design is ignored.
+  const option = input.layerId ? await findOption(db, input.optionId) : undefined;
+  const focus = option?.projectId === input.projectId ? option.document.layers.find((l) => l.id === input.layerId) : undefined;
+  const focusNote = focus ? ` (The user has the ${focus.kind} layer "${focus.name}" selected, id ${focus.id}. Unless the request names something else, it is about that layer.)` : '';
   let agentId: ProposalAgentId;
   try {
-    agentId = await runScope.run({ projectId: input.projectId }, () => router(input.message));
+    agentId = await runScope.run({ projectId: input.projectId }, () => router(`${input.message}${focus ? ` (about the selected ${focus.kind} layer "${focus.name}")` : ''}`));
   } catch (error) {
     // The model router is a convenience; when it fails, the keyword rules still route.
     if (router === keywordRouter) throw error;
@@ -600,10 +604,11 @@ export async function chat(input: { projectId: string; optionId: string; message
       actorType: 'user',
       actorUserId: input.userId,
       action: 'asked',
-      summary: `Asked: ${input.message}`,
+      summary: `Asked: ${input.message}${focus ? ` · about ${focus.name}` : ''}`.slice(0, 600),
     }),
   );
-  return startAgentRun({ projectId: input.projectId, agentId, optionId: input.optionId, input: agentId === 'critic' ? { mode: 'check', request: input.message } : { request: input.message }, userId: input.userId });
+  const request = `${input.message}${focusNote}`;
+  return startAgentRun({ projectId: input.projectId, agentId, optionId: input.optionId, input: agentId === 'critic' ? { mode: 'check', request } : { request }, userId: input.userId });
 }
 
 export async function recoverInterruptedRuns(): Promise<number> {

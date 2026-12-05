@@ -7,5 +7,6 @@ export * from './lib/psd-plan.js';
 export * from './lib/ids.js';
 export * from './lib/adjust.js';
 export * from './lib/shapes.js';
+export * from './lib/layer-geometry.js';
 export * from './lib/youtube.js';
 export * from './lib/templates.js';

@@ -140,7 +140,7 @@ export function useDesignEditor(projectId: string, optionId: string | undefined)
 export function useChat(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: { message: string; optionId: string }) => api.post<unknown>(`/projects/${projectId}/chat`, body),
+    mutationFn: (body: { message: string; optionId: string; layerId?: string }) => api.post<unknown>(`/projects/${projectId}/chat`, body),
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: keys.agentState(projectId) });
       void queryClient.invalidateQueries({ queryKey: keys.projectEvents(projectId) });

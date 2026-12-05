@@ -1,4 +1,4 @@
-import { AGENT_META, PROPOSAL_AGENT_IDS, type AgentState, type DesignDocument, type ProposalAgentId } from '@thumbdesk/shared';
+import { AGENT_META, PROPOSAL_AGENT_IDS, type AgentState, type DesignDocument, type Layer, type ProposalAgentId } from '@thumbdesk/shared';
 import { Loader2, Play, Send, Users } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { errorMessage } from '@/lib/api';
@@ -14,6 +14,14 @@ import { StopAgentsButton } from '@/components/stop-agents-button';
 import { useChat } from './useDesignEditor';
 
 const CHIPS = ['Bigger face', 'New wording', 'Make it brighter', 'Swap sides'];
+/** Requests that fit the kind of layer the user has selected; they are sent as being about that layer. */
+const LAYER_CHIPS: Record<Layer['kind'], string[]> = {
+  text: ['Shorter, stronger wording', 'Make this text bigger', 'Another text color', 'Move it off the face'],
+  image: ['Make this bigger', 'Move it to the other side', 'Make it stand out from the background', 'Clearer expression'],
+  shape: ['Move this to a better spot', 'Make it easier to see'],
+  adjustment: ['Stronger contrast', 'Warmer colors', 'Darker background'],
+  group: CHIPS,
+};
 const SHORT: Record<ProposalAgentId, string> = { idea: 'Idea', layout: 'Layout', text: 'Text', retouch: 'Retouch', color: 'Color', critic: 'Critic' };
 
 export function AiTeamPanel({
@@ -24,6 +32,7 @@ export function AiTeamPanel({
   state,
   isWorking,
   hasUnsavedEdits,
+  selected,
 }: {
   projectId: string;
   optionId: string;
@@ -32,6 +41,8 @@ export function AiTeamPanel({
   state: AgentState | undefined;
   isWorking: boolean;
   hasUnsavedEdits: boolean;
+  /** The layer selected on the canvas: quick requests and chat messages are about it. */
+  selected: Layer | undefined;
 }) {
   const runAgent = useRunAgent(projectId);
   const runTeam = useRunTeam(projectId);
@@ -50,7 +61,7 @@ export function AiTeamPanel({
   const send = (text: string) => {
     const trimmed = text.trim();
     if (!trimmed) return;
-    chat.mutate({ message: trimmed, optionId }, { onSuccess: () => setMessage('') });
+    chat.mutate({ message: trimmed, optionId, layerId: selected?.id }, { onSuccess: () => setMessage('') });
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -119,8 +130,13 @@ export function AiTeamPanel({
       {startError && <Banner tone="danger">{errorMessage(startError)}</Banner>}
 
       <div className="mt-auto space-y-2">
+        {selected ? (
+          <StatusDot tone="accent" className="text-xs text-text-2" label={`Asking about · ${selected.name}`} />
+        ) : (
+          <p className="text-[11px] text-text-3">Chọn một layer trên ảnh để yêu cầu của bạn nói về đúng layer đó.</p>
+        )}
         <div className="flex flex-wrap gap-1.5">
-          {CHIPS.map((chip) => (
+          {(selected ? LAYER_CHIPS[selected.kind] : CHIPS).map((chip) => (
             <button key={chip} type="button" className="h-7 rounded border border-border bg-surface-2 px-2.5 text-xs text-text-2 hover:text-text disabled:text-text-3" disabled={!canStart} onClick={() => send(chip)}>
               {chip}
             </button>
@@ -142,7 +158,7 @@ export function AiTeamPanel({
                 send(message);
               }
             }}
-            placeholder="Tell the team what to change"
+            placeholder={selected ? `Tell the team what to change in ${selected.name}` : 'Tell the team what to change'}
             className="w-full resize-none rounded border border-border-strong bg-surface-2 px-3 py-2 text-sm placeholder:text-text-3"
           />
           <Button type="submit" size="md" variant="outline" className="w-full" disabled={!canStart || message.trim() === ''} title={blockReason ?? undefined}>

@@ -5,6 +5,7 @@ import { AgentFailure, defineAgent } from '../agent-types.js';
 import { getTextProvider } from '../providers/index.js';
 import { agentLabel, criticNotes, describeLayers, describeProject, designImages, SYSTEM_BASE, userRequest } from '../shared/agent-inputs.js';
 import { clamp, clampX, clampY } from '../shared/patch-guards.js';
+import { imageSize } from '../shared/design-helpers.js';
 
 const answerSchema = z4.object({
   label: z4.string(),
@@ -41,7 +42,9 @@ For each layer you move, give its new top-left x and y and a scaleFactor (1 keep
       if (!layer) continue;
       const f = clamp(move.scaleFactor || 1, 0.5, 2);
       const t = layer.transform;
-      const transform = { ...t, x: clampX(move.x), y: clampY(move.y), scaleX: t.scaleX * f, scaleY: t.scaleY * f };
+      // The model answers with the new left edge; a mirrored photo is anchored at its right edge.
+      const mirroredWidth = layer.kind === 'image' && t.scaleX < 0 ? imageSize(layer, ctx.sourceImages).width * Math.abs(t.scaleX) * f : 0;
+      const transform = { ...t, x: clampX(move.x) + mirroredWidth, y: clampY(move.y), scaleX: t.scaleX * f, scaleY: t.scaleY * f };
       if (transform.x !== t.x || transform.y !== t.y || f !== 1) patch.push({ op: 'updateLayer', layerId: layer.id, changes: { transform } });
     }
     return { label: agentLabel('layout', answer.label.trim().slice(0, 60) || 'new layout'), note: answer.note.trim(), patch: patch.length > 0 ? patch : null };

@@ -1,8 +1,8 @@
-import { CANVAS_HEIGHT, CANVAS_WIDTH, type DesignDocument, type Layer, type Region, type Transform } from '@thumbdesk/shared';
+import { CANVAS_HEIGHT, CANVAS_WIDTH, snapToCanvas, type DesignDocument, type Layer, type Region, type Transform } from '@thumbdesk/shared';
 import type Konva from 'konva';
 import { Eye } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Layer as KonvaLayer, Rect, Stage, Transformer } from 'react-konva';
+import { Layer as KonvaLayer, Line, Rect, Stage, Transformer } from 'react-konva';
 import type { Assets } from '@/canvas/assets';
 import { layerBox, renderDocument } from '@/canvas/render';
 import type { DragLine, Point } from './shape-presets';
@@ -12,6 +12,8 @@ export type CropRect = { x: number; y: number; width: number; height: number };
 
 export const MAX_FIT_WIDTH = 720;
 const MIN_CROP_WIDTH = 160;
+/** How close, in screen pixels, a dragged layer must be to a line to snap to it. */
+const SNAP_PIXELS = 6;
 const RATIO = CANVAS_WIDTH / CANVAS_HEIGHT;
 
 export function defaultCrop(): CropRect {
@@ -83,6 +85,8 @@ export function EditorCanvas({
   const cropNode = useRef<Konva.Rect>(null);
   const stage = useRef<Konva.Stage>(null);
   const [fit, setFit] = useState(MAX_FIT_WIDTH);
+  /** Lines the dragged layer is snapped to, in design units. */
+  const [guides, setGuides] = useState<{ x: number | null; y: number | null } | null>(null);
   const dragging = useRef<DragLine | null>(null);
   const dragHandlers = useRef({ onDrag, onDragEnd });
   dragHandlers.current = { onDrag, onDragEnd };
@@ -243,8 +247,21 @@ export function EditorCanvas({
                     draggable={interactive && layer.id === selectedId}
                     onMouseDown={() => onSelect(layer.id)}
                     onDblClick={() => layer.kind === 'text' && onEditText(layer.id)}
-                    onDragMove={(e) => onLive({ layerId: layer.id, transform: readTransform(e.target) })}
-                    onDragEnd={(e) => onCommit(layer.id, readTransform(e.target), 'move')}
+                    onDragMove={(e) => {
+                      // The layer snaps to the canvas edges and centre lines; Ctrl or Cmd moves it freely.
+                      if (e.evt.ctrlKey || e.evt.metaKey) {
+                        setGuides(null);
+                      } else {
+                        const snap = snapToCanvas(readTransform(e.target), box, SNAP_PIXELS / scale);
+                        e.target.position({ x: snap.x, y: snap.y });
+                        setGuides(snap.guideX === null && snap.guideY === null ? null : { x: snap.guideX, y: snap.guideY });
+                      }
+                      onLive({ layerId: layer.id, transform: readTransform(e.target) });
+                    }}
+                    onDragEnd={(e) => {
+                      setGuides(null);
+                      onCommit(layer.id, readTransform(e.target), 'move');
+                    }}
                     onTransform={(e) => onLive({ layerId: layer.id, transform: readTransform(e.target) })}
                     onTransformEnd={(e) => onCommit(layer.id, readTransform(e.target), 'transform')}
                   />
@@ -267,6 +284,12 @@ export function EditorCanvas({
                 boundBoxFunc={(oldBox, newBox) => (Math.abs(newBox.width) < 8 || Math.abs(newBox.height) < 8 ? oldBox : newBox)}
               />
             </KonvaLayer>
+            {guides && (
+              <KonvaLayer listening={false}>
+                {guides.x !== null && <Line points={[guides.x, 0, guides.x, CANVAS_HEIGHT]} stroke="#E040C8" strokeWidth={1 / scale} />}
+                {guides.y !== null && <Line points={[0, guides.y, CANVAS_WIDTH, guides.y]} stroke="#E040C8" strokeWidth={1 / scale} />}
+              </KonvaLayer>
+            )}
             {area && tool !== 'crop' && (
               <KonvaLayer listening={false}>
                 <Rect x={area.x} y={area.y} width={area.width} height={area.height} stroke="rgba(15,20,25,0.85)" strokeWidth={3 / scale} />

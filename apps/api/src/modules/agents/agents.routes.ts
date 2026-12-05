@@ -56,7 +56,7 @@ export async function agentsRoutes(app: FastifyInstance): Promise<void> {
   app.post('/projects/:id/chat', async (request, reply) => {
     const { id } = parse(idParams, request.params);
     const body = parse(chatRequestSchema, request.body);
-    const run = await chat({ projectId: id, optionId: body.optionId, message: body.message, userId: request.userId });
+    const run = await chat({ projectId: id, optionId: body.optionId, message: body.message, layerId: body.layerId, userId: request.userId });
     return reply.status(202).send(ok(run));
   });
 }

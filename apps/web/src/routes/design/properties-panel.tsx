@@ -1,4 +1,4 @@
-import type { AdjustmentLayer, DocumentPatch, Layer, LayerChanges, ShapeLayer, TextLayer } from '@thumbdesk/shared';
+import { TEXT_FONTS, type AdjustmentLayer, type DocumentPatch, type Layer, type LayerChanges, type ShapeLayer, type TextLayer } from '@thumbdesk/shared';
 import { forwardRef, useEffect, useRef, useState } from 'react';
 import { Checkbox, Input, Label } from '@/components/ui/field';
 import { textLayerName } from './new-layers';
@@ -176,6 +176,7 @@ const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<P
   const [text, setText] = useState(layer.text);
   useEffect(() => setText(layer.text), [layer.text]);
   const change = (changes: LayerChanges, summary: string) => onEdit([{ op: 'updateLayer', layerId: layer.id, changes }], summary);
+  const isUpper = layer.text === layer.text.toUpperCase() && layer.text !== layer.text.toLowerCase();
   const commitText = () => {
     const next = text.trim() === '' ? layer.text : text;
     // A layer still named after its words is renamed with them, so the Layers list stays readable.
@@ -204,6 +205,38 @@ const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<P
           }}
           className="w-full resize-none rounded border border-border-strong bg-surface-2 px-2 py-1.5 text-sm"
         />
+      </div>
+      <div className="grid grid-cols-[1fr_auto] items-end gap-2">
+        <div>
+          <Label htmlFor="font-family">Font</Label>
+          <select
+            id="font-family"
+            className="h-7 w-full rounded border border-border-strong bg-surface-2 px-2 text-xs"
+            value={layer.fontFamily}
+            disabled={isReadOnly}
+            onChange={(e) => change({ fontFamily: e.target.value }, `Set font to ${e.target.value}`)}
+          >
+            {/* A font the app does not offer (older designs) stays listed, so opening the layer changes nothing. */}
+            {[...new Set([layer.fontFamily, ...TEXT_FONTS])].map((font) => (
+              <option key={font} value={font}>
+                {font}
+              </option>
+            ))}
+          </select>
+        </div>
+        <button
+          type="button"
+          className="h-7 rounded border border-border-strong px-2 text-xs text-text-2 hover:bg-surface-2 hover:text-text disabled:cursor-not-allowed disabled:text-text-3"
+          disabled={isReadOnly || layer.text === (isUpper ? layer.text.toLowerCase() : layer.text.toUpperCase())}
+          title={isUpper ? 'Đổi sang chữ thường' : 'Đổi sang chữ in hoa'}
+          onClick={() => {
+            const next = isUpper ? layer.text.toLowerCase() : layer.text.toUpperCase();
+            const rename = layer.name === textLayerName(layer.text) ? { name: textLayerName(next) } : {};
+            change({ text: next, ...rename }, `Changed text to "${next.replace(/\n/g, ' ')}"`);
+          }}
+        >
+          {isUpper ? 'lowercase' : 'UPPERCASE'}
+        </button>
       </div>
       <div className="grid grid-cols-2 gap-2">
         <NumberField id="font-size" label="Size" suffix="px" value={layer.fontSize} min={4} max={600} disabled={isReadOnly} onCommit={(v) => change({ fontSize: v }, `Set text size to ${v}`)} />

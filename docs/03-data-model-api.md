@@ -133,7 +133,7 @@ qua Zod. Tiền tố `/api`.
 | POST | `/projects/:id/team-runs` | Chạy cả đội: `{ team: 'create' \| 'design' \| 'fix' \| 'export' }` |
 | GET | `/agent-runs/:id` | Trạng thái và kết quả |
 | POST | `/agent-runs/:id/decision` | `{ decision: 'kept' \| 'discarded' }`; `kept` áp patch và ghi lịch sử |
-| POST | `/projects/:id/chat` | `{ message }` → chọn agent, tạo một lần chạy |
+| POST | `/projects/:id/chat` | `{ message, optionId, layerId? }` → chọn agent, tạo một lần chạy. `layerId` là layer người dùng đang chọn: tên và id của nó được ghi vào yêu cầu gửi agent và vào dòng lịch sử; id không có trong thiết kế thì bỏ qua |
 
 **Bài học**
 

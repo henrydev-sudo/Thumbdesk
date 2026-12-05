@@ -363,6 +363,38 @@ test('chat: the model picks the agent; answers about unknown or locked layers ar
   assert.equal((await call('POST', `/agent-runs/${run.id}/decision`, { decision: 'discarded' })).status, 200);
 });
 
+test('chat: the selected layer is named to the router and to the agent; an id that is not in the design is ignored', async () => {
+  const option = (await call<DesignOption>('GET', `/design-options/${optionA.id}`)).json.data;
+  const text = option.document.layers.find((l): l is TextLayer => l.kind === 'text');
+  assert.ok(text);
+  let routed = '';
+  answers.set('chat.route', (request) => {
+    routed = request.prompt;
+    return { agentId: 'text' };
+  });
+  let asked = '';
+  answers.set('text.design', (request) => {
+    asked = request.prompt;
+    return { label: 'Same', note: 'Không đổi.', edits: [] };
+  });
+  const started = await call<AgentRun>('POST', `/projects/${pid}/chat`, { optionId: optionA.id, message: 'To hơn', layerId: text.id });
+  assert.equal(started.status, 202, JSON.stringify(started.json.error));
+  await waitIdle(pid);
+  assert.ok(routed.includes(`about the selected text layer "${text.name}"`), 'the router knows what is selected');
+  assert.ok(asked.includes(`The user has the text layer "${text.name}" selected, id ${text.id}.`), 'the agent is told which layer the request is about');
+  const events = (await call<Array<{ summary: string }>>('GET', `/projects/${pid}/events`)).json.data;
+  assert.ok(events.some((e) => e.summary === `Asked: To hơn · about ${text.name}`), 'the history row names the layer');
+  const first = (await call<AgentRun>('GET', `/agent-runs/${started.json.data.id}`)).json.data;
+  if (first.proposal) await call('POST', `/agent-runs/${first.id}/decision`, { decision: 'discarded' });
+
+  const other = await call<AgentRun>('POST', `/projects/${pid}/chat`, { optionId: optionA.id, message: 'To hơn nữa', layerId: 'not-a-layer' });
+  assert.equal(other.status, 202, JSON.stringify(other.json.error));
+  await waitIdle(pid);
+  assert.ok(!asked.includes('selected, id'), 'an unknown layer id adds nothing to the request');
+  const second = (await call<AgentRun>('GET', `/agent-runs/${other.json.data.id}`)).json.data;
+  if (second.proposal) await call('POST', `/agent-runs/${second.id}/decision`, { decision: 'discarded' });
+});
+
 test('color: a background-only adjustment sits right above the background photo', async () => {
   answers.set('color.design', () => ({
     label: 'Darker background',

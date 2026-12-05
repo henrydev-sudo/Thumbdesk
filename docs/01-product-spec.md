@@ -232,6 +232,22 @@ Bố cục từ trái sang phải:
     bằng nút mắt, không xoá.
   - Mỗi thao tác trên là một dòng lịch sử ghi người dùng làm; layer vẽ tay luôn ghi nguồn
     gốc "You", máy chủ bỏ qua nguồn gốc do trình duyệt gửi lên.
+- **Thao tác nhanh với layer đang chọn** (thêm 12/2026, để bớt kéo thả bằng tay). Mỗi thao
+  tác là một dòng lịch sử:
+  - Hàng nút ở cột Layers: căn layer vào mép trái, giữa, phải, trên, giữa dọc, dưới của
+    khung; "Bring to front", "Send to back"; với layer ảnh có thêm "Fill the canvas" (phủ
+    kín khung), "Fit inside the canvas" (nằm gọn trong khung) và "Flip horizontally" (lật
+    trái phải, layer đứng yên tại chỗ).
+  - "Duplicate" (Ctrl+D) chỉ có ở layer của chính người dùng: hình, chữ tự thêm, ảnh đặt
+    bằng tay chưa cắt nền. Chữ agent viết, ảnh AI cắt nền và layer agent đã sửa không nhân
+    bản được, vì bản sao sẽ mất ghi nhận ai làm (quy tắc tin cậy số 3).
+  - Kéo layer thì nó tự bắt dính vào mép khung và hai đường giữa, kèm đường dẫn màu nhấn;
+    giữ Ctrl (hoặc Cmd) để kéo tự do.
+  - Phím: mũi tên dịch 1 đơn vị, Shift + mũi tên dịch 10 (một loạt bấm liền nhau là một
+    dòng lịch sử); `[` và `]` đổi thứ tự; Esc bỏ chọn; phím chọn công cụ V (Move), M (Select
+    area), C (Crop), U (Shape), T (Text), P (Photo), I (Color picker), Z (Zoom).
+  - Layer chữ: chọn font (Anton, Inter, JetBrains Mono) và nút đổi nhanh chữ in hoa, chữ
+    thường.
 - **Vùng làm việc (nền xám #222222):** canvas 1280 × 720, thu nhỏ vừa khung. Layer đang
   chọn có khung và 4 tay nắm (layer hình có 8 tay nắm để đổi riêng chiều rộng, chiều cao). Bên dưới là dải "AI options" gồm ba phương án A, B, C để
   chuyển qua lại, và một ô xem trước cỡ điện thoại cập nhật trực tiếp.
@@ -252,7 +268,9 @@ Bố cục từ trái sang phải:
 để người dùng duyệt một lần.
 
 **Ô chat:** người dùng gõ yêu cầu tự do. Hệ thống chọn agent phù hợp rồi chạy theo mẫu đề
-xuất. Bản thử định tuyến theo từ khoá; bản thật để một bước phân loại bằng mô hình ngôn ngữ.
+xuất. Khi đang chọn một layer, cột AI team ghi "Asking about · tên layer", các nút gợi ý
+nhanh đổi theo loại layer (chữ, ảnh, hình, chỉnh màu), và yêu cầu được gửi kèm layer đó để
+agent sửa đúng chỗ mà người dùng không phải tả lại. Bản thử định tuyến theo từ khoá; bản thật để một bước phân loại bằng mô hình ngôn ngữ.
 
 **Thao tác tay phải có ở bản đầu:** di chuyển, đổi cỡ, xoay layer; sửa chữ (nội dung, cỡ,
 màu, viền, bóng); ẩn hiện, đổi thứ tự, khoá layer; cắt khung giữ 16:9; hoàn tác và làm lại

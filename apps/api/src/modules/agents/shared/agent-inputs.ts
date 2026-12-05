@@ -33,7 +33,9 @@ function bounds(layer: Layer, ctx: AgentContext): { left: number; top: number; w
   const t = layer.transform;
   if (layer.kind === 'image') {
     const size = imageSize(layer, ctx.sourceImages);
-    return { left: Math.round(t.x), top: Math.round(t.y), width: Math.round(size.width * Math.abs(t.scaleX)), height: Math.round(size.height * Math.abs(t.scaleY)) };
+    const width = size.width * Math.abs(t.scaleX);
+    // A mirrored photo is anchored at its right edge, so its left edge is one width back.
+    return { left: Math.round(t.scaleX < 0 ? t.x - width : t.x), top: Math.round(t.y), width: Math.round(width), height: Math.round(size.height * Math.abs(t.scaleY)) };
   }
   if (layer.kind === 'text') {
     const lines = layer.text.split('\n').length;

@@ -737,7 +737,8 @@ export const runTeamRequestSchema = z.object({ team: teamIdSchema, optionId: id.
 
 export const decisionRequestSchema = z.object({ decision: z.enum(['kept', 'discarded']) });
 
-export const chatRequestSchema = z.object({ message: z.string().trim().min(1).max(500), optionId: id });
+/** `layerId`: the layer the user has selected, so the request is read as being about it. */
+export const chatRequestSchema = z.object({ message: z.string().trim().min(1).max(500), optionId: id, layerId: z.string().min(1).max(64).optional() });
 
 export const applyPatchRequestSchema = z.object({
   baseVersion: z.number().int().min(0),

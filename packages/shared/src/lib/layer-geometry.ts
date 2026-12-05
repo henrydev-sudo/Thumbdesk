@@ -1,0 +1,81 @@
+import { CANVAS_HEIGHT, CANVAS_WIDTH } from '../constants.js';
+import type { Transform } from '../schemas/design-document.js';
+
+/** A layer's own size before its transform: the picture's pixels, the text's measured box, a shape's width × height. */
+export type LocalSize = { width: number; height: number };
+export type Bounds = { left: number; top: number; right: number; bottom: number };
+export type AlignEdge = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom';
+
+const round1 = (v: number) => Math.round(v * 10) / 10;
+const round4 = (v: number) => Math.round(v * 10000) / 10000;
+
+/**
+ * The upright box around a layer on the canvas, for any rotation and for mirrored layers
+ * (negative scale). The transform rotates around the layer's top-left corner.
+ */
+export function layerBounds(t: Transform, size: LocalSize): Bounds {
+  const rad = (t.rotation * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const w = size.width * t.scaleX;
+  const h = size.height * t.scaleY;
+  const xs = [0, w * cos, -h * sin, w * cos - h * sin].map((v) => v + t.x);
+  const ys = [0, w * sin, h * cos, w * sin + h * cos].map((v) => v + t.y);
+  return { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) };
+}
+
+/** The transform that puts the layer's box against one edge of the canvas, or on its centre line. */
+export function alignToCanvas(t: Transform, size: LocalSize, edge: AlignEdge): Transform {
+  const b = layerBounds(t, size);
+  const dx = edge === 'left' ? -b.left : edge === 'right' ? CANVAS_WIDTH - b.right : edge === 'center' ? CANVAS_WIDTH / 2 - (b.left + b.right) / 2 : 0;
+  const dy = edge === 'top' ? -b.top : edge === 'bottom' ? CANVAS_HEIGHT - b.bottom : edge === 'middle' ? CANVAS_HEIGHT / 2 - (b.top + b.bottom) / 2 : 0;
+  return { ...t, x: round1(t.x + dx), y: round1(t.y + dy) };
+}
+
+/**
+ * The transform that makes the layer cover the whole canvas ('fill', parts may fall outside)
+ * or sit whole inside it ('fit'), centred and upright. A mirrored layer stays mirrored.
+ */
+export function fitToCanvas(t: Transform, size: LocalSize, mode: 'fill' | 'fit'): Transform {
+  const ratioX = CANVAS_WIDTH / size.width;
+  const ratioY = CANVAS_HEIGHT / size.height;
+  const scale = round4(mode === 'fill' ? Math.max(ratioX, ratioY) : Math.min(ratioX, ratioY));
+  const isMirrored = t.scaleX < 0;
+  const width = size.width * scale;
+  const height = size.height * scale;
+  const left = (CANVAS_WIDTH - width) / 2;
+  return { x: round1(isMirrored ? left + width : left), y: round1((CANVAS_HEIGHT - height) / 2), scaleX: isMirrored ? -scale : scale, scaleY: scale, rotation: 0 };
+}
+
+/** The transform that mirrors the layer left to right and leaves it in the same place. */
+export function flipHorizontally(t: Transform, size: LocalSize): Transform {
+  const rad = (t.rotation * Math.PI) / 180;
+  const w = size.width * t.scaleX;
+  return { ...t, x: round1(t.x + w * Math.cos(rad)), y: round1(t.y + w * Math.sin(rad)), scaleX: -t.scaleX };
+}
+
+/** Lines a dragged layer snaps to: the canvas edges and its two centre lines. */
+const SNAP_X = [0, CANVAS_WIDTH / 2, CANVAS_WIDTH];
+const SNAP_Y = [0, CANVAS_HEIGHT / 2, CANVAS_HEIGHT];
+
+function snapAxis(low: number, high: number, lines: number[], threshold: number): { shift: number; line: number } | null {
+  let best: { shift: number; line: number } | null = null;
+  for (const line of lines) {
+    for (const at of [low, (low + high) / 2, high]) {
+      const shift = line - at;
+      if (Math.abs(shift) <= threshold && (!best || Math.abs(shift) < Math.abs(best.shift))) best = { shift, line };
+    }
+  }
+  return best;
+}
+
+/**
+ * While a layer is dragged: the position that snaps its box (edges or centre) to the canvas
+ * edges and centre lines when it is within `threshold` units, and the guide lines to show.
+ */
+export function snapToCanvas(t: Transform, size: LocalSize, threshold: number): { x: number; y: number; guideX: number | null; guideY: number | null } {
+  const b = layerBounds(t, size);
+  const sx = snapAxis(b.left, b.right, SNAP_X, threshold);
+  const sy = snapAxis(b.top, b.bottom, SNAP_Y, threshold);
+  return { x: t.x + (sx?.shift ?? 0), y: t.y + (sy?.shift ?? 0), guideX: sx?.line ?? null, guideY: sy?.line ?? null };
+}

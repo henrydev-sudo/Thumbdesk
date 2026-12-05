@@ -13,7 +13,7 @@ export function ToolBar({ tool, onTool }: { tool: ToolId; onTool: (t: ToolId) =>
             type="button"
             aria-label={t.isReady ? t.label : `${t.label} · Coming later`}
             aria-pressed={isActive}
-            title={t.isReady ? t.label : `${t.label} · Coming later`}
+            title={t.isReady ? `${t.label}${t.shortcut ? ` · ${t.shortcut.toUpperCase()}` : ''}` : `${t.label} · Coming later`}
             disabled={!t.isReady}
             onClick={() => onTool(t.id)}
             className={cn(

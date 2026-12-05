@@ -77,7 +77,9 @@ check "the web app answers again" wait_for 60 web_answers
 echo "::endgroup::"
 
 echo "::group::3. The updater installs a newer version"
+# A Mac that is one version behind: the folder and the record of what was built.
 git -C "$TARGET" reset -q --hard HEAD~1
+git -C "$TARGET" rev-parse HEAD > "$STATE/built-commit"
 echo "the folder is now at $(head_short), one version behind GitHub"
 before="$(api_pid)"
 : > "$LOGS/update.log"

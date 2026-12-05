@@ -196,3 +196,32 @@ test('Create with AI is refused until there is a description and a Background ph
   assert.equal(state.activeTeamRun, null);
   assert.equal(state.runningAgentId, null);
 });
+
+test('an idea reference is removed from the project; the stored picture stays', async () => {
+  const images = await import('../lib/placeholder-images.js');
+  const project = await newProject('References');
+  const picture = await images.thumbnailCard('#7A3FC4', 'Dead?');
+  const file = (await call<{ id: string }>('POST', '/files?kind=image', undefined, { type: 'image/jpeg', data: picture })).json.data;
+  const add = (learnNote: string) => call<{ id: string }>('POST', `/projects/${project.id}/idea-references`, { fileId: file.id, learnNote });
+  const layout = (await add('Học bố cục: mặt trái, xe phải')).json.data;
+  const wording = (await add('Học kiểu chữ: 2 từ, viền dày')).json.data;
+  assert.equal((await bundleOf(project.id)).ideaReferences.length, 2);
+
+  const removed = await call('DELETE', `/idea-references/${layout.id}`);
+  assert.equal(removed.status, 204);
+  assert.deepEqual((await bundleOf(project.id)).ideaReferences.map((r) => r.id), [wording.id], 'only the other reference is left');
+  assert.equal((await call('DELETE', `/idea-references/${layout.id}`)).status, 404, 'already removed');
+  assert.equal((await call('DELETE', '/idea-references/not-an-id')).status, 400);
+
+  // Trust rule 1: the stored file is untouched, byte for byte.
+  const stored = await app.inject({ method: 'GET', url: `/api/files/${file.id}` });
+  assert.equal(stored.statusCode, 200);
+  assert.ok(stored.rawPayload.equals(picture));
+
+  // Soft delete with who did it, and both the adding and the removing are in the history.
+  const [row] = await sqlClient.unsafe(`SELECT deleted_at IS NOT NULL AS is_removed, updated_by FROM idea_references WHERE id = '${layout.id}'`);
+  assert.equal(row?.is_removed, true);
+  assert.notEqual(row?.updated_by, 'system');
+  const actions = (await eventsOf(project.id)).map((e) => e.action);
+  assert.deepEqual(actions, ['idea_reference_added', 'idea_reference_added', 'idea_reference_removed']);
+});

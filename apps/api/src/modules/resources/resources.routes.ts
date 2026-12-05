@@ -6,7 +6,7 @@ import { env } from '../../env.js';
 import { AppError } from '../../lib/app-error.js';
 import { ok, parse } from '../../lib/http.js';
 import { listBenchmarks, requireProject } from '../projects/projects.service.js';
-import { addIdeaReference, addSourceImage, removeSourceImage } from './resources.service.js';
+import { addIdeaReference, addSourceImage, removeIdeaReference, removeSourceImage } from './resources.service.js';
 
 const idParams = z.object({ id: z.string().uuid() });
 
@@ -36,6 +36,12 @@ export async function resourcesRoutes(app: FastifyInstance): Promise<void> {
     const body = parse(createIdeaReferenceRequestSchema, request.body);
     const reference = await addIdeaReference({ projectId: id, userId: request.userId, ...body });
     return reply.status(201).send(ok(reference));
+  });
+
+  app.delete('/idea-references/:id', async (request, reply) => {
+    const { id } = parse(idParams, request.params);
+    await removeIdeaReference(id, request.userId);
+    return reply.status(204).send();
   });
 
   app.get('/projects/:id/benchmarks', async (request) => {

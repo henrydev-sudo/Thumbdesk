@@ -36,6 +36,14 @@ export function useRemoveSourceImage(projectId: string) {
   });
 }
 
+export function useRemoveIdeaReference(projectId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (ideaReferenceId: string) => api.delete<void>(`/idea-references/${ideaReferenceId}`),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: keys.project(projectId) }),
+  });
+}
+
 export function useAddIdeaReference(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({

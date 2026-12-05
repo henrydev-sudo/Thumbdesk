@@ -3,6 +3,7 @@ import type { DbOrTx } from '../../db/client.js';
 import { ideaReferences, sourceImages } from '../../db/schema.js';
 
 export type SourceImageRow = typeof sourceImages.$inferSelect;
+export type IdeaReferenceRow = typeof ideaReferences.$inferSelect;
 
 export async function countZoneImages(db: DbOrTx, projectId: string, layerKind: SourceImageRow['layerKind']): Promise<number> {
   const [row] = await db
@@ -31,4 +32,13 @@ export async function insertIdeaReference(db: DbOrTx, row: typeof ideaReferences
   const [inserted] = await db.insert(ideaReferences).values(row).returning();
   if (!inserted) throw new Error('Idea reference insert failed');
   return inserted;
+}
+
+export async function findIdeaReference(db: DbOrTx, id: string): Promise<IdeaReferenceRow | undefined> {
+  const [row] = await db.select().from(ideaReferences).where(and(eq(ideaReferences.id, id), isNull(ideaReferences.deletedAt)));
+  return row;
+}
+
+export async function softDeleteIdeaReference(db: DbOrTx, id: string, userId: string): Promise<void> {
+  await db.update(ideaReferences).set({ deletedAt: new Date(), updatedAt: new Date(), updatedBy: userId }).where(eq(ideaReferences.id, id));
 }

@@ -1,12 +1,12 @@
 import { ACCEPTED_IMAGE_TYPES, type ProjectBundle } from '@thumbdesk/shared';
-import { Plus } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import { useRef, useState, type FormEvent } from 'react';
 import { errorMessage, fileUrl } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/feedback';
 import { Input, Label } from '@/components/ui/field';
-import { useAddIdeaReference } from './useResources';
+import { useAddIdeaReference, useRemoveIdeaReference } from './useResources';
 
 function AddReferenceForm({ projectId, onDone }: { projectId: string; onDone: () => void }) {
   const [file, setFile] = useState<File | null>(null);
@@ -54,6 +54,9 @@ function AddReferenceForm({ projectId, onDone }: { projectId: string; onDone: ()
 
 export function IdeaReferencesCard({ bundle, disabled }: { bundle: ProjectBundle; disabled: boolean }) {
   const [isAdding, setIsAdding] = useState(false);
+  // The reference that waits for the remove confirmation.
+  const [removingId, setRemovingId] = useState<string | null>(null);
+  const remove = useRemoveIdeaReference(bundle.project.id);
   const refs = bundle.ideaReferences;
   return (
     <Card>
@@ -84,14 +87,41 @@ export function IdeaReferencesCard({ bundle, disabled }: { bundle: ProjectBundle
           {refs.map((r) => (
             <li key={r.id} className="flex items-center gap-3">
               <img src={fileUrl(r.fileId)} alt="" className="aspect-video w-24 shrink-0 rounded bg-surface-2 object-cover" loading="lazy" />
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <p className="text-xs text-text-3">Learn</p>
                 <p className="text-sm">{r.learnNote}</p>
+                {removingId === r.id && <p className="mt-0.5 text-xs text-text-2">Gỡ mẫu này khỏi dự án. AI sẽ không đọc ghi chú này nữa.</p>}
               </div>
+              {removingId === r.id ? (
+                <div className="flex shrink-0 gap-1">
+                  <Button size="sm" variant="outline" className="border-danger/60 text-danger hover:bg-danger/10" onClick={() => remove.mutate(r.id, { onSettled: () => setRemovingId(null) })} disabled={remove.isPending}>
+                    {remove.isPending ? 'Removing…' : 'Remove reference'}
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setRemovingId(null)} disabled={remove.isPending}>
+                    Cancel
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  className="shrink-0 hover:text-danger"
+                  aria-label={`Remove reference: ${r.learnNote}`}
+                  title="Remove"
+                  onClick={() => {
+                    remove.reset();
+                    setRemovingId(r.id);
+                  }}
+                  disabled={disabled || remove.isPending}
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                </Button>
+              )}
             </li>
           ))}
         </ul>
       )}
+      {remove.isError && <p className="mt-2 text-xs text-danger">{errorMessage(remove.error)} Bạn thử gỡ lại.</p>}
       {isAdding && <AddReferenceForm projectId={bundle.project.id} onDone={() => setIsAdding(false)} />}
     </Card>
   );

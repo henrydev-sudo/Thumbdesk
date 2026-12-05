@@ -7,7 +7,15 @@ import { findFile } from '../files/files.queries.js';
 import { saveImage } from '../files/files.service.js';
 import { appendEvent } from '../history/history.service.js';
 import { listSourceImages, requireProject } from '../projects/projects.service.js';
-import { countZoneImages, findSourceImage, insertIdeaReference, insertSourceImage, softDeleteSourceImage } from './resources.queries.js';
+import {
+  countZoneImages,
+  findIdeaReference,
+  findSourceImage,
+  insertIdeaReference,
+  insertSourceImage,
+  softDeleteIdeaReference,
+  softDeleteSourceImage,
+} from './resources.queries.js';
 
 const ZONE_LABEL: Record<LayerKind, string> = { character: 'Character', background: 'Background', prop: 'Props' };
 
@@ -90,4 +98,21 @@ export async function addIdeaReference(input: { projectId: string; userId: strin
     return inserted;
   });
   return { id: row.id, fileId: row.fileId, learnNote: row.learnNote, createdAt: row.createdAt.toISOString() };
+}
+
+/** Takes the reference off the project, so agents no longer read its note. The stored picture stays (soft delete). */
+export async function removeIdeaReference(ideaReferenceId: string, userId: string): Promise<void> {
+  const row = await findIdeaReference(db, ideaReferenceId);
+  if (!row) throw notFound('Idea reference');
+  await requireProject(db, row.projectId);
+  await db.transaction(async (tx) => {
+    await softDeleteIdeaReference(tx, ideaReferenceId, userId);
+    await appendEvent(tx, {
+      projectId: row.projectId,
+      actorType: 'user',
+      actorUserId: userId,
+      action: 'idea_reference_removed',
+      summary: `Removed an idea reference: ${row.learnNote} (picture kept)`,
+    });
+  });
 }

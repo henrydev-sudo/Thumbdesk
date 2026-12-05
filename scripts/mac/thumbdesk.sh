@@ -157,6 +157,25 @@ ensure_claude() {
 # Builds scripts/mac/cutout.swift into a small program that lifts the subject of a photo
 # with the Vision framework of macOS 14 and later: real cut-outs with no online service.
 # When it cannot be built or does not work on this macOS, cut-outs stay simulated.
+# Runs a command and stops it after a number of seconds (macOS has no `timeout` program).
+# Returns 124 when it had to stop the command.
+run_limited() {
+  local limit="$1" waited=0 pid
+  shift
+  "$@" &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    if [ "$waited" -ge "$limit" ]; then
+      kill -9 "$pid" 2>/dev/null
+      wait "$pid" 2>/dev/null
+      return 124
+    fi
+    sleep 1
+    waited=$((waited + 1))
+  done
+  wait "$pid"
+}
+
 ensure_cutout_tool() {
   local source="$ROOT/scripts/mac/cutout.swift" out="$STATE/bin/thumbdesk-cutout" code
   [ -f "$source" ] || return 0
@@ -171,14 +190,15 @@ ensure_cutout_tool() {
     return 0
   fi
   mkdir -p "$STATE/bin"
-  if ! swiftc -O "$source" -o "$out.new" >"$LOGS/cutout-build.log" 2>&1; then
+  # Both steps have a time limit: a build or a trial that hangs must never keep ThumbDesk from starting.
+  if ! run_limited 300 swiftc -O "$source" -o "$out.new" >"$LOGS/cutout-build.log" 2>&1; then
     rm -f "$out.new"
     touch "$skip"
     log "the cut-out tool did not build (see $LOGS/cutout-build.log); cut-outs stay as they were"
     return 0
   fi
   # A trial run: 0 (cut) and 5 (no subject in this picture) both mean the tool works here.
-  "$out.new" "$ROOT/scripts/mac/icon.png" "$STATE/cutout-trial.png" >/dev/null 2>&1; code=$?
+  run_limited 90 "$out.new" "$ROOT/scripts/mac/icon.png" "$STATE/cutout-trial.png" >/dev/null 2>&1; code=$?
   rm -f "$STATE/cutout-trial.png"
   if [ "$code" = "0" ] || [ "$code" = "5" ]; then
     mv -f "$out.new" "$out"

@@ -25,12 +25,12 @@ export function createFalProvider(options: { credentials: string; cutoutModel: s
         });
         const data = result.data as { image?: { url?: string }; mask_image?: { url?: string } };
         const url = data.mask_image?.url ?? data.image?.url;
-        if (!url) throw new AgentFailure('fal.ai không trả về mask. Chạy lại.');
+        if (!url) throw new AgentFailure('Dịch vụ tách nền không trả về kết quả. Bạn chạy lại.');
         return await fromDataUriOrUrl(url);
       } catch (error) {
         if (error instanceof AgentFailure) throw error;
         console.error('fal.ai cutout failed', error);
-        throw new AgentFailure('Không tách nền được qua fal.ai. Kiểm tra FAL_KEY và mạng rồi chạy lại.');
+        throw new AgentFailure('Không tách nền được: dịch vụ tách nền không trả lời. Bạn kiểm tra mạng rồi chạy lại. Nếu vẫn lỗi, bạn báo người cài ThumbDesk kiểm tra khoá của dịch vụ tách nền.');
       }
     },
   };

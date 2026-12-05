@@ -1,5 +1,5 @@
 import { applyPatch, clampRegion, penLine, provenanceLabel, simplifyPoints, uuidv7, type PenAnchor, type DesignDocument, type DocumentPatch, type Layer, type PatchOp, type LayerChanges, type ProjectBundle, type Region, type SourceImage, type Transform } from '@thumbdesk/shared';
-import { ArrowRight, Clock, Minus, Plus, Redo2, Trash2, Type, Undo2 } from 'lucide-react';
+import { ArrowRight, Clock, History, Minus, Plus, Redo2, Trash2, Type, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { navigate, screenPath } from '@/lib/router';
 import { layerBox } from '@/canvas/render';
@@ -13,7 +13,7 @@ import { errorMessage } from '@/lib/api';
 import { AiTeamPanel } from './ai-team-panel';
 import { defaultCrop, EditorCanvas, isMovable, type CropRect, type LayerMove, type StrokeLook } from './editor-canvas';
 import { brushStroke, cloneStroke, eraserStroke, lassoOutline, outlineCut, outlineShape, RETOUCH_STRENGTHS, retouchStroke, type HandResult, type RetouchStrength } from './hand-tools';
-import { HistoryList } from './history-panel';
+import { HISTORY_OPEN_KEY, HistoryPanel } from './history-panel';
 import { LayerName } from './layer-name';
 import { LayersPanel } from './layers-panel';
 import { buildPhotoLayer, buildTextLayer } from './new-layers';
@@ -123,6 +123,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
   /** What a hand tool needs before it can work, e.g. a selected photo layer. */
   const [notice, setNotice] = useState<string | null>(null);
   const [showDurationLabel, setShowDurationLabel] = useState(() => window.localStorage.getItem(DURATION_LABEL_KEY) === '1');
+  const [showHistory, setShowHistory] = useState(() => window.localStorage.getItem(HISTORY_OPEN_KEY) !== '0');
   const textInput = useRef<HTMLTextAreaElement>(null);
   /** Arrow-key moves in progress: shown live, saved as one change when the keys rest. */
   const nudge = useRef<{ key: string; dx: number; dy: number; timer: number } | null>(null);
@@ -166,6 +167,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
     setNotice(null);
   }, [tool]);
   useEffect(() => window.localStorage.setItem(DURATION_LABEL_KEY, showDurationLabel ? '1' : '0'), [showDurationLabel]);
+  useEffect(() => window.localStorage.setItem(HISTORY_OPEN_KEY, showHistory ? '1' : '0'), [showHistory]);
 
   const edit = useCallback(
     (patch: DocumentPatch, summary: string) => {
@@ -725,6 +727,17 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
         >
           <Clock className="h-3.5 w-3.5" aria-hidden />
         </Button>
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label="Show the history panel"
+          aria-pressed={showHistory}
+          title="Bật hoặc tắt khung History bên cạnh canvas."
+          className={showHistory ? 'text-accent' : undefined}
+          onClick={() => setShowHistory((on) => !on)}
+        >
+          <History className="h-3.5 w-3.5" aria-hidden />
+        </Button>
         <span className="num text-xs text-text-3">1280 × 720</span>
         <span className="h-5 w-px bg-border" aria-hidden />
         {editor.mergingLayerIds.length > 0 ? (
@@ -845,7 +858,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
           )}
         </div>
 
-        <aside className="scrollbar-thin flex w-[250px] shrink-0 flex-col overflow-y-auto border-l border-border bg-surface" aria-label="Layers and history">
+        <aside className="scrollbar-thin flex w-[250px] shrink-0 flex-col overflow-y-auto border-l border-border bg-surface" aria-label="Layers">
           <section className="border-b border-border p-3">
             <h2 className="text-sm font-semibold">Layers</h2>
             <p className="mb-2 text-xs text-text-2">Bấm con mắt để ẩn hoặc hiện một layer. Giữ Shift và bấm để chọn nhiều layer.</p>
@@ -890,14 +903,19 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
               />
             </section>
           )}
-          <section className="p-3">
-            <h2 className="text-sm font-semibold">
-              History · <span className="num">{optionEvents.length}</span> steps
-            </h2>
-            <p className="mb-2 text-xs text-text-2">Mọi bước được lưu lại và đi kèm file xuất để chứng minh quá trình thiết kế.</p>
-            <HistoryList events={optionEvents} isLoading={events.isLoading} error={events.error} onRetry={() => void events.refetch()} meId={bundle.me.id} users={bundle.users} limit={30} />
-          </section>
         </aside>
+
+        {showHistory && (
+          <HistoryPanel
+            events={optionEvents}
+            isLoading={events.isLoading}
+            error={events.error}
+            onRetry={() => void events.refetch()}
+            meId={bundle.me.id}
+            users={bundle.users}
+            onClose={() => setShowHistory(false)}
+          />
+        )}
 
         {doc && editor.version !== null ? (
           <AiTeamPanel projectId={projectId} optionId={option.id} document={doc} version={editor.version} state={agentState.data} isWorking={agentState.isWorking} hasUnsavedEdits={editor.pendingCount > 0} selected={selected} />

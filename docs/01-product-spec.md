@@ -303,9 +303,14 @@ Bố cục từ trái sang phải:
 - **Vùng làm việc (nền xám #222222):** canvas 1280 × 720, thu nhỏ vừa khung. Layer đang
   chọn có khung và 4 tay nắm (layer hình có 8 tay nắm để đổi riêng chiều rộng, chiều cao). Bên dưới là dải "AI options" gồm ba phương án A, B, C để
   chuyển qua lại, và một ô xem trước cỡ điện thoại cập nhật trực tiếp.
-- **Cột Layers và History (250 px):** danh sách layer có nút mắt để ẩn hiện, bấm tên để
-  chọn; mỗi layer ghi nguồn gốc (You, AI cut-out, Your photo). Phía dưới là lịch sử, bước
-  mới nhất ở trên, ghi rõ ai làm.
+- **Cột Layers (250 px):** danh sách layer có nút mắt để ẩn hiện, bấm tên để chọn; mỗi
+  layer ghi nguồn gốc (You, AI cut-out, Your photo). Phía dưới là thuộc tính của layer
+  đang chọn.
+- **Khung History (riêng, mặc định 260 px):** lịch sử, bước mới nhất ở trên, ghi rõ ai làm;
+  cuộn riêng, hiện 100 bước rồi "Show older". Kéo mép trái (hoặc focus mép rồi dùng phím
+  mũi tên) để đổi độ rộng từ 200 đến 520 px, bấm đúp mép để về 260 px. Nút X đóng khung;
+  nút đồng hồ có mũi tên trên thanh công cụ ("Show the history panel") bật lại. Độ rộng và
+  trạng thái mở được nhớ trong trình duyệt. Khung chỉ đọc; lịch sử vẫn append-only.
 - **Cột AI team (348 px):** sáu agent (Idea, Layout, Text, Retouch, Color, Critic), mỗi
   agent một nút Run; nút "Run the whole team"; thẻ đề xuất; các nút gợi ý nhanh; ô chat.
 

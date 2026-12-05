@@ -1,4 +1,5 @@
 import {
+  isSameChannelName,
   uuidv7,
   type Benchmark,
   type Channel,
@@ -14,13 +15,15 @@ import type { z } from 'zod';
 import type { updateProjectRequestSchema } from '@thumbdesk/shared';
 import { db, type DbOrTx } from '../../db/client.js';
 import { env } from '../../env.js';
-import { AppError, notFound } from '../../lib/app-error.js';
+import { notFound } from '../../lib/app-error.js';
 import { softDeleteBenchmarks } from '../agents/agents.queries.js';
 import { appendEvent } from '../history/history.service.js';
 import { loadStandard } from '../standards/standards.service.js';
 import {
   findBenchmarks,
   findChannel,
+  findChannelIdsInUse,
+  findChannels,
   findFirstChannel,
   findIdeaReferences,
   findOptions,
@@ -28,6 +31,7 @@ import {
   findRecentProjects,
   findSourceImagesWithFiles,
   findUsers,
+  insertChannel,
   insertProject,
   updateProjectRow,
   type ChannelRow,
@@ -72,9 +76,31 @@ export async function requireProject(dbx: DbOrTx, projectId: string): Promise<Pr
   return project;
 }
 
+/** The name a channel gets when the very first project is made before any channel exists. */
+const DEFAULT_CHANNEL_NAME = 'My channel';
+
+/** The channel with this name; a name no channel has yet makes a new channel. */
+async function findOrCreateChannel(dbx: DbOrTx, name: string, userId: string): Promise<ChannelRow> {
+  const existing = (await findChannels(dbx)).find((c) => isSameChannelName(c.name, name));
+  return existing ?? insertChannel(dbx, { id: uuidv7(), name: name.trim(), updatedBy: userId });
+}
+
+/** Channels the user's projects are on, by name, to pick from on the Resources screen. */
+export async function listChannelsInUse(): Promise<Channel[]> {
+  const [all, inUse] = await Promise.all([findChannels(db), findChannelIdsInUse(db)]);
+  return all
+    .filter((c) => inUse.includes(c.id))
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map(toChannelDto);
+}
+
+/** A new project continues on the channel of the project worked on last; the user can change it. */
 export async function createProject(userId: string, fileName: string | undefined): Promise<Project> {
-  const channel = await findFirstChannel(db);
-  if (!channel) throw new AppError('CONFLICT', 'No channel set up yet. Run the seed first.');
+  const [latest] = await findRecentProjects(db, 1);
+  const channel =
+    (latest ? await findChannel(db, latest.channelId) : undefined) ??
+    (await findFirstChannel(db)) ??
+    (await insertChannel(db, { id: uuidv7(), name: DEFAULT_CHANNEL_NAME, updatedBy: userId }));
   const row = await insertProject(db, {
     id: uuidv7(),
     channelId: channel.id,
@@ -96,31 +122,47 @@ export async function updateProject(
   changes: z.infer<typeof updateProjectRequestSchema>,
 ): Promise<Project> {
   const project = await requireProject(db, projectId);
-  const { standardId, ...fields } = changes;
-  if (standardId === undefined || standardId === project.standardId) {
+  const { standardId, channelName, ...fields } = changes;
+  const isStandardChange = standardId !== undefined && standardId !== project.standardId;
+  if (!isStandardChange && channelName === undefined) {
     const row = await updateProjectRow(db, projectId, { ...fields, updatedBy: userId });
     return toProjectDto(row);
   }
-  const standard = standardId ? await loadStandard(db, standardId) : null;
-  if (standardId && (!standard || standard.isDeleted)) throw notFound('Standard');
+  const standard = isStandardChange && standardId ? await loadStandard(db, standardId) : null;
+  if (isStandardChange && standardId && (!standard || standard.isDeleted)) throw notFound('Standard');
   const row = await db.transaction(async (tx) => {
-    const wasApproved = project.approvedAt !== null;
+    const channel = channelName === undefined ? null : await findOrCreateChannel(tx, channelName, userId);
+    const newChannel = channel && channel.id !== project.channelId ? channel : null;
+    const wasApproved = isStandardChange && project.approvedAt !== null;
     const updated = await updateProjectRow(tx, projectId, {
       ...fields,
-      standardId,
+      ...(newChannel ? { channelId: newChannel.id } : {}),
+      ...(isStandardChange ? { standardId } : {}),
       // Scores on another standard no longer count, so neither does an approval made with them.
       ...(wasApproved ? { approvedAt: null, approvedBy: null, approvedOptionId: null, approvedDocumentVersion: null } : {}),
       updatedBy: userId,
     });
-    // The pictures scored for the old topic go; the research agent scores the new topic's.
-    await softDeleteBenchmarks(tx, projectId);
-    await appendEvent(tx, {
-      projectId,
-      actorType: 'user',
-      actorUserId: userId,
-      action: 'standard_chosen',
-      summary: `${standard ? `Chose topic standard "${standard.name}" (v${standard.version})` : 'Removed the topic standard (scored on rubric v1)'}${wasApproved ? '; approval cleared, score again' : ''}`,
-    });
+    if (newChannel) {
+      // Agents and the ownership statement use the channel name, so the change is on record.
+      await appendEvent(tx, {
+        projectId,
+        actorType: 'user',
+        actorUserId: userId,
+        action: 'channel_chosen',
+        summary: `Set the channel to "${newChannel.name}"`,
+      });
+    }
+    if (isStandardChange) {
+      // The pictures scored for the old topic go; the research agent scores the new topic's.
+      await softDeleteBenchmarks(tx, projectId);
+      await appendEvent(tx, {
+        projectId,
+        actorType: 'user',
+        actorUserId: userId,
+        action: 'standard_chosen',
+        summary: `${standard ? `Chose topic standard "${standard.name}" (v${standard.version})` : 'Removed the topic standard (scored on rubric v1)'}${wasApproved ? '; approval cleared, score again' : ''}`,
+      });
+    }
     return updated;
   });
   return toProjectDto(row);

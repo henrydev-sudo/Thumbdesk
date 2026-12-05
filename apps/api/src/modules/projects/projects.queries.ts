@@ -54,6 +54,23 @@ export async function findChannel(db: DbOrTx, id: string): Promise<ChannelRow | 
   return row;
 }
 
+/** All channels, oldest first. There are few: one per YouTube channel the team works on. */
+export async function findChannels(db: DbOrTx): Promise<ChannelRow[]> {
+  return db.select().from(channels).orderBy(asc(channels.createdAt), asc(channels.id));
+}
+
+export async function insertChannel(db: DbOrTx, row: typeof channels.$inferInsert): Promise<ChannelRow> {
+  const [inserted] = await db.insert(channels).values(row).returning();
+  if (!inserted) throw new Error('Channel insert failed');
+  return inserted;
+}
+
+/** Channels that a project the user still has is on. */
+export async function findChannelIdsInUse(db: DbOrTx): Promise<string[]> {
+  const rows = await db.selectDistinct({ channelId: projects.channelId }).from(projects).where(isNull(projects.deletedAt));
+  return rows.map((r) => r.channelId);
+}
+
 export async function findUsers(db: DbOrTx): Promise<Array<typeof users.$inferSelect>> {
   return db.select().from(users).orderBy(asc(users.createdAt));
 }

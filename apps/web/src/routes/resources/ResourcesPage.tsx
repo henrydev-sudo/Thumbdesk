@@ -7,7 +7,7 @@ import { latestRun, useAgentState, useRunAgent, useRunTeam } from '@/data/use-ag
 import { AgentCard, agentStatus } from '@/components/agent-card';
 import { Button } from '@/components/ui/button';
 import { Banner, SkeletonRows } from '@/components/ui/feedback';
-import { DescribeCard, type DescribeDraft } from './describe-card';
+import { DescribeCard, draftChanges, savedDraft, type DescribeDraft } from './describe-card';
 import { IdeaReferencesCard } from './idea-references-card';
 import { SourceImagesCard } from './source-images-card';
 import { TopicStandardCard } from './topic-standard-card';
@@ -17,7 +17,7 @@ const STEP_AGENTS = TEAMS.create;
 
 export function ResourcesPage({ bundle }: { bundle: ProjectBundle }) {
   const projectId = bundle.project.id;
-  const [draft, setDraft] = useState<DescribeDraft>({ description: bundle.project.description, videoTitle: bundle.project.videoTitle });
+  const [draft, setDraft] = useState<DescribeDraft>(() => savedDraft(bundle));
   const agentState = useAgentState(projectId);
   const runAgent = useRunAgent(projectId);
   const runTeam = useRunTeam(projectId);
@@ -35,9 +35,7 @@ export function ResourcesPage({ bundle }: { bundle: ProjectBundle }) {
 
   /** Saves any unsaved text first, so the Brief agent reads what the user sees. */
   const saveDraft = async () => {
-    const changes: Partial<DescribeDraft> = {};
-    if (draft.description !== bundle.project.description) changes.description = draft.description;
-    if (draft.videoTitle !== bundle.project.videoTitle) changes.videoTitle = draft.videoTitle;
+    const changes = draftChanges(draft, savedDraft(bundle));
     if (Object.keys(changes).length > 0) await update.mutateAsync(changes);
   };
 

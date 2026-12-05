@@ -1,9 +1,10 @@
-import type { IdeaReference, LayerKind, Project, SourceImage } from '@thumbdesk/shared';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import type { Channel, IdeaReference, LayerKind, Project, SourceImage } from '@thumbdesk/shared';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, uploadBinary } from '@/lib/api';
 import { keys } from '@/data/keys';
 
-export type ProjectFields = Partial<Pick<Project, 'description' | 'videoTitle' | 'fileName' | 'standardId'>>;
+/** `channelName` sets the project's channel by name; a name not used before makes a new channel. */
+export type ProjectFields = Partial<Pick<Project, 'description' | 'videoTitle' | 'fileName' | 'standardId'>> & { channelName?: string };
 
 export function useUpdateProject(projectId: string) {
   const queryClient = useQueryClient();
@@ -12,8 +13,14 @@ export function useUpdateProject(projectId: string) {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: keys.project(projectId) });
       void queryClient.invalidateQueries({ queryKey: keys.projects });
+      void queryClient.invalidateQueries({ queryKey: keys.channels });
     },
   });
+}
+
+/** Channels other projects are on, offered as suggestions in the Channel field. */
+export function useChannels() {
+  return useQuery({ queryKey: keys.channels, queryFn: () => api.get<Channel[]>('/channels') });
 }
 
 export function uploadSourceImage(projectId: string, layerKind: LayerKind, file: File, onProgress: (f: number) => void): Promise<SourceImage> {

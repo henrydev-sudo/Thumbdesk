@@ -14,6 +14,11 @@ export type User = z.infer<typeof userSchema>;
 export const channelSchema = z.object({ id, name: z.string(), youtubeChannelId: z.string().nullable(), styleNotes: z.string() });
 export type Channel = z.infer<typeof channelSchema>;
 
+/** Channels are matched by name: surrounding spaces and letter case do not make a new channel. */
+export function isSameChannelName(a: string, b: string): boolean {
+  return a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
 export const briefSchema = z.object({
   emotion: z.string(),
   maxWords: z.number().int().min(1).max(10),
@@ -392,6 +397,8 @@ export const updateProjectRequestSchema = z
     description: z.string().max(2000),
     videoTitle: z.string().max(100),
     youtubeVideoId: z.string().max(32).nullable(),
+    /** The project's YouTube channel, by name. A name not used before makes a new channel. */
+    channelName: z.string().trim().min(1, 'Nhập tên kênh').max(80),
     /** Choosing another topic standard makes earlier scores out of date. */
     standardId: z.string().uuid().nullable(),
   })

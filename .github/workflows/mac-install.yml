@@ -1,0 +1,36 @@
+# Runs the Mac installer on a real Mac: install, restart after a crash, self-update, and a
+# reinstall over an old version still running in a Terminal window.
+name: Mac install
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'scripts/**'
+      - '.github/workflows/mac-install.yml'
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # GitHub's Macs cannot run Docker, so PostgreSQL comes from Homebrew and `docker` is a
+      # stand-in that says "running". The role and database are those of .env.example.
+      - name: PostgreSQL 16 and a stand-in for Docker
+        run: |
+          brew install postgresql@16
+          brew services start postgresql@16
+          PG="$(brew --prefix postgresql@16)/bin"
+          for _ in $(seq 1 30); do "$PG/pg_isready" -q && break; sleep 2; done
+          "$PG/psql" -d postgres -c "CREATE ROLE thumbdesk LOGIN PASSWORD 'thumbdesk'" -c "CREATE DATABASE thumbdesk OWNER thumbdesk"
+          mkdir -p "$RUNNER_TEMP/bin"
+          printf '%s\n' '#!/bin/bash' 'case "$*" in "compose ps"*) echo postgres ;; esac' 'exit 0' > "$RUNNER_TEMP/bin/docker"
+          chmod +x "$RUNNER_TEMP/bin/docker"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Install, update and reinstall
+        timeout-minutes: 35
+        run: /bin/bash scripts/mac/test-install.sh "$RUNNER_TEMP/THUMBDESK"

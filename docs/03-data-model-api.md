@@ -15,6 +15,8 @@ type Provenance = {
   agentId?: AgentId;        // khi agent tạo hoặc sửa
   approvedByUserId?: string;// người đã bấm Keep
   note?: string;            // "AI cut-out", "AI resized"
+  editedBy?: ('user' | AgentId)[]; // ai đã sửa layer sau khi tạo, theo thứ tự; máy chủ ghi
+  copyOf?: string;          // id layer gốc khi layer là bản nhân bản; máy chủ ghi
 };
 
 type LayerBase = {
@@ -27,16 +29,48 @@ type LayerBase = {
   provenance: Provenance;
 };
 
-type ImageLayer = LayerBase & { kind: 'image'; fileId: string; maskFileId?: string };
+// Sửa tay trên ảnh là dữ liệu của layer, tính theo đơn vị riêng của layer (điểm ảnh của file
+// gốc, trước transform); file ảnh không đổi. Thứ tự vẽ: mask cắt nền → smooths → clones → cuts.
+// points là dãy x, y nối tiếp. Mỗi loại nét trên một layer tối đa 120 nét, mỗi nét tối đa 240 điểm.
+// Đủ số thì server gộp các nét vào một file mới (merge-edits, mục 3): layer ảnh giữ fileId gốc
+// và trỏ editedFileId vào ảnh đã gộp (đã có mask và các nét cũ, nên không áp mask lại);
+// layer chữ, hình, nét vẽ thành layer ảnh cùng id, tên, vị trí trong danh sách và provenance.
+type Cut =
+  | { type: 'stroke'; points: number[]; width: number }      // một nét tẩy
+  | { type: 'area'; points: number[]; isKept: boolean };      // vùng khép kín: giữ phần trong, hoặc xoá phần trong
+type Smooth = { points: number[]; width: number; blur: number }; // một nét làm mịn
+// Một nét sao chép (Retouch, Clone): dọc nét, ảnh hiện phần ảnh cách đó dx, dy điểm ảnh (số nguyên).
+// Các nét liền nhau cùng dx, dy dùng chung một bản chụp của ảnh.
+type Clone = { points: number[]; width: number; dx: number; dy: number };
+type ImageLayer = LayerBase & { kind: 'image'; fileId: string; maskFileId?: string; editedFileId?: string; cuts?: Cut[]; smooths?: Smooth[]; clones?: Clone[] };
 type TextLayer = LayerBase & {
   kind: 'text'; text: string; fontFamily: string; fontSize: number; fill: string;
   strokeColor?: string; strokeWidth?: number; shadow?: { color: string; blur: number; x: number; y: number };
+  cuts?: Cut[];                        // phần xoá tay, đơn vị là cỡ chữ (1 = fontSize), nên đi theo khi đổi cỡ
+  align?: 'left' | 'center' | 'right'; // mặc định left
+  letterSpacing?: number;              // -20..200, đơn vị thiết kế
+  lineHeight?: number;                 // 0.6..3 lần cỡ chữ, mặc định 1.12
+};
+// Hình vẽ. Hình lấp đầy hộp width × height (đơn vị riêng của layer, trước transform); mũi tên
+// chỉ từ cạnh trái sang cạnh phải, hướng là rotation. Đổi cỡ là đổi width và height, không đổi scale.
+type ShapeLayer = LayerBase & {
+  kind: 'shape'; shape: 'rectangle' | 'ellipse' | 'arrow' | 'polygon'; width: number; height: number;
+  isFilled: boolean; fill: string; strokeColor: string; strokeWidth: number; // 0 = không viền
+  points?: number[]; // chỉ với polygon: các đỉnh, mỗi toạ độ là phần của hộp (0..1)
+  cuts?: Cut[];      // phần xoá tay, toạ độ là phần của hộp (x theo width, y theo height)
+};
+// Nét cọ vẽ tay. Nét tẩy (isEraser) chỉ xoá các nét đứng trước nó trong cùng layer.
+type PaintLayer = LayerBase & {
+  kind: 'paint'; width: number; height: number;
+  strokes: { points: number[]; width: number; color: string; isEraser: boolean }[];
+  cuts?: Cut[];      // vùng cắt bằng Lasso hoặc Pen; nét Eraser là strokes
 };
 type AdjustmentLayer = LayerBase & {
   kind: 'adjustment'; brightness: number; contrast: number; saturation: number; hue: number;
+  region?: { x: number; y: number; width: number; height: number }; // có: chỉ đổi vùng này; không: cả canvas
 };
 type GroupLayer = LayerBase & { kind: 'group'; children: Layer[] };
-type Layer = ImageLayer | TextLayer | AdjustmentLayer | GroupLayer;
+type Layer = ImageLayer | TextLayer | ShapeLayer | PaintLayer | AdjustmentLayer | GroupLayer;
 
 type DesignDocument = { width: 1280; height: 720; layers: Layer[] }; // layers[0] nằm trên cùng
 ```
@@ -44,24 +78,39 @@ type DesignDocument = { width: 1280; height: 720; layers: Layer[] }; // layers[0
 `DocumentPatch` là danh sách thao tác nhỏ: `addLayer`, `removeLayer`, `updateLayer`,
 `reorderLayer`. Thao tác tay và đề xuất của agent dùng chung một kiểu patch.
 
+Nhân bản: `addLayer` nhận thêm `copyOf` (id của layer gốc). Máy chủ so layer mới với layer
+gốc, chỉ cho khác `id`, `name`, `transform`, `isVisible`, `isLocked`; khác nội dung thì trả
+`VALIDATION_FAILED`. Bản sao hợp lệ nhận `provenance` của layer gốc cộng `editedBy: user` và
+`copyOf` (id layer gốc), nên bản sao của layer agent vẫn ghi là của agent. `addLayer` không có `copyOf` luôn được ghi
+là của người dùng, và không được mang mask hay trỏ tới file ngoài ảnh gốc của dự án.
+
 ## 2. Bảng
 
 | Bảng | Cột chính | Ghi chú |
 |---|---|---|
-| `channels` | `name`, `youtube_channel_id`, `style_notes` | Kênh đang làm thumbnail |
-| `projects` | `channel_id`, `file_name`, `description`, `video_title`, `youtube_video_id`, `brief` (jsonb), `selected_option_id`, `approved_at`, `approved_by` | Một dự án là một thumbnail |
+| `channels` | `name`, `youtube_channel_id`, `style_notes`, `identity` (jsonb: `{ fontFamily, textFill, textStroke, accentColor, maxWords, textCase, notes }`, null khi không lưu), `default_standard_id` | Kênh đang làm thumbnail, nhận diện thiết kế đã lưu và chủ đề dùng lần gần nhất |
+| `projects` | `channel_id`, `file_name`, `description`, `video_title`, `youtube_video_id`, `standard_id`, `template_id`, `brief` (jsonb), `selected_option_id`, `approved_at`, `approved_by` | Một dự án là một thumbnail. `standard_id` null nghĩa là bộ tiêu chí mặc định v1. `template_id` null nghĩa là Idea agent chọn mẫu cho từng phương án |
+| `standards` | `name`, `description`, `deleted_at` | Bộ tiêu chuẩn của một chủ đề |
+| `standard_versions` | `standard_id`, `version`, `criteria` (jsonb: 3 đến 12 × `{ id, label, max, guidance, high, low, fixAgent }`, tổng `max` = 100; `id` là id của tiêu chí có sẵn hoặc `custom_…` cho tiêu chí viết riêng; `fixAgent` là `layout` \| `text` \| `color` \| `retouch` \| null; phiên bản lưu trước khi có danh sách linh hoạt giữ 8 id mặc định và không có `label`, `fixAgent`: khi đọc lấy từ tiêu chí có sẵn cùng id; `high` và `low` là hai đầu thang điểm, trống ở phiên bản cũ), `analysis_id` (có khi tiêu chí do Research agent đề xuất và người dùng giữ; `updated_by` là người duyệt) | Không sửa, không xoá (trigger chặn). Lưu tiêu chí mới là thêm một phiên bản |
+| `standard_references` | `standard_id`, `file_id`, `label`, `channel_title`, `view_count`, `ctr_bp`, `deleted_at` | Ảnh tham chiếu người dùng tải lên; kênh, lượt xem, CTR không bắt buộc |
+| `standard_templates` | `standard_id`, `name`, `note` (khi nào dùng), `layout` (jsonb: `{ text: { x, y, width, align, fontSize }, character, prop, band, textStyle }`; khung ảnh là `{ x, y, width, height }` hoặc null), `guide` (jsonb: `{ text, character, prop, background }`, phần nào đặt gì; null ở mẫu cũ), `origin` (`user` \| `agent`, không đổi), `status` (`proposed` \| `kept` \| `discarded`; chỉ `kept` được dùng), `decided_by`, `decided_at`, `analysis_id`, `source_reference_id` (thumbnail chuẩn agent đọc bố cục), `deleted_at` | Mẫu thiết kế của chủ đề, tối đa 12 mẫu đang dùng. Chỉ có bố cục, kiểu chữ và mô tả, không có ảnh hay nội dung chữ. Không theo phiên bản tiêu chí |
+| `standard_analyses` | `standard_id`, `status` (`running` \| `done` \| `failed`), `is_simulated`, `reference_ids` (jsonb: các thumbnail agent đã xem), `based_on_version_id`, `summary`, `criteria` (jsonb: cả danh sách tiêu chí đề xuất kèm `reason`; null khi không đề xuất), `removed_criteria` (jsonb: `{ id, label, reason }` của các tiêu chí đề xuất bỏ), `criteria_decision` (`kept` \| `discarded`), `criteria_decided_by`, `criteria_decided_at`, `error_message`, `started_at`, `finished_at` | Mỗi lần Research agent đọc thumbnail chuẩn của một chủ đề. Mẫu nó đề xuất là các dòng `standard_templates` trỏ về đây |
 | `files` | `storage_key`, `mime_type`, `byte_size`, `sha256`, `width`, `height` | Mọi file nhị phân. Không sửa, không ghi đè |
-| `source_images` | `project_id`, `file_id`, `layer_kind` (`character` \| `background` \| `prop`), `original_file_name`, `cutout_file_id`, `mask_file_id` | Ảnh gốc và kết quả tách nền |
-| `benchmarks` | `project_id`, `source` (`tubeiq` \| `own_channel`), `label`, `thumbnail_file_id`, `metric_kind` (`views_multiple` \| `ctr`), `metric_value_bp`, `score_total` | Chỉ số lưu dạng số nguyên phần vạn |
-| `idea_references` | `project_id`, `file_id`, `learn_note` (bắt buộc) | Mẫu ý tưởng |
+| `source_images` | `project_id`, `file_id`, `layer_kind` (`character` \| `background` \| `prop` \| `graphic`; graphic không bao giờ bị cắt nền), `original_file_name`, `cutout_file_id`, `mask_file_id` | Ảnh gốc và kết quả tách nền |
+| `benchmarks` | `project_id`, `source` (`standard`; `tubeiq` \| `own_channel` là dòng cũ), `label`, `thumbnail_file_id`, `metric_kind` (`views_multiple` \| `ctr`, null khi chưa nhập), `metric_value_bp`, `score_total`, `criteria` (jsonb: điểm từng tiêu chí), `standard_version_id`, `standard_reference_id`, `channel_title`, `view_count`, `is_simulated` | Ảnh tham chiếu của chủ đề đã được chấm cho dự án. Chỉ số lưu dạng số nguyên phần vạn. `is_simulated` đánh dấu điểm của agent giả |
+| `idea_references` | `project_id`, `file_id`, `learn_note` (có thể trống), `youtube_video_id`, `title`, `channel_title`, `idea` (jsonb: bảng ý tưởng Idea agent đọc) | Mẫu ý tưởng. Điểm theo các tiêu chí của dự án nằm ở `benchmarks` (`source = 'idea'`, `idea_reference_id`) |
+| `feed_videos` | `project_id`, `youtube_video_id` (một video một lần mỗi dự án, chỉ tính hàng chưa xoá), `title`, `channel_title`, `thumbnail_file_id`, `view_count`, `published_at`, `source_url`, `deleted_at` | Video trong Feed test của màn Evaluate, lấy từ link video hoặc link kênh người dùng dán. Thumbnail được tải một lần và lưu thành file |
 | `design_options` | `project_id`, `label` (`A` \| `B` \| `C`), `document` (jsonb), `document_version` | Ba phương án |
+| `merged_pictures` | `project_id`, `option_id`, `layer_id`, `layer_kind` (`image` \| `text` \| `shape` \| `paint`, loại layer trước khi gộp), `from_file_id` (ảnh layer đang hiện trước khi gộp; trống với chữ, hình, nét vẽ), `mask_file_id`, `result_file_id`, `marks_merged` | Mỗi lần gộp nét sửa tay thành file mới. File cũ không đổi. Thiết kế chỉ trỏ được tới `result_file_id` qua lần gộp ghi ở đây; thao tác tay không đặt được `editedFileId` hay thêm layer bằng file này |
 | `design_events` | `option_id`, `seq`, `actor_type` (`user` \| `agent`), `actor_user_id`, `agent_id`, `action`, `summary`, `patch` (jsonb), `approved_by`, `prev_hash`, `hash` | Chỉ thêm, không sửa, không xoá |
-| `agent_runs` | `project_id`, `agent_id`, `status` (`idle` \| `running` \| `done` \| `failed`), `input` (jsonb), `output` (jsonb), `proposal` (jsonb), `decision` (`kept` \| `discarded`), `decided_by`, `error_message`, `started_at`, `finished_at` | Mỗi lần agent chạy |
-| `evaluations` | `option_id`, `document_version`, `rubric_version`, `criteria` (jsonb), `total` | Mỗi lần chấm là một dòng mới |
-| `ab_tests` | `project_id`, `method` (`take_turns` \| `youtube_test`), `option_a_id`, `option_b_id`, `duration_days`, `status`, `started_at`, `finished_at`, `winner_option_id` | |
+| `agent_runs` | `project_id`, `agent_id`, `status` (`idle` \| `running` \| `done` \| `failed`), `input` (jsonb), `output` (jsonb), `proposal` (jsonb), `decision` (`kept` \| `discarded`), `decided_by`, `error_message`, `started_at`, `finished_at`, `lesson_ids` (jsonb: các bài học có trong prompt của lần chạy), `settings_version` (version của `agent_settings` lúc chạy; 0 là cài đặt gốc; null ở lần chạy cũ) | Mỗi lần agent chạy |
+| `agent_settings` | `agent_id`, `version` (duy nhất theo agent), `mode` (`auto` \| `real` \| `simulated`), `text_model`, `image_model`, `instructions`, `examples` (jsonb: `{ situation, goodAnswer }[]`, tối đa 8), `prompt_overrides` (jsonb: id khung lệnh → bản sửa; thiếu id là dùng khung gốc) | Cài đặt của từng agent ở trang Agents. Chỉ thêm, không sửa; version cao nhất đang có hiệu lực |
+| `agent_lessons` | `channel_id` hoặc `standard_id` (đúng một trong hai, có ràng buộc trong cơ sở dữ liệu), `agent_id` (null là mọi agent thiết kế), `text`, `evidence`, `origin` (`agent` \| `user`), `status` (`proposed` \| `kept` \| `discarded`), `decided_by`, `decided_at`, `source_project_id`, `source_run_id`, `deleted_at` | Bài học của vòng học (`docs/02`, mục 8). Chỉ bài `kept` chưa cho nghỉ mới vào prompt. Không sửa nội dung; cho nghỉ bằng xoá mềm |
+| `evaluations` | `option_id`, `document_version`, `rubric_version`, `standard_version_id`, `criteria` (jsonb), `total` | Mỗi lần chấm là một dòng mới. Điểm chỉ còn hiệu lực khi `document_version` và `standard_version_id` khớp với hiện tại |
+| `ab_tests` | `project_id`, `method` (`take_turns` \| `youtube_test`), `option_a_id`, `option_b_id`, `option_c_id`, `duration_days`, `status`, `is_simulated`, `started_at`, `finished_at`, `winner_option_id`, `results_entered_at` | |
+| `ab_test_arms` | `ab_test_id`, `option_id`, `image_file_id`, `watch_time_share_bp`, `impressions`, `ctr_bp` | YouTube test: ảnh cho từng phương án và kết quả người dùng nhập |
 | `ab_test_days` | `ab_test_id`, `day`, `option_id`, `impressions`, `ctr_bp`, `watch_time_share_bp` | Số liệu từng ngày |
-| `exports` | `project_id`, `option_id`, `psd_options` (jsonb), `selected_files` (jsonb), `manifest` (jsonb), `zip_file_id`, `status` | Mỗi lần xuất |
-| `channel_uploads` | `project_id`, `export_id`, `youtube_video_id`, `status`, `error_message` | Đặt thumbnail lên video |
+| `exports` | `project_id`, `option_id`, `psd_options` (jsonb), `youtube_options` (jsonb: `sizes`, `formats`, `target`), `selected_files` (jsonb), `composite_file_id`, `hd_composite_file_id`, `manifest` (jsonb), `zip_file_id`, `status` | Mỗi lần xuất |
 
 `design_events.hash` = sha256 của (`prev_hash` + nội dung dòng). Nhờ vậy sửa một dòng cũ
 sẽ làm sai toàn bộ chuỗi phía sau và phát hiện được.
@@ -81,11 +130,40 @@ qua Zod. Tiền tố `/api`.
 |---|---|---|
 | POST | `/projects` | Tạo dự án |
 | GET | `/projects/:id` | Lấy dự án kèm tài nguyên |
-| PATCH | `/projects/:id` | Sửa mô tả, tiêu đề, video |
+| PATCH | `/projects/:id` | Sửa mô tả, tiêu đề, video, `channelId` (chọn kênh đã lưu), `standardId` (đổi chủ đề: xoá điểm ảnh tham chiếu cũ, bỏ duyệt nếu đã duyệt, ghi lịch sử; kênh nhớ chủ đề này), `templateId` (mẫu của chủ đề dự án đang dùng, hoặc `null` để Idea agent chọn; mẫu của chủ đề khác trả 404; ghi lịch sử `template_chosen`) |
+| GET | `/channels` | Các kênh để chọn: kênh đang có dự án và kênh đã lưu nhận diện |
+| POST | `/channels` | Thêm kênh: `{ name, identity }`, `identity: null` là không lưu nhận diện; trùng tên trả 409 |
+| PATCH | `/channels/:id` | Sửa tên, lưu, đổi hoặc bỏ (`null`) nhận diện |
 | POST | `/projects/:id/source-images` | Tải ảnh gốc (multipart), tham số `layerKind` |
+| PATCH | `/source-images/:id` | `{ layerKind }`: chuyển ảnh sang vùng khác; file gốc không đổi, vùng đầy trả 409, ghi lịch sử `source_image_moved` |
 | DELETE | `/source-images/:id` | Gỡ ảnh khỏi dự án (xoá mềm, file gốc vẫn giữ) |
-| POST | `/projects/:id/idea-references` | Thêm mẫu ý tưởng, bắt buộc `learnNote` |
-| GET | `/projects/:id/benchmarks` | Danh sách thumbnail đối chiếu |
+| POST | `/projects/:id/idea-references` | Thêm mẫu ý tưởng: `{ fileId }` (ảnh đã tải lên) hoặc `{ url }` (link YouTube, máy chủ tự lấy thumbnail), `learnNote` không bắt buộc |
+| GET | `/projects/:id/feed-videos` | Video trong Feed test, theo thứ tự thêm |
+| POST | `/projects/:id/feed-videos` | `{ url }`: link video thêm một video (tên lấy qua oEmbed); link kênh (`@ten`, `/channel/UC…`, `/c/…`, `/user/…`) thêm tối đa 12 video mới nhất từ feed công khai của kênh, không lấy Shorts. Trả `{ added, alreadyIn, failed, channelTitle }`. Tối đa 60 video mỗi dự án |
+| DELETE | `/projects/:id/feed-videos` | Gỡ hết video khỏi Feed test (xoá mềm) |
+| DELETE | `/feed-videos/:id` | Gỡ một video (xoá mềm) |
+| GET | `/projects/:id/benchmarks` | Ảnh tham chiếu đã chấm của dự án |
+
+**Bộ tiêu chuẩn theo chủ đề**
+
+| Phương thức | Đường dẫn | Việc |
+|---|---|---|
+| GET | `/standards` | Danh sách chủ đề (phiên bản mới nhất, số ảnh) |
+| POST | `/standards` | `{ name, description? }`; tạo phiên bản 1 từ điểm mặc định |
+| GET | `/standards/:id` | Chủ đề ở phiên bản mới nhất, kèm ảnh tham chiếu và mẫu thiết kế |
+| PATCH | `/standards/:id` | Đổi tên, mô tả |
+| DELETE | `/standards/:id` | Bỏ khỏi danh sách (xoá mềm) |
+| POST | `/standards/:id/versions` | `{ criteria }`: 3 đến 12 tiêu chí, mỗi tiêu chí một lần và ít nhất 1 điểm, tổng 100; id phải là tiêu chí có sẵn hoặc `custom_…` kèm `label`; thêm một phiên bản |
+| POST | `/standards/:id/references` | `{ fileId, label, channelTitle?, viewCount?, ctrBp? }`; ảnh tải trước qua `POST /files` |
+| GET | `/standards/:id/analysis` | Lần Research agent đọc thumbnail chuẩn gần nhất (hoặc `null`): trạng thái, tóm tắt, tiêu chí đề xuất, quyết định, và `proposedTemplates` (mọi mẫu của chủ đề còn chờ duyệt) |
+| POST | `/standards/:id/analyses` | Cho Research agent đọc tối đa 6 thumbnail chuẩn có kết quả tốt nhất; chạy nền, giao diện hỏi lại mỗi 1,5 giây. Chưa có ảnh trả 400; đang đọc trả 409 `AGENT_BUSY` |
+| POST | `/standard-analyses/:id/criteria-decision` | `{ decision: 'kept' \| 'discarded' }`; `kept` lưu tiêu chí đề xuất thành phiên bản mới có `analysis_id`; đã quyết rồi trả 409 `PROPOSAL_ALREADY_DECIDED` |
+| POST | `/standard-templates/:id/decision` | `{ decision }` cho một mẫu agent đề xuất; `kept` đưa mẫu vào dùng (đủ 12 mẫu trả 409); mẫu không ở trạng thái chờ trả 409 |
+| POST | `/standards/:id/templates` | `{ from: 'starter', starter }` (một trong sáu bố cục có sẵn) hoặc `{ from: 'design', optionId, name }` (bố cục và kiểu chữ của một phương án); quá 12 mẫu trả 409 |
+| PATCH | `/standard-templates/:id` | Sửa `name`, `note`, `layout`, `guide` |
+| DELETE | `/standard-templates/:id` | Bỏ mẫu khỏi chủ đề (xoá mềm) |
+| PATCH | `/standard-references/:id` | Sửa tên, kênh, lượt xem, CTR |
+| DELETE | `/standard-references/:id` | Bỏ ảnh khỏi chủ đề (file vẫn giữ) |
 
 **Agent**
 
@@ -95,7 +173,21 @@ qua Zod. Tiền tố `/api`.
 | POST | `/projects/:id/team-runs` | Chạy cả đội: `{ team: 'create' \| 'design' \| 'fix' \| 'export' }` |
 | GET | `/agent-runs/:id` | Trạng thái và kết quả |
 | POST | `/agent-runs/:id/decision` | `{ decision: 'kept' \| 'discarded' }`; `kept` áp patch và ghi lịch sử |
-| POST | `/projects/:id/chat` | `{ message }` → chọn agent, tạo một lần chạy |
+| POST | `/projects/:id/chat` | `{ message, optionId, layerId? }` → chọn agent, tạo một lần chạy. `layerId` là layer người dùng đang chọn: tên và id của nó được ghi vào yêu cầu gửi agent và vào dòng lịch sử; id không có trong thiết kế thì bỏ qua |
+
+**Bài học**
+
+| Phương thức | Đường dẫn | Việc |
+|---|---|---|
+| GET | `/projects/:id/lessons` | Bài học của kênh và chủ đề của dự án: `inUse`, `proposed`, và `scopes` (nơi có thể thêm bài học). Mỗi bài kèm số lần dùng, số đề xuất được giữ và bị bỏ |
+| POST | `/projects/:id/lessons` | Người dùng tự viết: `{ scope: 'channel' \| 'topic', agentId?, text }` (8–240 ký tự); dùng ngay; đủ 30 bài trả 409 |
+| POST | `/lessons/:id/decision` | `{ decision: 'kept' \| 'discarded' }` cho bài coach đề xuất; đã quyết rồi trả 409 `PROPOSAL_ALREADY_DECIDED` |
+| DELETE | `/lessons/:id` | Cho một bài học nghỉ (xoá mềm) |
+| GET | `/agents` | Mọi agent: cài đặt đang dùng, `isReal` và lý do, model mặc định, khung lệnh đã gửi, số lần chạy, giữ, bỏ, lỗi |
+| GET | `/agents/:agentId/activity` | 20 lần chạy gần nhất (đề xuất, quyết định, version cài đặt), bài học agent đọc, các version đã lưu |
+| PUT | `/agents/:agentId/settings` | `{ baseVersion, mode, textModel, imageModel, instructions, examples, promptOverrides }`; lưu thành version mới; id khung của agent khác trả 400; `baseVersion` cũ trả 409 `CONFLICT`; agent làm bằng code trả 400 |
+
+Coach agent chạy qua `POST /projects/:id/agent-runs` với `{ agentId: 'coach' }`.
 
 **Thiết kế**
 
@@ -103,6 +195,7 @@ qua Zod. Tiền tố `/api`.
 |---|---|---|
 | GET | `/design-options/:id` | Lấy thiết kế và phiên bản |
 | POST | `/design-options/:id/patches` | Áp thao tác tay: `{ baseVersion, patch, summary }`; ghi lịch sử |
+| POST | `/design-options/:id/layers/:layerId/merge-edits` | `{ baseVersion }`. Server vẽ layer cùng các nét sửa tay thành file PNG mới (ảnh: cỡ gốc; chữ, hình, nét vẽ: gấp đôi cỡ thiết kế, cắt sát phần có hình), ghi `merged_pictures` và một dòng lịch sử |
 | POST | `/design-options/:id/undo` | Hoàn tác bước cuối |
 | GET | `/design-options/:id/events` | Lịch sử, phân trang |
 | POST | `/projects/:id/select-option` | Chọn phương án đang làm |
@@ -116,26 +209,27 @@ tải lại rồi áp lại.
 |---|---|---|
 | POST | `/design-options/:id/evaluations` | Chấm điểm (chạy `critic`) |
 | GET | `/design-options/:id/evaluations/latest` | Điểm mới nhất |
-| POST | `/projects/:id/approve` | Duyệt để xuất; lỗi `SCORE_BELOW_THRESHOLD` nếu dưới 75 |
-| POST | `/projects/:id/ab-tests` | Bắt đầu test: `{ method, optionAId, optionBId, durationDays }` |
+| POST | `/projects/:id/approve` | Duyệt để xuất; lỗi `SCORE_BELOW_THRESHOLD` nếu dưới 75, `SCORE_SIMULATED` nếu điểm do critic giả lập chấm |
+| POST | `/projects/:id/ab-tests` | Bắt đầu test: `{ method, optionAId, optionBId, optionCId?, durationDays, compositeFileIds? }`; YouTube test lỗi `SCORE_BELOW_THRESHOLD` nếu có phương án dưới 75 |
 | GET | `/ab-tests/:id` | Trạng thái và số liệu từng ngày |
-| POST | `/ab-tests/:id/stop` | Dừng test |
+| POST | `/ab-tests/:id/stop` | Dừng test (YouTube test: huỷ, không có bản thắng) |
+| POST | `/ab-tests/:id/results` | YouTube test: `{ results: [{ optionId, watchTimeShareBp, impressions?, ctrBp? }], winnerOptionId }` |
+| GET | `/ab-tests/:id/images/:optionId` | Tải JPG của một phương án để đưa vào YouTube Studio |
 
-**Xuất và đăng**
+**Xuất**
 
 | Phương thức | Đường dẫn | Việc |
 |---|---|---|
-| POST | `/projects/:id/exports` | `{ selectedFiles, psdOptions }`; lỗi `PROJECT_NOT_APPROVED` nếu chưa duyệt |
+| POST | `/projects/:id/exports` | `{ selectedFiles, psdOptions, youtubeOptions, compositeFileId, hdCompositeFileId?, psdFileId? }`; lỗi `PROJECT_NOT_APPROVED` nếu chưa duyệt |
 | GET | `/exports/:id` | Trạng thái, danh sách file, manifest |
 | GET | `/exports/:id/download` | Tải file zip |
-| POST | `/exports/:id/channel-uploads` | Đặt JPG làm thumbnail của video |
+| GET | `/exports/:id/youtube-images/:name` | Tải riêng một ảnh cho YouTube, ví dụ `thumbnail-1280x720.jpg` |
 
 ## 4. Kết nối ngoài
 
 | Hệ thống | Dùng để | Ghi chú |
 |---|---|---|
-| TubeIQ | Thumbnail và số view của đối thủ | Nội bộ, đã có MCP và API. Chỉ đọc |
-| YouTube Data API v3 | `thumbnails.set` để đặt thumbnail | Khoảng 50 đơn vị quota mỗi lần; có giới hạn số lần đặt, lỗi `uploadRateLimitExceeded` |
+| YouTube Data API v3 | `thumbnails.set` để đổi thumbnail khi chạy A/B Take turns | Khoảng 50 đơn vị quota mỗi lần; có giới hạn số lần đặt, lỗi `uploadRateLimitExceeded`. Không dùng để đăng thumbnail khi xuất |
 | YouTube Analytics API | CTR hiển thị thumbnail, watch time theo ngày | Có metric `videoThumbnailImpressionsClickRate`; phải thử xem lấy được theo ngày, theo video không |
 | Nhà cung cấp AI | Tách nền, tạo ảnh, mô hình ngôn ngữ | Chưa chốt |
 

@@ -1,0 +1,34 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-bg font-sans text-sm text-text antialiased;
+    color-scheme: dark;
+  }
+  :focus-visible {
+    outline: 2px solid rgba(224, 64, 200, 0.6);
+    outline-offset: 1px;
+  }
+  ::selection {
+    background: rgba(224, 64, 200, 0.35);
+  }
+}
+
+@layer utilities {
+  /* Numbers, sizes and times: JetBrains Mono. Size comes from the element (text-xs, text-sm…). */
+  .num {
+    @apply font-mono;
+    font-variant-numeric: tabular-nums;
+  }
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: #3a4552 transparent;
+  }
+}

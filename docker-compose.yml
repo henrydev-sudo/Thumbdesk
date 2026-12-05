@@ -1,0 +1,36 @@
+# Local stack: PostgreSQL 16 and the API. The web app runs with `pnpm --filter @thumbdesk/web dev`.
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: thumbdesk
+      POSTGRES_PASSWORD: thumbdesk
+      POSTGRES_DB: thumbdesk
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U thumbdesk"]
+      interval: 5s
+      retries: 10
+
+  api:
+    image: node:22-bookworm
+    working_dir: /app
+    command: sh -c "corepack enable && pnpm install --frozen-lockfile && pnpm db:migrate && pnpm db:seed && pnpm --filter @thumbdesk/api start"
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://thumbdesk:thumbdesk@postgres:5432/thumbdesk
+      STORAGE_DIR: /app/storage
+    ports:
+      - "3001:3001"
+    volumes:
+      - .:/app
+      - /app/node_modules
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:

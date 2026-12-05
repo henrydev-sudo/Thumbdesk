@@ -1,0 +1,518 @@
+import { sql } from 'drizzle-orm';
+import { bigint, boolean, check, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid, index, type AnyPgColumn } from 'drizzle-orm/pg-core';
+import type {
+  ActiveAgentId,
+  AgentId,
+  Brief,
+  ChannelIdentity,
+  CriterionResult,
+  DesignDocument,
+  DocumentPatch,
+  ExportFileId,
+  Manifest,
+  Proposal,
+  PsdOptions,
+  ReferenceIdea,
+  RemovedCriterion,
+  StandardCriterion,
+  TemplateGuide,
+  TemplateLayout,
+  LessonAgentId,
+  TrainingExample,
+  YoutubeImageOptions,
+} from '@thumbdesk/shared';
+import { AGENT_MODES, DEFAULT_YOUTUBE_OPTIONS, LAYER_KINDS, OPTION_LABELS } from '@thumbdesk/shared';
+
+const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
+
+/** Audit fields on every table (CLAUDE.md). `updated_by` is a user id or 'system'. */
+const audit = {
+  id: uuid('id').primaryKey(),
+  createdAt: ts('created_at').notNull().defaultNow(),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+  updatedBy: text('updated_by').notNull(),
+};
+
+export const users = pgTable('users', {
+  ...audit,
+  name: text('name').notNull(),
+  initials: text('initials').notNull(),
+});
+
+export const channels = pgTable('channels', {
+  ...audit,
+  name: text('name').notNull(),
+  youtubeChannelId: text('youtube_channel_id'),
+  styleNotes: text('style_notes').notNull().default(''),
+  /** The channel's saved design identity; null when the user chose not to save one. */
+  identity: jsonb('identity').$type<ChannelIdentity>(),
+  /** The topic standard the channel's last project used; a new project starts with it. */
+  defaultStandardId: uuid('default_standard_id').references((): AnyPgColumn => standards.id),
+});
+
+/** A topic standard: how thumbnails on one topic are scored, and pictures to compare with. */
+export const standards = pgTable('standards', {
+  ...audit,
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  deletedAt: ts('deleted_at'),
+});
+
+/**
+ * The criteria of a topic standard. Rows are never changed: saving the criteria adds a new
+ * version, so an evaluation always points at the exact maxes and guidance it was scored on.
+ */
+export const standardVersions = pgTable(
+  'standard_versions',
+  {
+    ...audit,
+    standardId: uuid('standard_id').notNull().references(() => standards.id),
+    version: integer('version').notNull(),
+    criteria: jsonb('criteria').$type<StandardCriterion[]>().notNull(),
+    /** Set when the research agent proposed these criteria and the user kept them (`updated_by`). */
+    analysisId: uuid('analysis_id').references((): AnyPgColumn => standardAnalyses.id),
+  },
+  (t) => [uniqueIndex('standard_versions_unique').on(t.standardId, t.version)],
+);
+
+/** Reference pictures of a topic standard, uploaded by the user, with the real results they know. */
+export const standardReferences = pgTable(
+  'standard_references',
+  {
+    ...audit,
+    standardId: uuid('standard_id').notNull().references(() => standards.id),
+    fileId: uuid('file_id').notNull().references(() => files.id),
+    label: text('label').notNull(),
+    channelTitle: text('channel_title'),
+    viewCount: bigint('view_count', { mode: 'number' }),
+    ctrBp: integer('ctr_bp'),
+    deletedAt: ts('deleted_at'),
+  },
+  (t) => [index('standard_references_standard_idx').on(t.standardId)],
+);
+
+/** Design templates of a topic standard: layouts the idea agent builds options on. */
+export const standardTemplates = pgTable(
+  'standard_templates',
+  {
+    ...audit,
+    standardId: uuid('standard_id').notNull().references(() => standards.id),
+    name: text('name').notNull(),
+    note: text('note').notNull().default(''),
+    layout: jsonb('layout').$type<TemplateLayout>().notNull(),
+    /** What goes in each part, in words. Null on templates made before guides existed. */
+    guide: jsonb('guide').$type<TemplateGuide>(),
+    /** Who made it; never changed. An agent's template the user kept is "agent, approved by user". */
+    origin: text('origin', { enum: ['user', 'agent'] }).notNull().default('user'),
+    /** Only `kept` templates are used for designs. The research agent's start as `proposed`. */
+    status: text('status', { enum: ['proposed', 'kept', 'discarded'] }).notNull().default('kept'),
+    decidedBy: text('decided_by'),
+    decidedAt: ts('decided_at'),
+    analysisId: uuid('analysis_id').references((): AnyPgColumn => standardAnalyses.id),
+    /** The standard thumbnail an agent read the layout from. */
+    sourceReferenceId: uuid('source_reference_id').references(() => standardReferences.id),
+    deletedAt: ts('deleted_at'),
+  },
+  (t) => [index('standard_templates_standard_idx').on(t.standardId)],
+);
+
+/**
+ * One reading of a topic's standard thumbnails by the research agent. It holds the proposed
+ * criteria; proposed templates are `standard_templates` rows that point here. Nothing is in
+ * use until the user keeps it, and both decisions are recorded.
+ */
+export const standardAnalyses = pgTable(
+  'standard_analyses',
+  {
+    ...audit,
+    standardId: uuid('standard_id').notNull().references(() => standards.id),
+    status: text('status', { enum: ['running', 'done', 'failed'] }).notNull().default('running'),
+    isSimulated: boolean('is_simulated').notNull().default(false),
+    /** The thumbnails the agent looked at. */
+    referenceIds: jsonb('reference_ids').$type<string[]>().notNull().default([]),
+    /** The criteria version the proposal was written against. */
+    basedOnVersionId: uuid('based_on_version_id').notNull().references(() => standardVersions.id),
+    summary: text('summary').notNull().default(''),
+    criteria: jsonb('criteria').$type<Array<StandardCriterion & { reason: string }>>(),
+    /** Criteria of the version the proposal was written against that it leaves out, each with the reason. */
+    removedCriteria: jsonb('removed_criteria').$type<RemovedCriterion[]>(),
+    criteriaDecision: text('criteria_decision', { enum: ['kept', 'discarded'] }),
+    criteriaDecidedBy: text('criteria_decided_by'),
+    criteriaDecidedAt: ts('criteria_decided_at'),
+    errorMessage: text('error_message'),
+    startedAt: ts('started_at').notNull().defaultNow(),
+    finishedAt: ts('finished_at'),
+  },
+  (t) => [index('standard_analyses_standard_idx').on(t.standardId)],
+);
+
+export const projects = pgTable('projects', {
+  ...audit,
+  channelId: uuid('channel_id').notNull().references(() => channels.id),
+  fileName: text('file_name').notNull(),
+  description: text('description').notNull().default(''),
+  videoTitle: text('video_title').notNull().default(''),
+  youtubeVideoId: text('youtube_video_id'),
+  standardId: uuid('standard_id').references(() => standards.id),
+  /** The topic's template the options are built on; null lets the idea agent pick. */
+  templateId: uuid('template_id').references(() => standardTemplates.id),
+  brief: jsonb('brief').$type<Brief>(),
+  selectedOptionId: uuid('selected_option_id'),
+  approvedAt: ts('approved_at'),
+  approvedBy: uuid('approved_by').references(() => users.id),
+  approvedOptionId: uuid('approved_option_id'),
+  approvedDocumentVersion: integer('approved_document_version'),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  deletedAt: ts('deleted_at'),
+});
+
+export const files = pgTable(
+  'files',
+  {
+    ...audit,
+    storageKey: text('storage_key').notNull(),
+    mimeType: text('mime_type').notNull(),
+    byteSize: integer('byte_size').notNull(),
+    sha256: text('sha256').notNull(),
+    width: integer('width'),
+    height: integer('height'),
+  },
+  (t) => [uniqueIndex('files_sha256_mime_unique').on(t.sha256, t.mimeType)],
+);
+
+export const sourceImages = pgTable(
+  'source_images',
+  {
+    ...audit,
+    projectId: uuid('project_id').notNull().references(() => projects.id),
+    fileId: uuid('file_id').notNull().references(() => files.id),
+    layerKind: text('layer_kind', { enum: LAYER_KINDS }).notNull(),
+    originalFileName: text('original_file_name').notNull(),
+    cutoutFileId: uuid('cutout_file_id').references(() => files.id),
+    maskFileId: uuid('mask_file_id').references(() => files.id),
+    /** How the mask was made: a background-removal model, the simulated cutout agent, or the user's own transparent upload. */
+    cutoutMethod: text('cutout_method', { enum: ['simulated', 'model', 'user'] }),
+    deletedAt: ts('deleted_at'),
+  },
+  (t) => [index('source_images_project_idx').on(t.projectId)],
+);
+
+export const benchmarks = pgTable(
+  'benchmarks',
+  {
+    ...audit,
+    projectId: uuid('project_id').notNull().references(() => projects.id),
+    source: text('source', { enum: ['standard', 'idea', 'tubeiq', 'own_channel'] }).notNull(),
+    label: text('label').notNull(),
+    thumbnailFileId: uuid('thumbnail_file_id').notNull().references(() => files.id),
+    metricKind: text('metric_kind', { enum: ['views_multiple', 'ctr'] }),
+    metricValueBp: integer('metric_value_bp'),
+    scoreTotal: integer('score_total'),
+    rubricVersion: integer('rubric_version'),
+    criteria: jsonb('criteria').$type<Array<{ id: string; score: number; note?: string }>>(),
+    standardVersionId: uuid('standard_version_id').references(() => standardVersions.id),
+    standardReferenceId: uuid('standard_reference_id').references(() => standardReferences.id),
+    /** The idea reference this row scores (source 'idea'). */
+    ideaReferenceId: uuid('idea_reference_id').references((): AnyPgColumn => ideaReferences.id),
+    /** The video on YouTube, when the picture is a video's thumbnail. */
+    youtubeVideoId: text('youtube_video_id'),
+    channelTitle: text('channel_title'),
+    viewCount: bigint('view_count', { mode: 'number' }),
+    /** True for the fake research agent's made-up samples. */
+    isSimulated: boolean('is_simulated').notNull().default(false),
+    deletedAt: ts('deleted_at'),
+  },
+  (t) => [index('benchmarks_project_idx').on(t.projectId)],
+);
+
+export const ideaReferences = pgTable(
+  'idea_references',
+  {
+    ...audit,
+    projectId: uuid('project_id').notNull().references(() => projects.id),
+    fileId: uuid('file_id').notNull().references(() => files.id),
+    /** The user's own note on what to learn. Empty when the idea agent's reading is enough. */
+    learnNote: text('learn_note').notNull().default(''),
+    /** Set when the thumbnail came from a YouTube link. */
+    youtubeVideoId: text('youtube_video_id'),
+    title: text('title'),
+    channelTitle: text('channel_title'),
+    /** What the idea agent read in the picture, in words. */
+    idea: jsonb('idea').$type<ReferenceIdea>(),
+    deletedAt: ts('deleted_at'),
+  },
+  (t) => [index('idea_references_project_idx').on(t.projectId)],
+);
+
+/**
+ * Videos the user put in the project's YouTube feed simulation, from a video link or a
+ * channel link. The thumbnail is fetched once and stored as a file (never overwritten).
+ */
+export const feedVideos = pgTable(
+  'feed_videos',
+  {
+    ...audit,
+    projectId: uuid('project_id').notNull().references(() => projects.id),
+    youtubeVideoId: text('youtube_video_id').notNull(),
+    title: text('title'),
+    channelTitle: text('channel_title'),
+    thumbnailFileId: uuid('thumbnail_file_id').notNull().references(() => files.id),
+    /** From the channel feed when known; a single video link gives none. */
+    viewCount: bigint('view_count', { mode: 'number' }),
+    publishedAt: ts('published_at'),
+    /** The link the user pasted. */
+    sourceUrl: text('source_url').notNull(),
+    deletedAt: ts('deleted_at'),
+  },
+  (t) => [uniqueIndex('feed_videos_project_video_unique').on(t.projectId, t.youtubeVideoId).where(sql`deleted_at is null`)],
+);
+
+export const designOptions = pgTable(
+  'design_options',
+  {
+    ...audit,
+    projectId: uuid('project_id').notNull().references(() => projects.id),
+    label: text('label', { enum: OPTION_LABELS }).notNull(),
+    document: jsonb('document').$type<DesignDocument>().notNull(),
+    documentVersion: integer('document_version').notNull().default(1),
+  },
+  (t) => [uniqueIndex('design_options_project_label_unique').on(t.projectId, t.label)],
+);
+
+/** Append-only. A database trigger rejects UPDATE and DELETE (see migration 0001). */
+export const designEvents = pgTable(
+  'design_events',
+  {
+    ...audit,
+    projectId: uuid('project_id').notNull().references(() => projects.id),
+    optionId: uuid('option_id').references(() => designOptions.id),
+    seq: integer('seq').notNull(),
+    actorType: text('actor_type', { enum: ['user', 'agent'] }).notNull(),
+    actorUserId: uuid('actor_user_id').references(() => users.id),
+    agentId: text('agent_id').$type<AgentId>(),
+    action: text('action').notNull(),
+    summary: text('summary').notNull(),
+    patch: jsonb('patch').$type<DocumentPatch>(),
+    /** Full document after this step, for events that change a document. Undo/redo restore these. */
+    documentAfter: jsonb('document_after').$type<DesignDocument>(),
+    approvedBy: uuid('approved_by').references(() => users.id),
+    documentVersion: integer('document_version'),
+    prevHash: text('prev_hash').notNull(),
+    hash: text('hash').notNull(),
+  },
+  (t) => [
+    uniqueIndex('design_events_project_seq_unique').on(t.projectId, t.seq),
+    check('design_events_agent_has_id', sql`${t.actorType} <> 'agent' OR ${t.agentId} IS NOT NULL`),
+    check('design_events_user_has_id', sql`${t.actorType} <> 'user' OR ${t.actorUserId} IS NOT NULL`),
+  ],
+);
+
+/**
+ * Pictures the server made by merging a layer's hand edits into a new file, so the layer
+ * can take more marks. The file the layer showed before is never changed (trust rule 1);
+ * a document may point at a result file only through one of these rows.
+ */
+export const mergedPictures = pgTable(
+  'merged_pictures',
+  {
+    ...audit,
+    projectId: uuid('project_id').notNull().references(() => projects.id),
+    optionId: uuid('option_id').notNull().references(() => designOptions.id),
+    layerId: text('layer_id').notNull(),
+    /** The layer's kind before the merge: an image keeps its photo; text, shapes and drawings become a picture. */
+    layerKind: text('layer_kind', { enum: ['image', 'text', 'shape', 'paint'] }).notNull(),
+    /** The picture the layer showed before: the original photo or an earlier merge. Empty for text, shapes and drawings. */
+    fromFileId: uuid('from_file_id').references(() => files.id),
+    maskFileId: uuid('mask_file_id').references(() => files.id),
+    resultFileId: uuid('result_file_id').notNull().references(() => files.id),
+    marksMerged: integer('marks_merged').notNull(),
+  },
+  (t) => [index('merged_pictures_option_idx').on(t.optionId)],
+);
+
+export const teamRuns = pgTable(
+  'team_runs',
+  {
+    ...audit,
+    projectId: uuid('project_id').notNull().references(() => projects.id),
+    team: text('team', { enum: ['create', 'design', 'fix', 'export'] }).notNull(),
+    optionId: uuid('option_id').references(() => designOptions.id),
+    status: text('status', { enum: ['idle', 'running', 'done', 'failed'] }).notNull(),
+    currentAgentId: text('current_agent_id').$type<AgentId>(),
+    runIds: jsonb('run_ids').$type<string[]>().notNull().default([]),
+    proposal: jsonb('proposal').$type<Proposal>(),
+    decision: text('decision', { enum: ['kept', 'discarded'] }),
+    decidedBy: uuid('decided_by').references(() => users.id),
+    errorMessage: text('error_message'),
+    startedAt: ts('started_at').notNull(),
+    finishedAt: ts('finished_at'),
+  },
+  (t) => [uniqueIndex('team_runs_one_running').on(t.projectId).where(sql`${t.status} = 'running'`)],
+);
+
+export const agentRuns = pgTable(
+  'agent_runs',
+  {
+    ...audit,
+    projectId: uuid('project_id').notNull().references(() => projects.id),
+    agentId: text('agent_id').$type<AgentId>().notNull(),
+    teamRunId: uuid('team_run_id').references(() => teamRuns.id),
+    optionId: uuid('option_id').references(() => designOptions.id),
+    status: text('status', { enum: ['idle', 'running', 'done', 'failed'] }).notNull(),
+    input: jsonb('input').$type<Record<string, unknown>>().notNull().default({}),
+    output: jsonb('output'),
+    resultNote: text('result_note'),
+    proposal: jsonb('proposal').$type<Proposal>(),
+    decision: text('decision', { enum: ['kept', 'discarded'] }),
+    decidedBy: uuid('decided_by').references(() => users.id),
+    errorMessage: text('error_message'),
+    /** The approved lessons this run had in its prompt (docs/02 §8). */
+    lessonIds: jsonb('lesson_ids').$type<string[]>().notNull().default([]),
+    /** The agent_settings version the run used; 0 is the built-in settings. Null on older runs. */
+    settingsVersion: integer('settings_version'),
+    startedAt: ts('started_at'),
+    finishedAt: ts('finished_at'),
+  },
+  (t) => [
+    // One agent at a time per project (docs/02-ai-agents.md section 3).
+    uniqueIndex('agent_runs_one_running').on(t.projectId).where(sql`${t.status} = 'running'`),
+    index('agent_runs_project_idx').on(t.projectId, t.agentId),
+  ],
+);
+
+/**
+ * How each agent runs, set on the Agents page. Append-only: a save inserts the next version,
+ * so every run can point to the settings it used. The highest version is in force.
+ */
+export const agentSettings = pgTable(
+  'agent_settings',
+  {
+    ...audit,
+    agentId: text('agent_id').$type<ActiveAgentId>().notNull(),
+    version: integer('version').notNull(),
+    mode: text('mode', { enum: AGENT_MODES }).notNull(),
+    textModel: text('text_model'),
+    imageModel: text('image_model'),
+    instructions: text('instructions').notNull().default(''),
+    examples: jsonb('examples').$type<TrainingExample[]>().notNull().default([]),
+    /** System prompts the team replaced, by prompt id; a missing id uses the built-in prompt. */
+    promptOverrides: jsonb('prompt_overrides').$type<Record<string, string>>().notNull().default({}),
+  },
+  (t) => [uniqueIndex('agent_settings_agent_version').on(t.agentId, t.version)],
+);
+
+/**
+ * Lessons for the AI team, for one channel or one topic. The coach agent proposes them and
+ * the user decides (trust rule 4); `origin` is never changed (trust rule 3). A lesson is
+ * retired with `deleted_at`, never edited.
+ */
+export const agentLessons = pgTable(
+  'agent_lessons',
+  {
+    ...audit,
+    channelId: uuid('channel_id').references(() => channels.id),
+    standardId: uuid('standard_id').references(() => standards.id),
+    agentId: text('agent_id').$type<LessonAgentId>(),
+    text: text('text').notNull(),
+    evidence: text('evidence').notNull().default(''),
+    origin: text('origin', { enum: ['agent', 'user'] }).notNull(),
+    status: text('status', { enum: ['proposed', 'kept', 'discarded'] }).notNull(),
+    decidedBy: uuid('decided_by').references(() => users.id),
+    decidedAt: ts('decided_at'),
+    sourceProjectId: uuid('source_project_id').references(() => projects.id),
+    sourceRunId: uuid('source_run_id').references(() => agentRuns.id),
+    deletedAt: ts('deleted_at'),
+  },
+  (t) => [
+    // A lesson belongs to a channel or to a topic, never both and never neither.
+    check('agent_lessons_one_scope', sql`(${t.channelId} is null) <> (${t.standardId} is null)`),
+    index('agent_lessons_channel_idx').on(t.channelId),
+    index('agent_lessons_standard_idx').on(t.standardId),
+  ],
+);
+
+export const evaluations = pgTable(
+  'evaluations',
+  {
+    ...audit,
+    optionId: uuid('option_id').notNull().references(() => designOptions.id),
+    documentVersion: integer('document_version').notNull(),
+    rubricVersion: integer('rubric_version').notNull(),
+    standardVersionId: uuid('standard_version_id').references(() => standardVersions.id),
+    criteria: jsonb('criteria').$type<CriterionResult[]>().notNull(),
+    total: integer('total').notNull(),
+  },
+  (t) => [index('evaluations_option_idx').on(t.optionId)],
+);
+
+export const abTests = pgTable('ab_tests', {
+  ...audit,
+  projectId: uuid('project_id').notNull().references(() => projects.id),
+  method: text('method', { enum: ['take_turns', 'youtube_test'] }).notNull(),
+  optionAId: uuid('option_a_id').notNull().references(() => designOptions.id),
+  optionBId: uuid('option_b_id').notNull().references(() => designOptions.id),
+  /** YouTube test only: the third thumbnail, when three are compared. */
+  optionCId: uuid('option_c_id').references(() => designOptions.id),
+  durationDays: integer('duration_days').notNull(),
+  status: text('status', { enum: ['active', 'pending', 'archived', 'failed'] }).notNull(),
+  isSimulated: boolean('is_simulated').notNull(),
+  startedAt: ts('started_at').notNull(),
+  finishedAt: ts('finished_at'),
+  winnerOptionId: uuid('winner_option_id').references(() => designOptions.id),
+  resultsEnteredAt: ts('results_entered_at'),
+});
+
+/**
+ * The thumbnails of a YouTube test: the image prepared for upload to YouTube Studio and the
+ * results the user typed in from it (null until entered).
+ */
+export const abTestArms = pgTable(
+  'ab_test_arms',
+  {
+    ...audit,
+    abTestId: uuid('ab_test_id').notNull().references(() => abTests.id),
+    optionId: uuid('option_id').notNull().references(() => designOptions.id),
+    imageFileId: uuid('image_file_id').references(() => files.id),
+    watchTimeShareBp: integer('watch_time_share_bp'),
+    impressions: integer('impressions'),
+    ctrBp: integer('ctr_bp'),
+  },
+  (t) => [uniqueIndex('ab_test_arms_unique').on(t.abTestId, t.optionId)],
+);
+
+export const abTestDays = pgTable(
+  'ab_test_days',
+  {
+    ...audit,
+    abTestId: uuid('ab_test_id').notNull().references(() => abTests.id),
+    day: integer('day').notNull(),
+    optionId: uuid('option_id').notNull().references(() => designOptions.id),
+    impressions: integer('impressions').notNull(),
+    ctrBp: integer('ctr_bp').notNull(),
+    watchTimeShareBp: integer('watch_time_share_bp').notNull(),
+  },
+  (t) => [uniqueIndex('ab_test_days_unique').on(t.abTestId, t.day, t.optionId)],
+);
+
+export const exports = pgTable('exports', {
+  ...audit,
+  projectId: uuid('project_id').notNull().references(() => projects.id),
+  optionId: uuid('option_id').notNull().references(() => designOptions.id),
+  psdOptions: jsonb('psd_options').$type<PsdOptions>().notNull(),
+  youtubeOptions: jsonb('youtube_options').$type<YoutubeImageOptions>().notNull().default(DEFAULT_YOUTUBE_OPTIONS),
+  selectedFiles: jsonb('selected_files').$type<ExportFileId[]>().notNull(),
+  /** Flattened PNG and PSD written in the browser, uploaded before the export starts. */
+  compositeFileId: uuid('composite_file_id').notNull().references(() => files.id),
+  psdFileId: uuid('psd_file_id').references(() => files.id),
+  /** The composite rendered at 1920 × 1080, when that size for YouTube is chosen. */
+  hdCompositeFileId: uuid('hd_composite_file_id').references(() => files.id),
+  teamRunId: uuid('team_run_id').references(() => teamRuns.id),
+  /** Files staged by the Export agent for the zip: path inside the zip → file id. */
+  contents: jsonb('contents').$type<Array<{ path: string; fileId: string }>>().notNull().default([]),
+  manifest: jsonb('manifest').$type<Manifest>(),
+  zipFileId: uuid('zip_file_id').references(() => files.id),
+  zipFileName: text('zip_file_name'),
+  status: text('status', { enum: ['pending', 'active', 'failed'] }).notNull(),
+  errorMessage: text('error_message'),
+});
+

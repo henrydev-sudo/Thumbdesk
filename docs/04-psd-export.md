@@ -26,7 +26,8 @@ Một file zip, tên theo dự án:
 
 ```
 barn-first-start/
-├── thumbnail.jpg              1280 × 720, mục tiêu dưới 2 MB
+├── thumbnail-1280x720.jpg     ảnh cho YouTube: mỗi kích thước × định dạng đã chọn,
+├── thumbnail-1920x1080.png    nén vừa mức dung lượng đã chọn (mặc định dưới 2 MB)
 ├── thumbnail.png              không nén
 ├── design.psd                 file thiết kế theo layer
 ├── originals/                 ảnh gốc chưa chỉnh, giữ tên file ban đầu
@@ -41,8 +42,9 @@ barn-first-start/
 
 Người dùng chọn file nào đưa vào. Bỏ `design.psd` thì giao diện cảnh báo.
 
-Về giới hạn dung lượng JPG: tài liệu API của YouTube hiện ghi tối đa 50 MB cho
-`thumbnails.set`, bản tài liệu cũ ghi 2 MB. Giữ mục tiêu dưới 2 MB cho an toàn.
+Về giới hạn dung lượng: YouTube Studio nhận thumbnail tới 2 MB. Mức cao nhất của phần
+mềm là 2 000 000 byte; hai mức nhẹ hơn là 1 MB và 400 KB. Cách nén ở
+`docs/01-product-spec.md`, mục 6.
 
 ## 4. Cấu trúc layer trong PSD
 
@@ -51,6 +53,9 @@ Từ trên xuống, đúng thứ tự trong `DesignDocument`:
 | Layer trong PSD | Loại | Nguồn gốc ghi trong tên layer |
 |---|---|---|
 | `Text · It runs` | Chữ, sửa được | `[You · AI resized]` |
+| `Shape · arrow` | Hình vẽ, đã chuyển thành ảnh | `[Henry]` |
+| `Drawing` | Nét cọ vẽ tay, đã chuyển thành ảnh | `[Henry]` |
+| `Adjustment · area` | Layer chỉnh màu có mask theo vùng đã khoanh | `[Henry]` |
 | `Adjustment · light and color` | Layer chỉnh màu | `[AI · approved by Henry]` |
 | `Character · mechanic` | Ảnh + mask | `[Your photo IMG_2041 · AI cut-out]` |
 | `Props · pickup truck` | Ảnh | `[Your photo IMG_2038]` |
@@ -93,6 +98,30 @@ Xong thì gửi file lên máy chủ; máy chủ tính sha256, lưu, rồi đón
 ở bảng mục 4, mở bằng Photoshop bản hiện hành, kiểm tra theo mục 7. Nếu layer chỉnh màu
 không ghi được đúng, phương án lùi là xuất nó thành layer ảnh thường, tên
 `Adjustment (baked)`.
+
+Hình vẽ (mũi tên, khung, vòng tròn, hộp) được ghi thành layer ảnh thường, không phải shape
+vector: trong Photoshop di chuyển và đổi cỡ được, không sửa lại được nét. Layer chỉnh màu
+theo vùng được ghi kèm layer mask: trắng trong vùng đã khoanh, đen ở ngoài. Đã đọc lại file
+bằng `ag-psd` và thấy đủ mask; chưa mở thử bằng Photoshop.
+
+Sửa tay (thêm 12/2026):
+
+- Layer Drawing (nét cọ) và hình tạo từ Lasso hoặc Pen được ghi thành layer ảnh thường, như
+  các hình vẽ khác.
+- Phần xoá tay, vùng làm mịn và vùng sao chép trên một layer ảnh được áp thẳng vào điểm ảnh của layer đó
+  trong PSD, và phần xoá cũng nằm trong mask cắt nền khi bật "Keep masks". Ảnh chưa sửa vẫn
+  có trong nhóm `Originals` và thư mục `originals/`.
+- Layer ảnh đã gộp nét (`editedFileId`) được ghi bằng ảnh đã gộp; mask cắt nền đã nằm trong
+  ảnh đó nên không còn layer mask riêng. Layer chữ, hình hoặc Drawing đã gộp thành ảnh là
+  layer ảnh thường, không còn sửa chữ được trong Photoshop.
+- Layer chữ sửa được có phần xoá tay: chữ giữ nguyên, phần xoá thành layer mask (trắng là
+  hiện, đen là ẩn), vì Photoshop tự vẽ lại chữ. Khi tắt "Keep text editable", phần xoá áp
+  thẳng vào ảnh chữ. Hình vẽ và layer Drawing có phần xoá thì áp thẳng vào ảnh.
+- Layer chữ sửa được ghi thêm căn dòng (`justification`), khoảng cách dòng (`leading` = cỡ
+  chữ × line height) và khoảng cách chữ (`tracking`, tính bằng phần nghìn cỡ chữ).
+- Đã đọc lại file bằng `ag-psd`: đủ layer, đúng ba giá trị chữ ở trên. Chưa mở bằng
+  Photoshop, nên chưa biết Photoshop có hiện chữ căn giữa và chữ đã lật đúng như trên phần
+  mềm không.
 
 ## 6. Lịch sử và manifest
 

@@ -99,6 +99,7 @@ là của người dùng, và không được mang mask hay trỏ tới file ngo
 | `source_images` | `project_id`, `file_id`, `layer_kind` (`character` \| `background` \| `prop` \| `graphic`; graphic không bao giờ bị cắt nền), `original_file_name`, `cutout_file_id`, `mask_file_id` | Ảnh gốc và kết quả tách nền |
 | `benchmarks` | `project_id`, `source` (`standard`; `tubeiq` \| `own_channel` là dòng cũ), `label`, `thumbnail_file_id`, `metric_kind` (`views_multiple` \| `ctr`, null khi chưa nhập), `metric_value_bp`, `score_total`, `criteria` (jsonb: điểm từng tiêu chí), `standard_version_id`, `standard_reference_id`, `channel_title`, `view_count`, `is_simulated` | Ảnh tham chiếu của chủ đề đã được chấm cho dự án. Chỉ số lưu dạng số nguyên phần vạn. `is_simulated` đánh dấu điểm của agent giả |
 | `idea_references` | `project_id`, `file_id`, `learn_note` (có thể trống), `youtube_video_id`, `title`, `channel_title`, `idea` (jsonb: bảng ý tưởng Idea agent đọc) | Mẫu ý tưởng. Điểm theo các tiêu chí của dự án nằm ở `benchmarks` (`source = 'idea'`, `idea_reference_id`) |
+| `feed_videos` | `project_id`, `youtube_video_id` (một video một lần mỗi dự án, chỉ tính hàng chưa xoá), `title`, `channel_title`, `thumbnail_file_id`, `view_count`, `published_at`, `source_url`, `deleted_at` | Video trong Feed test của màn Evaluate, lấy từ link video hoặc link kênh người dùng dán. Thumbnail được tải một lần và lưu thành file |
 | `design_options` | `project_id`, `label` (`A` \| `B` \| `C`), `document` (jsonb), `document_version` | Ba phương án |
 | `merged_pictures` | `project_id`, `option_id`, `layer_id`, `layer_kind` (`image` \| `text` \| `shape` \| `paint`, loại layer trước khi gộp), `from_file_id` (ảnh layer đang hiện trước khi gộp; trống với chữ, hình, nét vẽ), `mask_file_id`, `result_file_id`, `marks_merged` | Mỗi lần gộp nét sửa tay thành file mới. File cũ không đổi. Thiết kế chỉ trỏ được tới `result_file_id` qua lần gộp ghi ở đây; thao tác tay không đặt được `editedFileId` hay thêm layer bằng file này |
 | `design_events` | `option_id`, `seq`, `actor_type` (`user` \| `agent`), `actor_user_id`, `agent_id`, `action`, `summary`, `patch` (jsonb), `approved_by`, `prev_hash`, `hash` | Chỉ thêm, không sửa, không xoá |
@@ -137,6 +138,10 @@ qua Zod. Tiền tố `/api`.
 | PATCH | `/source-images/:id` | `{ layerKind }`: chuyển ảnh sang vùng khác; file gốc không đổi, vùng đầy trả 409, ghi lịch sử `source_image_moved` |
 | DELETE | `/source-images/:id` | Gỡ ảnh khỏi dự án (xoá mềm, file gốc vẫn giữ) |
 | POST | `/projects/:id/idea-references` | Thêm mẫu ý tưởng: `{ fileId }` (ảnh đã tải lên) hoặc `{ url }` (link YouTube, máy chủ tự lấy thumbnail), `learnNote` không bắt buộc |
+| GET | `/projects/:id/feed-videos` | Video trong Feed test, theo thứ tự thêm |
+| POST | `/projects/:id/feed-videos` | `{ url }`: link video thêm một video (tên lấy qua oEmbed); link kênh (`@ten`, `/channel/UC…`, `/c/…`, `/user/…`) thêm tối đa 12 video mới nhất từ feed công khai của kênh, không lấy Shorts. Trả `{ added, alreadyIn, failed, channelTitle }`. Tối đa 60 video mỗi dự án |
+| DELETE | `/projects/:id/feed-videos` | Gỡ hết video khỏi Feed test (xoá mềm) |
+| DELETE | `/feed-videos/:id` | Gỡ một video (xoá mềm) |
 | GET | `/projects/:id/benchmarks` | Ảnh tham chiếu đã chấm của dự án |
 
 **Bộ tiêu chuẩn theo chủ đề**

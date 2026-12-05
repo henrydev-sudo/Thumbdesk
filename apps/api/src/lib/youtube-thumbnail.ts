@@ -14,6 +14,11 @@ export type YoutubeFetcher = (url: string) => Promise<Reply>;
 const realFetcher: YoutubeFetcher = (url) => fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
 let fetcher: YoutubeFetcher = realFetcher;
 
+/** Calls YouTube through the current fetcher, so tests can answer in its place. */
+export function youtubeFetch(url: string): Promise<Reply> {
+  return fetcher(url);
+}
+
 /** Tests answer in place of YouTube; null puts the real one back. */
 export function setYoutubeFetcherForTests(replacement: YoutubeFetcher | null): void {
   fetcher = replacement ?? realFetcher;
@@ -35,7 +40,7 @@ export type YoutubeThumbnail = { data: Buffer; title: string | null; channelTitl
  * gives them. Only the two fixed YouTube hosts are called, with an id that passed
  * parseYoutubeVideoId; no key is needed.
  */
-export async function fetchYoutubeThumbnail(videoId: string): Promise<YoutubeThumbnail> {
+export async function fetchYoutubeThumbnail(videoId: string, options: { withTitle?: boolean } = {}): Promise<YoutubeThumbnail> {
   let data: Buffer | null = null;
   let isReachable = false;
   for (const variant of VARIANTS) {
@@ -59,6 +64,7 @@ export async function fetchYoutubeThumbnail(videoId: string): Promise<YoutubeThu
   }
   let title: string | null = null;
   let channelTitle: string | null = null;
+  if (options.withTitle === false) return { data, title, channelTitle };
   try {
     const reply = await fetcher(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(youtubeWatchUrl(videoId))}`);
     if (reply.ok) {

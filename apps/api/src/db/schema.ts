@@ -244,6 +244,29 @@ export const ideaReferences = pgTable(
   (t) => [index('idea_references_project_idx').on(t.projectId)],
 );
 
+/**
+ * Videos the user put in the project's YouTube feed simulation, from a video link or a
+ * channel link. The thumbnail is fetched once and stored as a file (never overwritten).
+ */
+export const feedVideos = pgTable(
+  'feed_videos',
+  {
+    ...audit,
+    projectId: uuid('project_id').notNull().references(() => projects.id),
+    youtubeVideoId: text('youtube_video_id').notNull(),
+    title: text('title'),
+    channelTitle: text('channel_title'),
+    thumbnailFileId: uuid('thumbnail_file_id').notNull().references(() => files.id),
+    /** From the channel feed when known; a single video link gives none. */
+    viewCount: bigint('view_count', { mode: 'number' }),
+    publishedAt: ts('published_at'),
+    /** The link the user pasted. */
+    sourceUrl: text('source_url').notNull(),
+    deletedAt: ts('deleted_at'),
+  },
+  (t) => [uniqueIndex('feed_videos_project_video_unique').on(t.projectId, t.youtubeVideoId).where(sql`deleted_at is null`)],
+);
+
 export const designOptions = pgTable(
   'design_options',
   {

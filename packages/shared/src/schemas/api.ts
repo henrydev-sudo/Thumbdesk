@@ -360,6 +360,37 @@ export const ideaReferenceSchema = z.object({
 });
 export type IdeaReference = z.infer<typeof ideaReferenceSchema>;
 
+/** A video in the project's YouTube feed simulation (from a pasted video or channel link). */
+export const feedVideoSchema = z.object({
+  id,
+  youtubeVideoId: z.string(),
+  title: z.string().nullable(),
+  channelTitle: z.string().nullable(),
+  thumbnailFileId: id,
+  viewCount: z.number().int().nullable(),
+  publishedAt: isoDate.nullable(),
+  sourceUrl: z.string(),
+  createdAt: isoDate,
+});
+export type FeedVideo = z.infer<typeof feedVideoSchema>;
+
+/** Videos one link adds at most: a channel gives its latest uploads. */
+export const FEED_VIDEOS_PER_CHANNEL = 12;
+/** Videos a project's feed holds at most. */
+export const MAX_FEED_VIDEOS = 60;
+
+export const addFeedVideosRequestSchema = z.object({ url: z.string().trim().min(1).max(500) });
+export const addFeedVideosResultSchema = z.object({
+  added: z.array(feedVideoSchema),
+  /** Already in the feed. */
+  alreadyIn: z.number().int(),
+  /** Videos whose thumbnail could not be fetched. */
+  failed: z.number().int(),
+  /** Set when the link was a channel. */
+  channelTitle: z.string().nullable(),
+});
+export type AddFeedVideosResult = z.infer<typeof addFeedVideosResultSchema>;
+
 /** How a reference is named in lists, history and prompts. */
 export function ideaReferenceLabel(reference: { title: string | null; learnNote: string; youtubeVideoId: string | null }): string {
   return reference.title?.trim() || reference.learnNote.trim() || (reference.youtubeVideoId ? `YouTube video ${reference.youtubeVideoId}` : 'Uploaded thumbnail');

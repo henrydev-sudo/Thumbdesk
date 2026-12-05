@@ -253,6 +253,8 @@ export const evaluationSchema = z.object({
   standardVersionId: z.string().nullable(),
   criteria: z.array(criterionResultSchema),
   total: z.number().int(),
+  /** True when the simulated critic made the score: shown as such, never accepted by the approval gate. */
+  isSimulated: z.boolean(),
   createdAt: isoDate,
 });
 export type Evaluation = z.infer<typeof evaluationSchema>;

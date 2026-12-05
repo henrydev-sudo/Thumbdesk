@@ -6,7 +6,7 @@ import { findOption, type OptionRow } from '../design/design.queries.js';
 import { encodeForYoutube } from '../exports/youtube-image.js';
 import { readFileBytes, saveFile } from '../files/files.service.js';
 import { findActiveAbTestForProject, insertAbTest, insertAbTestArms } from './ab-tests.queries.js';
-import { gateMessage, optionsBelowGate } from './ab-test-rules.js';
+import { youtubeTestGate } from './ab-test-rules.js';
 import { testRunner } from './test-runner.js';
 
 const inputSchema = z.object({
@@ -47,8 +47,8 @@ export const testAgent = defineAgent<Input, { abTestId: string }, Prepared>({
   async prepare(input, ctx) {
     if (input.method !== 'youtube_test') return [];
     const options = await loadOptions(ctx, input);
-    const failing = await optionsBelowGate(ctx.tx, options);
-    if (failing.length > 0) throw new AgentFailure(gateMessage(failing));
+    const refused = await youtubeTestGate(ctx.tx, options);
+    if (refused) throw new AgentFailure(refused.message);
     const prepared: Prepared = [];
     for (const option of options) {
       const fileId = input.compositeFileIds?.[option.id];
@@ -70,8 +70,8 @@ export const testAgent = defineAgent<Input, { abTestId: string }, Prepared>({
     const isManual = input.method === 'youtube_test';
     if (isManual) {
       // The scores may have changed while the images were being made.
-      const failing = await optionsBelowGate(ctx.tx, options);
-      if (failing.length > 0) throw new AgentFailure(gateMessage(failing));
+      const refused = await youtubeTestGate(ctx.tx, options);
+      if (refused) throw new AgentFailure(refused.message);
     }
     const [a, b, c] = options;
     if (!a || !b) throw new AgentFailure('Cần ít nhất hai phương án để test.');

@@ -1,6 +1,6 @@
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { DbOrTx } from '../../db/client.js';
-import { evaluations } from '../../db/schema.js';
+import { agentRuns, evaluations } from '../../db/schema.js';
 
 export type EvaluationRow = typeof evaluations.$inferSelect;
 
@@ -17,4 +17,23 @@ export async function findLatestEvaluationForVersion(db: DbOrTx, optionId: strin
     .orderBy(desc(evaluations.createdAt))
     .limit(1);
   return row;
+}
+
+/**
+ * Which of these evaluations the simulated critic made. An evaluation is written by a critic
+ * run, and the simulated critic says so in the run's output (agents/critic/fake.ts), so the
+ * answer comes from the run that made the score and cannot be changed afterwards by a setting.
+ */
+export async function findSimulatedEvaluationIds(db: DbOrTx, evaluationIds: string[]): Promise<Set<string>> {
+  if (evaluationIds.length === 0) return new Set();
+  const evaluationId = sql<string>`${agentRuns.output}->>'evaluationId'`;
+  const rows = await db
+    .select({ evaluationId })
+    .from(agentRuns)
+    .where(and(eq(agentRuns.agentId, 'critic'), inArray(evaluationId, evaluationIds), sql`${agentRuns.output}->>'isSimulated' = 'true'`));
+  return new Set(rows.map((r) => r.evaluationId));
+}
+
+export async function isSimulatedEvaluation(db: DbOrTx, evaluationId: string): Promise<boolean> {
+  return (await findSimulatedEvaluationIds(db, [evaluationId])).has(evaluationId);
 }

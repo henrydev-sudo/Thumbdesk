@@ -27,6 +27,28 @@ const { migrate } = await import('drizzle-orm/postgres-js/migrator');
 const shared = await import('@thumbdesk/shared');
 const images = await import('../lib/placeholder-images.js');
 
+// The approval gate refuses simulated scores (evaluation-gate.test.ts), so the critic alone is
+// the real one here, answered by a stub in place of the model: option C gets 72, the others 84.
+const { configureFonts } = await import('../lib/render/fonts.js');
+configureFonts();
+const providers = await import('../modules/agents/providers/index.js');
+const registry = await import('../modules/agents/registry.js');
+registry.AGENTS.critic = registry.pickAgents(['critic']).critic;
+providers.setProvidersForTests({
+  text: {
+    async generate<T>(request: import('../modules/agents/providers/index.js').TextRequest<T>): Promise<T> {
+      assert.equal(request.purpose, 'critic.score');
+      let left = request.images?.some((i) => i.caption.startsWith('Option C')) ? 72 : 84;
+      const criteria = shared.RUBRIC_V1.map((c) => {
+        const score = Math.min(c.max, left);
+        left -= score;
+        return { id: c.id, score, reason: `Lý do ${c.id}` };
+      });
+      return request.schema.parse({ criteria });
+    },
+  },
+});
+
 let app: FastifyInstance;
 
 type Json<T> = { data: T; error?: { code: string; message: string } };

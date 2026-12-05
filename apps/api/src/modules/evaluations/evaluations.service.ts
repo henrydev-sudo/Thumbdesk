@@ -7,9 +7,13 @@ import { findOptions, findProject, updateProjectRow } from '../projects/projects
 import { resolveProjectRubric } from '../standards/standards.service.js';
 import { requireProject, toProjectDto } from '../projects/projects.service.js';
 import { appendEvent } from '../history/history.service.js';
-import { findLatestEvaluation, findLatestEvaluationForVersion, type EvaluationRow } from './evaluations.queries.js';
+import { findLatestEvaluation, findLatestEvaluationForVersion, findSimulatedEvaluationIds, isSimulatedEvaluation, type EvaluationRow } from './evaluations.queries.js';
 
-export function toEvaluationDto(row: EvaluationRow): Evaluation {
+/** Said wherever a simulated score is refused: what is wrong and who can fix it, without setting names. */
+export const SIMULATED_SCORE_MESSAGE =
+  'Điểm này là điểm giả lập, chưa phải điểm do Critic agent thật chấm. Cần điểm thật mới duyệt được. Bạn nhờ người cài ThumbDesk bật Critic agent thật rồi chấm lại.';
+
+export function toEvaluationDto(row: EvaluationRow, isSimulated: boolean): Evaluation {
   return {
     id: row.id,
     optionId: row.optionId,
@@ -18,6 +22,7 @@ export function toEvaluationDto(row: EvaluationRow): Evaluation {
     standardVersionId: row.standardVersionId,
     criteria: row.criteria,
     total: row.total,
+    isSimulated,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -46,25 +51,27 @@ export async function getLatestEvaluation(optionId: string): Promise<{ evaluatio
   const project = await findProject(db, option.projectId);
   const versionId = await currentStandardVersionId(project?.standardId ?? null);
   const row = await findLatestEvaluation(db, optionId);
-  return { evaluation: row ? toEvaluationDto(row) : null, isCurrent: isCurrentScore(row, option.documentVersion, versionId) };
+  const evaluation = row ? toEvaluationDto(row, await isSimulatedEvaluation(db, row.id)) : null;
+  return { evaluation, isCurrent: isCurrentScore(row, option.documentVersion, versionId) };
 }
 
 export async function listProjectEvaluations(projectId: string): Promise<Array<{ optionId: string; evaluation: Evaluation | null; isCurrent: boolean }>> {
   const project = await requireProject(db, projectId);
   const versionId = await currentStandardVersionId(project.standardId);
   const options = await findOptions(db, projectId);
-  return Promise.all(
-    options.map(async (o) => {
-      const row = await findLatestEvaluation(db, o.id);
-      return { optionId: o.id, evaluation: row ? toEvaluationDto(row) : null, isCurrent: isCurrentScore(row, o.documentVersion, versionId) };
-    }),
-  );
+  const rows = await Promise.all(options.map((o) => findLatestEvaluation(db, o.id)));
+  const simulated = await findSimulatedEvaluationIds(db, rows.flatMap((r) => (r ? [r.id] : [])));
+  return options.map((o, i) => {
+    const row = rows[i];
+    return { optionId: o.id, evaluation: row ? toEvaluationDto(row, simulated.has(row.id)) : null, isCurrent: isCurrentScore(row, o.documentVersion, versionId) };
+  });
 }
 
 /**
  * The approval gate (CLAUDE.md trust rule 5), enforced here and not only in the UI:
  * the selected option must have a score for its current version, on the project's current
- * topic standard, of at least 75.
+ * topic standard, of at least 75, made by the real critic. A simulated score is refused
+ * whatever its total: its numbers do not come from looking at the design.
  */
 export async function approveProject(projectId: string, userId: string): Promise<Project> {
   const project = await requireProject(db, projectId);
@@ -75,6 +82,7 @@ export async function approveProject(projectId: string, userId: string): Promise
   if ((evaluation.standardVersionId ?? null) !== (await currentStandardVersionId(project.standardId))) {
     throw new AppError('EVALUATION_MISSING', 'Điểm này chấm theo bộ tiêu chuẩn cũ. Chấm lại theo chủ đề hiện tại rồi duyệt.');
   }
+  if (await isSimulatedEvaluation(db, evaluation.id)) throw new AppError('SCORE_SIMULATED', SIMULATED_SCORE_MESSAGE);
   if (evaluation.total < APPROVAL_THRESHOLD) {
     throw new AppError('SCORE_BELOW_THRESHOLD', `Điểm ${evaluation.total} dưới ngưỡng ${APPROVAL_THRESHOLD}. Sửa thiết kế rồi chấm lại.`);
   }

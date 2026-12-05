@@ -20,7 +20,7 @@ import {
   updateAbTestArm,
   type AbTestRow,
 } from './ab-tests.queries.js';
-import { gateMessage, optionsBelowGate, testImageName } from './ab-test-rules.js';
+import { testImageName, youtubeTestGate } from './ab-test-rules.js';
 import { stopAndFinish, testRunner } from './test-runner.js';
 
 async function toDto(row: AbTestRow): Promise<AbTest> {
@@ -63,8 +63,8 @@ export async function startAbTest(projectId: string, body: z.infer<typeof startA
   if (body.method === 'youtube_test') {
     // Checked here so the user gets the reason at once; the agent checks again.
     const options = await requireOptions(projectId, [body.optionAId, body.optionBId, ...(body.optionCId ? [body.optionCId] : [])]);
-    const failing = await optionsBelowGate(db, options);
-    if (failing.length > 0) throw new AppError('SCORE_BELOW_THRESHOLD', gateMessage(failing));
+    const refused = await youtubeTestGate(db, options);
+    if (refused) throw new AppError(refused.code, refused.message);
   }
   return startAgentRun({ projectId, agentId: 'test', input: body, userId });
 }

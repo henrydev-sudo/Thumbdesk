@@ -12,12 +12,14 @@ const inputSchema = z.object({ mode: z.enum(['check', 'score']).default('check')
 /**
  * Fake critic. "check" (Design screen): phone-size check, may propose a bigger text.
  * "score" (Evaluate screen): scores the 8 criteria with a reason each and stores an evaluation.
+ * The run output marks that evaluation as simulated; the approval gate reads the mark
+ * (evaluations.queries.ts) and refuses the score, whatever its total.
  */
 export const criticAgent = defineAgent({
   id: 'critic',
   needsOption: true,
   inputSchema,
-  outputSchema: z.object({ evaluationId: z.string().optional(), total: z.number().int().optional() }),
+  outputSchema: z.object({ evaluationId: z.string().optional(), total: z.number().int().optional(), isSimulated: z.boolean().optional() }),
   async run(input, ctx) {
     const doc = ctx.document;
     if (!doc || !ctx.option) throw new AgentFailure('Chưa có thiết kế để chấm.');
@@ -38,9 +40,9 @@ export const criticAgent = defineAgent({
         updatedBy: 'system',
       });
       return {
-        resultNote: `Option ${ctx.option.label}: ${total}/100`,
-        output: { evaluationId: row.id, total },
-        event: { summary: `Scored option ${ctx.option.label}: ${total} of 100 on 8 criteria (${rubricName(rubric)})`, optionId: ctx.option.id },
+        resultNote: `Option ${ctx.option.label}: ${total}/100 (điểm giả lập)`,
+        output: { evaluationId: row.id, total, isSimulated: true },
+        event: { summary: `Scored option ${ctx.option.label}: ${total} of 100 on 8 criteria (${rubricName(rubric)}, simulated score)`, optionId: ctx.option.id },
       };
     }
     const text = mainText(doc);

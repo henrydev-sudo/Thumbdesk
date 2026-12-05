@@ -395,16 +395,50 @@ nối khi lưu (dải báo, giữ thay đổi trong bộ nhớ và tự lưu l�
 **Việc:** quyết định có dùng thumbnail này không, dựa trên điểm, so sánh và A/B test.
 
 Trên cùng là dải năm agent (Critic, Text, Color, Research, Test) có trạng thái và nút.
-Bên dưới ba cột:
+Bên dưới ba tầng:
 
-- **Cột trái:** thumbnail đang xét; ba nút chọn phương án A, B, C kèm điểm; khung "How it
-  looks on YouTube" có nút đổi cỡ Phone, Desktop, TV và nút Blur test.
-- **Cột giữa · Score:** tổng điểm trên 100, nhãn Pass hoặc Below 75, và các tiêu chí của chủ đề. Mỗi
-  tiêu chí có điểm, thanh mức, một câu giải thích lý do. Tiêu chí sửa được có nút
-  "Fix with AI".
-- **Cột phải:** bảng so với ảnh tham chiếu của chủ đề (cùng bộ tiêu chí và phiên bản, kèm
-  CTR hoặc lượt xem người dùng nhập, và thứ hạng của bản đang xét); thẻ A/B test. Ở cột
-  giữa, mỗi tiêu chí còn hiện điểm trung bình của ảnh tham chiếu ("refs") để so từng tiêu chí.
+- **Tầng 1 · Criteria.** Trái: thumbnail đang xét và các nút chọn phương án A, B, C kèm
+  điểm. Phải: bảng "Criteria · option X against the references". Đầu bảng có tổng điểm,
+  nhãn Pass hoặc Below 75, và dòng "Level or ahead on N of M criteria". Mỗi hàng là một
+  tiêu chí của chủ đề, với các cột:
+  - Yours: điểm và thanh mức.
+  - Topic refs: trung bình ảnh tham chiếu của chủ đề.
+  - Your samples: trung bình mẫu ý tưởng người dùng đưa vào ở Resources.
+  - Best ref: điểm cao nhất trong các ảnh đó.
+  - Vs refs: chấm và nhãn "ahead", "Level" hoặc "behind" so với trung bình ảnh chủ đề;
+    không có ảnh chủ đề thì so với trung bình mẫu.
+
+  Dưới mỗi hàng có câu lý do, nút "Fix with AI" và chuẩn của tiêu chí. Mọi điểm tham
+  chiếu đều chấm cùng bộ tiêu chí và cùng phiên bản với thiết kế. Ảnh có điểm theo bản cũ
+  của chủ đề có nút "Score references". Mẫu chưa chấm có nút "Score next sample", chấm
+  từng mẫu một.
+- **Tầng 2 · Where viewers see it.** Thumbnail ở cỡ thật tại 15 chỗ hiển thị:
+  - Phone app: home feed, search, up next, history, notifications.
+  - Desktop: home grid, search, channel page, watch next sidebar, playlist panel,
+    notifications menu.
+  - TV app: home row.
+  - Outside YouTube: embedded player, Google search, link preview in chat.
+
+  Mỗi chỗ có lớp YouTube vẽ đè (thời lượng, thanh đã xem, nút xem sau và hàng đợi khi
+  rê chuột; nút phát, thanh tiêu đề và nút "Watch on YouTube" ở player nhúng). Dưới mỗi
+  chỗ là chấm trạng thái:
+  - Chiều cao chữ in hoa lớn nhất trên màn hình: từ 10 px là đọc được, 7 đến 10 px là
+    nhỏ, dưới 7 px là quá nhỏ.
+  - Lớp chữ nào bị lớp YouTube che quá 5% khung.
+
+  Bộ lọc thiết bị; nút giao diện Dark theme và Light theme; các nút bật tắt Watched bar,
+  Hover buttons, Blur test, Grayscale và Among references. Among references xếp
+  thumbnail vào lưới cùng ảnh tham chiếu của chủ đề, để xem có nổi bật không. Cỡ là gần
+  đúng vì YouTube đổi bố cục theo cửa sổ và theo thời gian.
+- **Tầng 3.** Ba thẻ cạnh nhau:
+  - **More checks.** Máy tự đo trên thiết kế: chữ nằm dưới lớp YouTube ở chỗ nào, cỡ nhỏ
+    nhất còn đọc được, số chữ (tối đa khoảng 5), chữ lặp tiêu đề, mép ảnh lẫn vào nền
+    tối hoặc nền sáng (tương phản dưới 1,6:1), ảnh phẳng khi chuyển xám, tông màu giống
+    phần lớn ảnh tham chiếu. Phần "Test by hand" liệt kê những việc máy không làm được:
+    test 1 giây, ảnh không hứa điều video không có, hợp với kênh, A/B test sau khi đăng.
+  - Bảng so với ảnh tham chiếu: cùng bộ tiêu chí và phiên bản, kèm CTR hoặc lượt xem
+    người dùng nhập, và thứ hạng của bản đang xét.
+  - Thẻ A/B test.
 
 **Bộ tiêu chí mặc định (phiên bản 1, tổng 100).** Dự án không chọn chủ đề thì chấm theo
 bộ này. Chủ đề mới bắt đầu bằng 8 tiêu chí này rồi đổi điểm, câu chữ, bỏ bớt hoặc thêm

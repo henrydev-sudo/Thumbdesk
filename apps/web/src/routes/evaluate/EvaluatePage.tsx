@@ -1,6 +1,6 @@
-import { APPROVAL_THRESHOLD, isCriterionGood, TEAMS, type AgentId, type Benchmark, type ProjectBundle } from '@thumbdesk/shared';
+import { APPROVAL_THRESHOLD, isCriterionGood, TEAMS, type AgentId, type ProjectBundle } from '@thumbdesk/shared';
 import { ArrowLeft, ArrowRight, CheckCircle2, Wand2 } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { errorMessage } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { navigate, screenPath } from '@/lib/router';
@@ -16,24 +16,14 @@ import { StatusDot } from '@/components/ui/status';
 import { useSelectOption } from '@/data/use-project-actions';
 import { AbTestCard } from './ab-test-card';
 import { BenchmarkTable } from './benchmark-table';
-import { ScoreCard } from './score-card';
+import { CriteriaComparison } from './criteria-comparison';
+import { ThumbnailChecks } from './thumbnail-checks';
 import { useApprove, useScore } from './useEvaluate';
 import { useEvaluations } from '@/data/use-evaluations';
-import { YoutubePreview } from './youtube-preview';
+import { useReferenceColors, useThumbnailFacts } from './use-thumbnail-facts';
+import { YoutubePlacements, type FeedReference } from './youtube-placements';
 
 const STRIP: AgentId[] = ['critic', 'text', 'color', 'research', 'test'];
-
-/** Mean score per criterion over the reference pictures that have one. */
-function averageByCriterion(list: Benchmark[]): Map<string, number> {
-  const sums = new Map<string, { total: number; n: number }>();
-  for (const b of list) {
-    for (const c of b.criteria ?? []) {
-      const entry = sums.get(c.id) ?? { total: 0, n: 0 };
-      sums.set(c.id, { total: entry.total + c.score, n: entry.n + 1 });
-    }
-  }
-  return new Map([...sums].map(([id, { total, n }]) => [id, total / n]));
-}
 
 export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
   const projectId = bundle.project.id;
@@ -54,7 +44,16 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
   const canAct = !isBusy && !pending;
   // Reference pictures scored on the current topic version; older rows when there is no topic.
   const comparable = bundle.standard ? bundle.benchmarks.filter((b) => b.standardVersionId === bundle.standard?.versionId) : bundle.benchmarks;
-  const referenceAverages = averageByCriterion(comparable);
+  // Idea samples with no score on the current topic version cannot be compared yet.
+  const unscoredSamples = bundle.ideaReferences.filter((r) => !comparable.some((b) => b.source === 'idea' && b.ideaReferenceId === r.id));
+  const { facts, error: factsError, retry: retryFacts } = useThumbnailFacts(option?.document ?? null);
+  // The feed test and the colour check use the topic's references, scored or not.
+  const feedReferences = useMemo<FeedReference[]>(() => {
+    const seen = new Set<string>();
+    const own = bundle.benchmarks.filter((b) => b.source !== 'idea' && !seen.has(b.thumbnailFileId) && seen.add(b.thumbnailFileId));
+    return own.map((b) => ({ id: b.id, fileId: b.thumbnailFileId, label: b.label, source: b.source === 'standard' ? (bundle.standard?.name ?? 'Reference') : b.source === 'own_channel' ? bundle.channel.name : 'Reference' }));
+  }, [bundle.benchmarks, bundle.standard, bundle.channel.name]);
+  const referenceColors = useReferenceColors(useMemo(() => feedReferences.map((r) => r.fileId), [feedReferences]));
   const current = evaluations.data?.find((e) => e.optionId === option?.id);
   const evaluation = current?.evaluation ?? null;
   const isCurrent = Boolean(current?.isCurrent);
@@ -136,7 +135,7 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
       <div className="flex items-start justify-between gap-6 px-6 pt-6">
         <div>
           <h1 className="text-xl font-semibold">Evaluate</h1>
-          <p className="mt-1 max-w-2xl text-xs text-text-2">Chấm theo tiêu chí rõ ràng, so với thumbnail đối chiếu, rồi A/B test trên kênh. Bạn quyết định có dùng hay không.</p>
+          <p className="mt-1 max-w-2xl text-xs text-text-2">Chấm theo tiêu chí của chủ đề, so từng tiêu chí với ảnh tham chiếu và mẫu ý tưởng của bạn, xem ảnh ở mọi chỗ YouTube hiển thị, rồi A/B test trên kênh. Bạn quyết định có dùng hay không.</p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <Button variant="ghost" onClick={() => navigate(screenPath(projectId, 'design'))}>
@@ -189,7 +188,7 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
         </section>
       )}
 
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,380px)_minmax(0,1fr)_minmax(0,1fr)] gap-4 p-6">
+      <div className="grid grid-cols-[minmax(0,380px)_minmax(0,1fr)] items-start gap-4 px-6 pt-6">
         <div className="space-y-4">
           <section className="rounded-card border border-border bg-surface p-4">
             <DocumentView document={option.document} width={346} ariaLabel={`Option ${option.label}`} />
@@ -229,12 +228,15 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
               })}
             </div>
           </section>
-          <YoutubePreview document={option.document} title={bundle.project.videoTitle} channel={bundle.channel.name} />
         </div>
-        <ScoreCard
+        <CriteriaComparison
           label={option.label}
           standard={bundle.standard}
-          referenceAverages={referenceAverages}
+          benchmarks={comparable}
+          staleReferences={bundle.benchmarks.length - comparable.length}
+          onScoreReferences={() => runAgent.mutate({ agentId: 'research' })}
+          unscoredSamples={unscoredSamples.length}
+          onScoreSample={() => unscoredSamples[0] && runAgent.mutate({ agentId: 'research', input: { mode: 'idea_reference', ideaReferenceId: unscoredSamples[0].id } })}
           evaluation={evaluation}
           isCurrent={isCurrent}
           isLoading={evaluations.isLoading}
@@ -244,20 +246,26 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
           onFix={(agentId) => runAgent.mutate({ agentId, optionId: option.id, input: { mode: 'fix' } })}
           onScore={() => score.mutate(option.id)}
         />
-        <div className="space-y-4">
-          <BenchmarkTable
-            yours={option.document}
-            yoursLabel={`Yours · option ${option.label}`}
-            yourScore={total}
-            isYourScoreSimulated={isSimulated}
-            benchmarks={comparable}
-            standard={bundle.standard}
-            onRefresh={() => runAgent.mutate({ agentId: 'research' })}
-            canRefresh={canAct}
-          />
-          <div ref={abTestCard} tabIndex={-1} className="rounded-card focus:outline-none focus:ring-2 focus:ring-accent/60">
-            <AbTestCard projectId={projectId} options={bundle.options} scoreOf={scoreOf} isScoreSimulated={isScoreSimulated} currentOptionId={option.id} canStart={canAct} testRun={latestRun(state, 'test')} onUseOption={(id) => select.mutate(id)} />
-          </div>
+      </div>
+
+      <div className="px-6 pt-4">
+        <YoutubePlacements document={option.document} facts={facts} title={bundle.project.videoTitle} channel={bundle.channel.name} references={feedReferences} />
+      </div>
+
+      <div className="grid grid-cols-3 items-start gap-4 p-6 pt-4">
+        <ThumbnailChecks facts={facts} error={factsError} onRetry={retryFacts} title={bundle.project.videoTitle} referenceColors={referenceColors.colors} failedReferences={referenceColors.failed} />
+        <BenchmarkTable
+          yours={option.document}
+          yoursLabel={`Yours · option ${option.label}`}
+          yourScore={total}
+          isYourScoreSimulated={isSimulated}
+          benchmarks={comparable}
+          standard={bundle.standard}
+          onRefresh={() => runAgent.mutate({ agentId: 'research' })}
+          canRefresh={canAct}
+        />
+        <div ref={abTestCard} tabIndex={-1} className="rounded-card focus:outline-none focus:ring-2 focus:ring-accent/60">
+          <AbTestCard projectId={projectId} options={bundle.options} scoreOf={scoreOf} isScoreSimulated={isScoreSimulated} currentOptionId={option.id} canStart={canAct} testRun={latestRun(state, 'test')} onUseOption={(id) => select.mutate(id)} />
         </div>
       </div>
     </div>

@@ -112,11 +112,6 @@ export function usesModelBridge(v: Pick<Env, 'TEXT_PROVIDER'>): boolean {
   return v.TEXT_PROVIDER === 'mcp-bridge';
 }
 
-/** Whether any agent asks a language model at all (the rest are simulated or call fal.ai). */
-export function usesModelAgents(v: Pick<Env, 'REAL_AGENTS'>): boolean {
-  return v.REAL_AGENTS.some((a) => CLAUDE_AGENTS.includes(a));
-}
-
 function load(): Env {
   const parsed = envSchema.safeParse(process.env);
   if (!parsed.success) {

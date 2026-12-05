@@ -4,6 +4,7 @@ import { db } from './db/client.js';
 import { env } from './env.js';
 import { abTestsRoutes } from './modules/ab-tests/ab-tests.routes.js';
 import { hasRunningRuns } from './modules/agents/agents.queries.js';
+import { agentSettingsRoutes } from './modules/agent-settings/agent-settings.routes.js';
 import { agentsRoutes } from './modules/agents/agents.routes.js';
 import { designRoutes } from './modules/design/design.routes.js';
 import { evaluationsRoutes } from './modules/evaluations/evaluations.routes.js';
@@ -49,6 +50,7 @@ export async function buildApp(options: { logger?: boolean } = {}): Promise<Fast
       await api.register(standardsRoutes);
       await api.register(standardAnalysesRoutes);
       await api.register(agentsRoutes);
+      await api.register(agentSettingsRoutes);
       await api.register(designRoutes);
       await api.register(evaluationsRoutes);
       await api.register(abTestsRoutes);

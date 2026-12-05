@@ -7,6 +7,7 @@ import { applyMask } from '../../../lib/placeholder-images.js';
 import { saveFile } from '../../files/files.service.js';
 import { toAlphaMask } from '../cutout/real.js';
 import { getImageGenerator, getImageProvider, getTextProvider } from '../providers/index.js';
+import { currentSettings } from '../settings-cache.js';
 import { NoSubjectError } from '../providers/image-provider.js';
 import { agentLabel, describeProject, designImages, SYSTEM_BASE } from '../shared/agent-inputs.js';
 import { drawSize, imageInputSchema, PICTURE_KINDS, pictureLayerPatch, type ImageInput, type PictureKind } from './picture-layer.js';
@@ -63,13 +64,13 @@ note: one sentence in Vietnamese saying what you drew and why it fits.`,
     const generator = getImageGenerator();
     // An illustration can be drawn on transparency; a photo model draws on a plain background and is cut out.
     const isIllustration = generator.kind === 'illustration';
-    const drawn = await generator.generate({ prompt: kind === 'object' && !isIllustration ? `${prompt} ${OBJECT_STAGING}` : prompt, ...size, isTransparent: kind === 'object' });
+    const drawn = await generator.generate({ prompt: kind === 'object' && !isIllustration ? `${prompt} ${OBJECT_STAGING}` : prompt, ...size, isTransparent: kind === 'object', model: currentSettings('image').imageModel ?? undefined });
     const { data: png, info } = await sharp(drawn).png().toBuffer({ resolveWithObject: true });
     let picture: Buffer = png;
     let isCut = isIllustration && kind === 'object';
     if (kind === 'object' && !isIllustration) {
       try {
-        const mask = await toAlphaMask(await getImageProvider().subjectMask(png), info.width, info.height);
+        const mask = await toAlphaMask(await getImageProvider().subjectMask(png, { model: currentSettings('cutout').imageModel ?? undefined }), info.width, info.height);
         picture = await applyMask(png, mask);
         isCut = true;
       } catch (error) {

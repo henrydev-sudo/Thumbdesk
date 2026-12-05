@@ -6,6 +6,7 @@ import { setCutout } from '../agents.queries.js';
 import { applyMask, subjectMask as placeholderMask } from '../../../lib/placeholder-images.js';
 import { readFileBytes, saveFile } from '../../files/files.service.js';
 import { getImageProvider } from '../providers/index.js';
+import { currentSettings } from '../settings-cache.js';
 import { NoSubjectError } from '../providers/image-provider.js';
 import { ownTransparency } from './own-transparency.js';
 
@@ -70,7 +71,7 @@ export const cutoutAgent = defineAgent<Record<string, unknown>, { cutCount: numb
       const { width, height } = oriented.info;
       let modelMask: Buffer;
       try {
-        modelMask = await getImageProvider().subjectMask(oriented.data);
+        modelMask = await getImageProvider().subjectMask(oriented.data, { model: currentSettings('cutout').imageModel ?? undefined });
       } catch (error) {
         if (!(error instanceof NoSubjectError)) throw error;
         // Nothing to lift in this photo. It keeps the rough mask it has, or gets one, labelled simulated.

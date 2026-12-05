@@ -3,7 +3,8 @@ import { db, type DbOrTx } from '../../db/client.js';
 import { storage } from '../../deps.js';
 import { AppError, notFound } from '../../lib/app-error.js';
 import { AgentFailure } from '../agents/agent-types.js';
-import { AGENTS } from '../agents/registry.js';
+import { resolveAgent } from '../agents/registry.js';
+import { runScope } from '../agents/run-scope.js';
 import { analyzeStandardThumbnails, type AnalysisPicture } from '../agents/research/analyze-standard.js';
 import { readFileBytes } from '../files/files.service.js';
 import {
@@ -88,7 +89,7 @@ export async function startAnalysis(standardId: string, userId: string): Promise
       standardId,
       basedOnVersionId: version.id,
       referenceIds: references.map((r) => r.id),
-      isSimulated: Boolean(AGENTS.research.isFake),
+      isSimulated: !resolveAgent('research').isReal,
       updatedBy: userId,
     });
   });
@@ -121,12 +122,15 @@ async function runAnalysis(analysisId: string): Promise<void> {
       pictures.push({ referenceId: reference.id, label: reference.label, channelTitle: reference.channelTitle, viewCount: reference.viewCount, ctrBp: reference.ctrBp, mediaType, data: file.data });
     }
     if (pictures.length === 0) throw new AgentFailure('Các thumbnail chuẩn đã bị gỡ trong lúc agent chuẩn bị. Bạn thêm ảnh rồi chạy lại.');
-    const proposal = await analyzeStandardThumbnails({
-      topic: { name: standard.name, description: standard.description },
-      criteria: buildRubric(version.criteria),
-      pictures,
-      takenTemplateNames: [...kept, ...proposed].map((t) => t.name),
-    });
+    // In the Research agent's scope, so its settings from the Agents page apply.
+    const proposal = await runScope.run({ agentId: 'research' }, () =>
+      analyzeStandardThumbnails({
+        topic: { name: standard.name, description: standard.description },
+        criteria: buildRubric(version.criteria),
+        pictures,
+        takenTemplateNames: [...kept, ...proposed].map((t) => t.name),
+      }),
+    );
     await db.transaction(async (tx) => {
       for (const t of proposal.templates) {
         await insertTemplate(tx, {

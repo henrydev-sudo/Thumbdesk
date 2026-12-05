@@ -4,7 +4,7 @@ export type ImageProvider = {
    * Background removal: returns a grey-on-black or alpha mask of the subject, any size.
    * Throws NoSubjectError when the picture has no subject to lift.
    */
-  subjectMask(image: Buffer): Promise<Buffer>;
+  subjectMask(image: Buffer, options?: { model?: string }): Promise<Buffer>;
 };
 
 /** Image models that draw a new picture from a description (docs/02-ai-agents.md §6). */
@@ -16,7 +16,7 @@ export type ImageGenerator = {
    * transparent background (an illustration can; a photo model ignores it and is cut out).
    * Throws AgentFailure with a message for the user.
    */
-  generate(request: { prompt: string; width: number; height: number; isTransparent?: boolean }): Promise<Buffer>;
+  generate(request: { prompt: string; width: number; height: number; isTransparent?: boolean; model?: string }): Promise<Buffer>;
 };
 
 /** The model looked at the picture and found nothing to cut out. */

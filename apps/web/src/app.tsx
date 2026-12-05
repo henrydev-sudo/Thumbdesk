@@ -34,6 +34,7 @@ async function loadScreen<T>(load: () => Promise<T>): Promise<T> {
 const DesignPage = lazy(() => loadScreen(() => import('@/routes/design/DesignPage')).then((m) => ({ default: m.DesignPage })));
 const EvaluatePage = lazy(() => loadScreen(() => import('@/routes/evaluate/EvaluatePage')).then((m) => ({ default: m.EvaluatePage })));
 const ExportPage = lazy(() => loadScreen(() => import('@/routes/export/ExportPage')).then((m) => ({ default: m.ExportPage })));
+const AgentsPage = lazy(() => loadScreen(() => import('@/routes/agents/AgentsPage')).then((m) => ({ default: m.AgentsPage })));
 const StandardsPage = lazy(() => loadScreen(() => import('@/routes/standards/StandardsPage')).then((m) => ({ default: m.StandardsPage })));
 
 function ScreenSkeleton() {
@@ -149,6 +150,13 @@ function Screens() {
     return (
       <Suspense fallback={<ScreenSkeleton />}>
         <StandardsPage standardId={route.standardId} />
+      </Suspense>
+    );
+  }
+  if (route.name === 'agents') {
+    return (
+      <Suspense fallback={<ScreenSkeleton />}>
+        <AgentsPage agentId={route.agentId} />
       </Suspense>
     );
   }

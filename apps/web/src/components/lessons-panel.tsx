@@ -14,7 +14,7 @@ import { Dot, StatusDot } from './ui/status';
 const SCOPE_LABEL: Record<LessonScope, string> = { channel: 'Channel', topic: 'Topic' };
 const agentName = (id: LessonAgentId | null) => (id ? AGENT_META[id].label : 'All design agents');
 
-function Tags({ lesson }: { lesson: Lesson }) {
+export function LessonTags({ lesson }: { lesson: Lesson }) {
   return (
     <p className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-[11px] text-text-3">
       <span>
@@ -26,12 +26,12 @@ function Tags({ lesson }: { lesson: Lesson }) {
 }
 
 /** Who wrote the lesson. A lesson the coach proposed stays the AI's after the user keeps it. */
-function By({ lesson }: { lesson: Lesson }) {
+export function LessonBy({ lesson }: { lesson: Lesson }) {
   if (lesson.origin === 'user') return <StatusDot tone="neutral" label="You" className="text-[11px] text-text-2" />;
   return <StatusDot tone="accent" label={lesson.status === 'kept' ? 'AI · Coach agent, approved by you' : 'AI · Coach agent'} className="text-[11px] text-text-2" />;
 }
 
-function usageLine(lesson: Lesson): string {
+export function lessonUsageLine(lesson: Lesson): string {
   if (lesson.usedInRuns === 0) return 'Chưa dùng lần nào';
   const decided = lesson.keptProposals + lesson.discardedProposals;
   return `Đã dùng trong ${lesson.usedInRuns} lần agent chạy${decided > 0 ? ` · bạn giữ ${lesson.keptProposals} trên ${decided} đề xuất có bài học này` : ''}`;
@@ -154,9 +154,9 @@ export function LessonsPanel({ projectId, state, isBusy, withCoach, className }:
                   <li key={l.id} className="rounded border border-accent/40 bg-accent-soft/40 p-2.5">
                     <p className="text-sm">{l.text}</p>
                     {l.evidence && <p className="mt-1 text-xs text-text-2">Vì: {l.evidence}</p>}
-                    <Tags lesson={l} />
+                    <LessonTags lesson={l} />
                     <div className="mt-2 flex items-center gap-2">
-                      <By lesson={l} />
+                      <LessonBy lesson={l} />
                       <span className="flex-1" />
                       <Button size="sm" variant="ghost" onClick={() => decide.mutate({ id: l.id, decision: 'discarded' })} disabled={decide.isPending}>
                         Discard
@@ -183,10 +183,10 @@ export function LessonsPanel({ projectId, state, isBusy, withCoach, className }:
                   <li key={l.id} className="group flex items-start gap-2 rounded border border-border p-2.5">
                     <div className="min-w-0 flex-1">
                       <p className="text-sm">{l.text}</p>
-                      <Tags lesson={l} />
+                      <LessonTags lesson={l} />
                       <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[11px] text-text-3">
-                        <By lesson={l} />
-                        <span>{usageLine(l)}</span>
+                        <LessonBy lesson={l} />
+                        <span>{lessonUsageLine(l)}</span>
                       </p>
                     </div>
                     <Button

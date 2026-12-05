@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { bigint, boolean, check, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid, index, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import type {
+  ActiveAgentId,
   AgentId,
   Brief,
   ChannelIdentity,
@@ -17,9 +18,10 @@ import type {
   TemplateGuide,
   TemplateLayout,
   LessonAgentId,
+  TrainingExample,
   YoutubeImageOptions,
 } from '@thumbdesk/shared';
-import { DEFAULT_YOUTUBE_OPTIONS, LAYER_KINDS, OPTION_LABELS } from '@thumbdesk/shared';
+import { AGENT_MODES, DEFAULT_YOUTUBE_OPTIONS, LAYER_KINDS, OPTION_LABELS } from '@thumbdesk/shared';
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 
@@ -343,6 +345,8 @@ export const agentRuns = pgTable(
     errorMessage: text('error_message'),
     /** The approved lessons this run had in its prompt (docs/02 §8). */
     lessonIds: jsonb('lesson_ids').$type<string[]>().notNull().default([]),
+    /** The agent_settings version the run used; 0 is the built-in settings. Null on older runs. */
+    settingsVersion: integer('settings_version'),
     startedAt: ts('started_at'),
     finishedAt: ts('finished_at'),
   },
@@ -351,6 +355,25 @@ export const agentRuns = pgTable(
     uniqueIndex('agent_runs_one_running').on(t.projectId).where(sql`${t.status} = 'running'`),
     index('agent_runs_project_idx').on(t.projectId, t.agentId),
   ],
+);
+
+/**
+ * How each agent runs, set on the Agents page. Append-only: a save inserts the next version,
+ * so every run can point to the settings it used. The highest version is in force.
+ */
+export const agentSettings = pgTable(
+  'agent_settings',
+  {
+    ...audit,
+    agentId: text('agent_id').$type<ActiveAgentId>().notNull(),
+    version: integer('version').notNull(),
+    mode: text('mode', { enum: AGENT_MODES }).notNull(),
+    textModel: text('text_model'),
+    imageModel: text('image_model'),
+    instructions: text('instructions').notNull().default(''),
+    examples: jsonb('examples').$type<TrainingExample[]>().notNull().default([]),
+  },
+  (t) => [uniqueIndex('agent_settings_agent_version').on(t.agentId, t.version)],
 );
 
 /**

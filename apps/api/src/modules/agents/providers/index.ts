@@ -7,12 +7,34 @@ import { createFalGenerator, createFalProvider } from './fal.js';
 import type { ImageGenerator, ImageProvider } from './image-provider.js';
 import { createLocalCutoutProvider, findLocalCutout } from './local-cutout.js';
 import type { TextProvider } from './text-provider.js';
+import { runScope } from '../run-scope.js';
+import { currentSettings, recordPrompt, withTraining } from '../settings-cache.js';
 
 let textProvider: TextProvider | undefined;
 let imageProvider: ImageProvider | undefined;
 let imageGenerator: ImageGenerator | undefined;
 
+/**
+ * Inside an agent run, each request carries that agent's settings from the Agents page: its
+ * model and, after the built-in system prompt, its instructions and examples.
+ */
+function withAgentSettings(base: TextProvider): TextProvider {
+  return {
+    generate(request) {
+      const agentId = runScope.getStore()?.agentId;
+      if (!agentId) return base.generate(request);
+      recordPrompt(agentId, request.purpose, request.system);
+      const settings = currentSettings(agentId);
+      return base.generate({ ...request, system: withTraining(request.system, settings), model: settings.textModel ?? request.model });
+    },
+  };
+}
+
 export function getTextProvider(): TextProvider {
+  return withAgentSettings(baseTextProvider());
+}
+
+function baseTextProvider(): TextProvider {
   if (!textProvider && env.TEXT_PROVIDER === 'mcp-bridge') {
     textProvider = createBridgeProvider({ timeoutMs: env.MODEL_BRIDGE_TIMEOUT_MS, connectGraceMs: env.AI_GATEWAY_CONNECT_GRACE_MS, canAnswerUnattended: canWorkerAnswer });
   }

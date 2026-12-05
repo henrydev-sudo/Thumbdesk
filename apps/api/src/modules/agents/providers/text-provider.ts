@@ -14,6 +14,8 @@ export type TextRequest<T> = {
   schema: z.ZodType<T>;
   effort?: 'low' | 'medium' | 'high' | 'xhigh';
   maxTokens?: number;
+  /** Overrides the provider's default model (claude-api only; the MCP bridge's session picks its own). */
+  model?: string;
 };
 
 /**

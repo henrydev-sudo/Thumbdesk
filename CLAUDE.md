@@ -15,6 +15,11 @@ simple "recent" menu, disputes, agent configuration screens, role/permission sys
 multi-tenant switching, template libraries, batch production. If a task seems to need
 one of these, stop and ask.
 
+Approved exceptions (Henry, 12/2026): the Standards page (`docs/01` §3a) and the Agents
+page (`docs/01` §3b), one page that sets how each existing agent runs (real or simulated,
+model, instructions, examples) and shows its lessons and runs. It configures the agents;
+it does not add agents, roles or permissions.
+
 ## Stack (do not deviate)
 
 React 18 + TypeScript (strict) + Vite + Tailwind + shadcn/ui + lucide-react on the

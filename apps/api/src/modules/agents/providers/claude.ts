@@ -29,7 +29,7 @@ export function createClaudeProvider(options: { model: string; client?: Anthropi
       content.push({ type: 'text', text: request.prompt });
       try {
         const response = await client.beta.messages.parse({
-          model: options.model,
+          model: request.model ?? options.model,
           max_tokens: request.maxTokens ?? 16000,
           betas: ['server-side-fallback-2026-07-01'],
           fallbacks: 'default',

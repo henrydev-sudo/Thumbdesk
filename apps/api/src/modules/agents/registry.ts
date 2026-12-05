@@ -28,6 +28,7 @@ import { copyrightAgent } from '../exports/copyright.agent.js';
 import { exportAgent } from '../exports/export.agent.js';
 import { testAgent } from '../ab-tests/test.agent.js';
 import { findLocalCutout } from './providers/local-cutout.js';
+import { currentSettings } from './settings-cache.js';
 
 type Pair = { fake: AnyAgentHandler; real?: AnyAgentHandler };
 
@@ -76,18 +77,62 @@ export function effectiveRealAgents(settings: { realAgents: readonly RealAgentCh
   return agents;
 }
 
-/** Every agent behind the same AgentHandler interface, chosen once at start-up. */
+/** What the server's .env chose for every agent, at start-up. "auto" on the Agents page follows it. */
 export const AGENTS: Record<ActiveAgentId, AnyAgentHandler> = pickAgents(
   effectiveRealAgents({ realAgents: env.REAL_AGENTS, hasLocalCutout: Boolean(findLocalCutout(env.CUTOUT_COMMAND)) }),
 );
 
+/** Agents that do their work in code, with no model to set. */
+export const CODE_AGENT_IDS: readonly ActiveAgentId[] = ['export', 'copyright', 'test'];
+
+/** Why a real run is not possible on this server, or null when it is. */
+export function realBlocker(agentId: ActiveAgentId): string | null {
+  const pair = PAIRS[agentId];
+  if (!pair.real) return 'Agent này chưa có bản chạy thật; nó chạy giả lập cho tới khi ThumbDesk nối kênh YouTube.';
+  if (agentId === 'export' || agentId === 'copyright') return null;
+  if (agentId === 'cutout') {
+    return env.FAL_KEY || findLocalCutout(env.CUTOUT_COMMAND) ? null : 'Máy chủ chưa có khoá fal.ai và chưa cài chương trình cắt nền, nên chỉ cắt giả lập được.';
+  }
+  if (env.TEXT_PROVIDER === 'mcp-bridge') return null;
+  if (!env.ANTHROPIC_API_KEY) return 'Máy chủ chưa có khoá API Claude, nên agent này chỉ chạy giả lập được.';
+  if (!env.CLAUDE_MODEL) return 'Máy chủ chưa đặt model Claude mặc định, nên agent này chỉ chạy giả lập được.';
+  return null;
+}
+
+export type ResolvedAgent = { handler: AnyAgentHandler; isReal: boolean; reason: string };
+
+/** The handler an agent runs with now: the mode saved on the Agents page, else the .env choice. */
+export function resolveAgent(agentId: ActiveAgentId): ResolvedAgent {
+  const pair = PAIRS[agentId];
+  const fake = { ...pair.fake, isFake: true };
+  if (CODE_AGENT_IDS.includes(agentId)) {
+    const handler = AGENTS[agentId];
+    return { handler, isReal: !handler.isFake, reason: handler.isFake ? 'Chạy giả lập cho tới khi ThumbDesk nối kênh YouTube.' : 'Làm bằng code, không cần model.' };
+  }
+  const { mode } = currentSettings(agentId);
+  const blocker = realBlocker(agentId);
+  if (mode === 'simulated') return { handler: fake, isReal: false, reason: 'Bạn đặt agent này chạy giả lập.' };
+  if (mode === 'real') {
+    if (pair.real && !blocker) return { handler: pair.real, isReal: true, reason: 'Bạn bật chạy thật cho agent này.' };
+    return { handler: fake, isReal: false, reason: blocker ?? 'Agent này chưa có bản chạy thật.' };
+  }
+  const handler = AGENTS[agentId];
+  if (!handler.isFake) return { handler, isReal: true, reason: 'Theo cài đặt máy chủ: chạy thật.' };
+  return { handler, isReal: false, reason: blocker ?? 'Theo cài đặt máy chủ: chạy giả lập. Bạn chọn Real để bật chạy thật.' };
+}
+
 /** The handler for an agent id read from a request or a stored run; retired agents no longer run. */
 export function handlerFor(agentId: AgentId): AnyAgentHandler {
   if (!isActiveAgentId(agentId)) throw new AppError('VALIDATION_FAILED', `${AGENT_META[agentId].label} đã gỡ khỏi phần mềm.`);
-  return AGENTS[agentId];
+  return resolveAgent(agentId).handler;
 }
 
-/** Agents whose results are simulated in this run of the server, for the UI and logs. */
+/** Agents whose results are simulated right now, for the UI and logs. */
 export function fakeAgentIds(): ActiveAgentId[] {
-  return (Object.keys(AGENTS) as ActiveAgentId[]).filter((id) => AGENTS[id].isFake);
+  return (Object.keys(PAIRS) as ActiveAgentId[]).filter((id) => !resolveAgent(id).isReal);
+}
+
+/** Whether any agent that asks Claude runs for real now: the AI gateway is needed then. */
+export function hasRealModelAgent(): boolean {
+  return (Object.keys(PAIRS) as ActiveAgentId[]).some((id) => id !== 'cutout' && !CODE_AGENT_IDS.includes(id) && resolveAgent(id).isReal);
 }

@@ -15,7 +15,7 @@ import {
   type TeamId,
   type TeamRun,
 } from '@thumbdesk/shared';
-import { isCriterionGood, uuidv7 } from '@thumbdesk/shared';
+import { isActiveAgentId, isCriterionGood, uuidv7 } from '@thumbdesk/shared';
 import { db, type DbOrTx } from '../../db/client.js';
 import { storage } from '../../deps.js';
 import { env } from '../../env.js';
@@ -49,6 +49,7 @@ import {
 import { keywordRouter, modelRouter, type MessageRouter } from './chat-router.js';
 import { handlerFor } from './registry.js';
 import { runScope } from './run-scope.js';
+import { currentSettings } from './settings-cache.js';
 import { cancelBridgeRequests } from '../ai-gateway/ai-gateway.service.js';
 
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
@@ -142,7 +143,7 @@ async function executeRun(runId: string, userId: string, document?: DesignDocume
       if (handler.needsOption && (!readCtx.option || !readCtx.document)) throw new AgentFailure('Chưa chọn phương án để làm việc.');
       preparedVersion = readCtx.option?.documentVersion;
       // The scope tags the model requests this run makes, so stopping the run can drop them.
-      prepared = await runScope.run({ projectId: started.projectId, runId }, () => handler.prepare?.(input, readCtx));
+      prepared = await runScope.run({ projectId: started.projectId, runId, agentId: isActiveAgentId(started.agentId) ? started.agentId : undefined }, () => handler.prepare?.(input, readCtx));
       throwIfStopped(runId);
     }
     return await db.transaction(async (tx) => {
@@ -238,6 +239,7 @@ async function insertRunningRun(input: {
       optionId: input.optionId,
       status: 'running',
       input: input.input,
+      settingsVersion: isActiveAgentId(input.agentId) ? currentSettings(input.agentId).version : null,
       startedAt: new Date(),
       updatedBy: input.userId,
     });

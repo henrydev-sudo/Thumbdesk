@@ -15,7 +15,7 @@ import { appendEvent } from '../history/history.service.js';
 import { findChannel, type ProjectRow } from '../projects/projects.queries.js';
 import { requireProject } from '../projects/projects.service.js';
 import { findStandard } from '../standards/standards.queries.js';
-import { countKeptLessons, findLessonForUpdate, findRunsUsingLessons, findScopeLessons, insertLessons, updateLesson, type LessonRow } from './lessons.queries.js';
+import { countKeptLessons, findAgentLessons, findLessonForUpdate, findRunsUsingLessons, findScopeLessons, insertLessons, updateLesson, type LessonRow } from './lessons.queries.js';
 
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
@@ -141,6 +141,14 @@ export async function retireLesson(lessonId: string, userId: string): Promise<vo
 async function namesOfLesson(row: LessonRow): Promise<ScopeNames> {
   const [channel, standard] = await Promise.all([row.channelId ? findChannel(db, row.channelId) : undefined, row.standardId ? findStandard(db, row.standardId) : undefined]);
   return { channel: channel?.name ?? 'unknown', topic: standard?.name ?? null };
+}
+
+/** For the Agents page: the lessons one design agent reads, across channels and topics, kept and waiting. */
+export async function listAgentLessons(agentId: LessonAgentId): Promise<Lesson[]> {
+  const rows = await findAgentLessons(db, agentId);
+  const usage = await usageOf(db, rows.filter((r) => r.status === 'kept').map((r) => r.id));
+  const names = await Promise.all(rows.map((r) => namesOfLesson(r)));
+  return rows.map((r, i) => toLessonDto(r, names[i] ?? { channel: 'unknown', topic: null }, usage.get(r.id)));
 }
 
 /** The approved lessons one agent reads for a project: its channel's and its topic's, newest first. */

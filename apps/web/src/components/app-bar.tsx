@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, errorMessage } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { formatDateTime } from '@/lib/format';
-import { Link, navigate, screenPath, SCREENS, standardsPath, useRoute, type Screen } from '@/lib/router';
+import { agentsPath, Link, navigate, screenPath, SCREENS, standardsPath, useRoute, type Screen } from '@/lib/router';
 import { useRecentProjects } from '@/data/use-project';
 import { keys } from '@/data/keys';
 import { AiStatus } from './ai-status';
@@ -226,6 +226,9 @@ export function AppBar({ projectId, fileName, screen, userInitials, userName }: 
       <AiStatus />
       <Link href={standardsPath(null, projectId)} className="flex h-8 items-center rounded px-3 text-sm text-text-2 hover:bg-surface-2 hover:text-text">
         Standards
+      </Link>
+      <Link href={agentsPath(null, projectId)} className="flex h-8 items-center rounded px-3 text-sm text-text-2 hover:bg-surface-2 hover:text-text">
+        Agents
       </Link>
       <div className="flex items-center gap-2" title={userName}>
         <span className="text-xs text-text-2">{userName}</span>

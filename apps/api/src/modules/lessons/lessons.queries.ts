@@ -1,4 +1,5 @@
 import { and, asc, count, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import type { LessonAgentId } from '@thumbdesk/shared';
 import type { DbOrTx } from '../../db/client.js';
 import { agentLessons, agentRuns, teamRuns } from '../../db/schema.js';
 
@@ -8,6 +9,15 @@ export type LessonRow = typeof agentLessons.$inferSelect;
 export async function findScopeLessons(db: DbOrTx, channelId: string, standardId: string | null): Promise<LessonRow[]> {
   const scope = standardId ? or(eq(agentLessons.channelId, channelId), eq(agentLessons.standardId, standardId)) : eq(agentLessons.channelId, channelId);
   return db.select().from(agentLessons).where(and(scope, isNull(agentLessons.deletedAt))).orderBy(desc(agentLessons.createdAt), desc(agentLessons.id));
+}
+
+/** Every channel's and topic's lessons one agent reads: its own and those for all design agents. */
+export async function findAgentLessons(db: DbOrTx, agentId: LessonAgentId): Promise<LessonRow[]> {
+  return db
+    .select()
+    .from(agentLessons)
+    .where(and(or(eq(agentLessons.agentId, agentId), isNull(agentLessons.agentId)), inArray(agentLessons.status, ['kept', 'proposed']), isNull(agentLessons.deletedAt)))
+    .orderBy(desc(agentLessons.createdAt), desc(agentLessons.id));
 }
 
 /** Lessons in use for exactly one channel or one topic. */

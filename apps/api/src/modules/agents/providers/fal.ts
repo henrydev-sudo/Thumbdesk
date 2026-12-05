@@ -18,9 +18,9 @@ async function fromDataUriOrUrl(url: string): Promise<Buffer> {
 export function createFalProvider(options: { credentials: string; cutoutModel: string }): ImageProvider {
   const fal = createFalClient({ credentials: options.credentials });
   return {
-    async subjectMask(image: Buffer): Promise<Buffer> {
+    async subjectMask(image: Buffer, call?: { model?: string }): Promise<Buffer> {
       try {
-        const result = await fal.subscribe(options.cutoutModel, {
+        const result = await fal.subscribe(call?.model ?? options.cutoutModel, {
           input: { image_url: dataUri(image, 'image/png'), mask_only: true, output_format: 'png', sync_mode: true },
         });
         const data = result.data as { image?: { url?: string }; mask_image?: { url?: string } };
@@ -45,10 +45,10 @@ export function createFalGenerator(options: { credentials: string; model: string
   const fal = createFalClient({ credentials: options.credentials });
   return {
     kind: 'photo',
-    async generate({ prompt, width, height }) {
+    async generate({ prompt, width, height, model }) {
       let data: { images?: Array<{ url?: string }>; has_nsfw_concepts?: boolean[] };
       try {
-        const result = await fal.subscribe(options.model, {
+        const result = await fal.subscribe(model ?? options.model, {
           input: { prompt, image_size: { width, height }, num_images: 1, output_format: 'png', sync_mode: true, enable_safety_checker: true },
         });
         data = result.data as typeof data;

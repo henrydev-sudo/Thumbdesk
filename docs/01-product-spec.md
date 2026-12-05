@@ -199,6 +199,42 @@ Anh Henry duyệt thêm trang này ngoài phạm vi bốn màn của `CLAUDE.md`
 - Lưu tiêu chí mới hay đổi chủ đề của dự án làm điểm cũ hết hiệu lực; API không cho duyệt
   bằng điểm chấm theo chủ đề hoặc phiên bản khác.
 
+## 3b. Trang Agents (ngoài bốn màn)
+
+Anh Henry duyệt thêm trang này ngoài phạm vi bốn màn của `CLAUDE.md` (12/2026). Mở từ nút
+"Agents" trên thanh trên cùng, cạnh "Standards".
+
+**Việc:** cài cách từng agent chạy và dạy nó, ở một chỗ, cho mọi dự án.
+
+- Cột trái: 14 agent, mỗi dòng có chấm trạng thái và nhãn (Real, Simulated, hoặc Code với
+  agent làm bằng code), version cài đặt đã lưu và nhãn "Trained" khi có hướng dẫn hay ví dụ.
+- Đầu trang của agent: tên, việc của nó, trạng thái kèm lý do ("Theo cài đặt máy chủ: chạy
+  thật", "Máy chủ chưa có khoá fal.ai…"), rồi năm số: Runs, Kept, Discarded, Failed, Last run.
+- Thẻ **How it runs**: Mode (Auto theo `.env` của máy chủ, Real, Simulated); ô Language
+  model (trống là model mặc định của máy chủ; khi máy chủ hỏi Claude qua cầu nối MCP thì
+  phiên Claude tự chọn model và ô này ghi rõ điều đó); Image agent có ô Drawing model,
+  Cutout agent có ô Background removal model (model trên fal.ai).
+- Thẻ **Training**: Instructions (tối đa 4000 ký tự) và tối đa 8 Examples (tình huống và
+  câu trả lời mong muốn). Cả hai được nối sau khung lệnh cố định của agent, áp dụng cho mọi
+  kênh và chủ đề; yêu cầu của người dùng trong từng thumbnail và định dạng câu trả lời vẫn
+  đứng trên.
+- Thẻ **Built-in prompt**: khung lệnh cố định agent đã gửi từ lúc máy chủ chạy, chỉ để xem.
+  Khung này giữ vai trò và định dạng trả lời nên không sửa trên trang.
+- Cột phải: **Lessons it reads** (bài học của mọi kênh và chủ đề dành cho agent này hoặc
+  cho mọi agent thiết kế; giữ, bỏ, cho nghỉ ngay tại đây), **Recent runs** (20 lần gần
+  nhất: trạng thái, đề xuất, giữ hay bỏ, version cài đặt lúc chạy, dự án), **Saved versions**.
+- Một nút accent: "Save as version N". Rời agent khi còn thay đổi chưa lưu thì hỏi trước.
+- Agent làm bằng code (Export, Copyright, Test) chỉ có số liệu và các lần chạy.
+
+**Ràng buộc:**
+
+- Mỗi lần lưu là một version mới (`agent_settings`, chỉ thêm, không sửa). Mỗi lần chạy ghi
+  version nó dùng (`agent_runs.settings_version`, 0 là cài đặt gốc).
+- Lưu từ một version cũ bị từ chối (409), để hai người không ghi đè nhau.
+- Real chỉ có tác dụng khi máy chủ có đủ khoá; thiếu thì agent vẫn chạy giả lập và trang
+  nói thiếu gì.
+- Agent vẫn chỉ đề xuất; cài đặt không cho agent ghi thẳng vào thiết kế.
+
 ## 4. Màn 2 · Design
 
 **Việc:** chỉnh thumbnail đến khi ưng, bằng tay hoặc nhờ agent.

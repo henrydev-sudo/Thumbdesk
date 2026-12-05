@@ -102,7 +102,8 @@ là của người dùng, và không được mang mask hay trỏ tới file ngo
 | `design_options` | `project_id`, `label` (`A` \| `B` \| `C`), `document` (jsonb), `document_version` | Ba phương án |
 | `merged_pictures` | `project_id`, `option_id`, `layer_id`, `layer_kind` (`image` \| `text` \| `shape` \| `paint`, loại layer trước khi gộp), `from_file_id` (ảnh layer đang hiện trước khi gộp; trống với chữ, hình, nét vẽ), `mask_file_id`, `result_file_id`, `marks_merged` | Mỗi lần gộp nét sửa tay thành file mới. File cũ không đổi. Thiết kế chỉ trỏ được tới `result_file_id` qua lần gộp ghi ở đây; thao tác tay không đặt được `editedFileId` hay thêm layer bằng file này |
 | `design_events` | `option_id`, `seq`, `actor_type` (`user` \| `agent`), `actor_user_id`, `agent_id`, `action`, `summary`, `patch` (jsonb), `approved_by`, `prev_hash`, `hash` | Chỉ thêm, không sửa, không xoá |
-| `agent_runs` | `project_id`, `agent_id`, `status` (`idle` \| `running` \| `done` \| `failed`), `input` (jsonb), `output` (jsonb), `proposal` (jsonb), `decision` (`kept` \| `discarded`), `decided_by`, `error_message`, `started_at`, `finished_at`, `lesson_ids` (jsonb: các bài học có trong prompt của lần chạy) | Mỗi lần agent chạy |
+| `agent_runs` | `project_id`, `agent_id`, `status` (`idle` \| `running` \| `done` \| `failed`), `input` (jsonb), `output` (jsonb), `proposal` (jsonb), `decision` (`kept` \| `discarded`), `decided_by`, `error_message`, `started_at`, `finished_at`, `lesson_ids` (jsonb: các bài học có trong prompt của lần chạy), `settings_version` (version của `agent_settings` lúc chạy; 0 là cài đặt gốc; null ở lần chạy cũ) | Mỗi lần agent chạy |
+| `agent_settings` | `agent_id`, `version` (duy nhất theo agent), `mode` (`auto` \| `real` \| `simulated`), `text_model`, `image_model`, `instructions`, `examples` (jsonb: `{ situation, goodAnswer }[]`, tối đa 8) | Cài đặt của từng agent ở trang Agents. Chỉ thêm, không sửa; version cao nhất đang có hiệu lực |
 | `agent_lessons` | `channel_id` hoặc `standard_id` (đúng một trong hai, có ràng buộc trong cơ sở dữ liệu), `agent_id` (null là mọi agent thiết kế), `text`, `evidence`, `origin` (`agent` \| `user`), `status` (`proposed` \| `kept` \| `discarded`), `decided_by`, `decided_at`, `source_project_id`, `source_run_id`, `deleted_at` | Bài học của vòng học (`docs/02`, mục 8). Chỉ bài `kept` chưa cho nghỉ mới vào prompt. Không sửa nội dung; cho nghỉ bằng xoá mềm |
 | `evaluations` | `option_id`, `document_version`, `rubric_version`, `standard_version_id`, `criteria` (jsonb), `total` | Mỗi lần chấm là một dòng mới. Điểm chỉ còn hiệu lực khi `document_version` và `standard_version_id` khớp với hiện tại |
 | `ab_tests` | `project_id`, `method` (`take_turns` \| `youtube_test`), `option_a_id`, `option_b_id`, `option_c_id`, `duration_days`, `status`, `is_simulated`, `started_at`, `finished_at`, `winner_option_id`, `results_entered_at` | |
@@ -177,6 +178,9 @@ qua Zod. Tiền tố `/api`.
 | POST | `/projects/:id/lessons` | Người dùng tự viết: `{ scope: 'channel' \| 'topic', agentId?, text }` (8–240 ký tự); dùng ngay; đủ 30 bài trả 409 |
 | POST | `/lessons/:id/decision` | `{ decision: 'kept' \| 'discarded' }` cho bài coach đề xuất; đã quyết rồi trả 409 `PROPOSAL_ALREADY_DECIDED` |
 | DELETE | `/lessons/:id` | Cho một bài học nghỉ (xoá mềm) |
+| GET | `/agents` | Mọi agent: cài đặt đang dùng, `isReal` và lý do, model mặc định, khung lệnh đã gửi, số lần chạy, giữ, bỏ, lỗi |
+| GET | `/agents/:agentId/activity` | 20 lần chạy gần nhất (đề xuất, quyết định, version cài đặt), bài học agent đọc, các version đã lưu |
+| PUT | `/agents/:agentId/settings` | `{ baseVersion, mode, textModel, imageModel, instructions, examples }`; lưu thành version mới; `baseVersion` cũ trả 409 `CONFLICT`; agent làm bằng code trả 400 |
 
 Coach agent chạy qua `POST /projects/:id/agent-runs` với `{ agentId: 'coach' }`.
 

@@ -1,6 +1,7 @@
+import { ACTIVE_AGENT_IDS, type ActiveAgentId } from '@thumbdesk/shared';
 import { useCallback, useSyncExternalStore, type AnchorHTMLAttributes, type MouseEvent } from 'react';
 
-/** Tiny history router: four screens per project and the Standards page do not need a routing library. */
+/** Tiny history router: four screens per project, the Standards and Agents pages do not need a routing library. */
 export const SCREENS = ['resources', 'design', 'evaluate', 'export'] as const;
 export type Screen = (typeof SCREENS)[number];
 
@@ -8,6 +9,7 @@ export type Route =
   | { name: 'home' }
   | { name: 'project'; projectId: string; screen: Screen }
   | { name: 'standards'; standardId: string | null }
+  | { name: 'agents'; agentId: ActiveAgentId | null }
   | { name: 'not-found' };
 
 function subscribe(onChange: () => void): () => void {
@@ -23,6 +25,12 @@ export function parseRoute(path: string): Route {
   if (path === '/' || path === '') return { name: 'home' };
   const standards = /^\/standards(?:\/([0-9a-f-]{36}))?\/?$/.exec(path);
   if (standards) return { name: 'standards', standardId: standards[1] ?? null };
+  const agents = /^\/agents(?:\/([a-z]+))?\/?$/.exec(path);
+  if (agents) {
+    if (!agents[1]) return { name: 'agents', agentId: null };
+    const agentId = ACTIVE_AGENT_IDS.find((id) => id === agents[1]);
+    return agentId ? { name: 'agents', agentId } : { name: 'not-found' };
+  }
   const match = /^\/projects\/([0-9a-f-]{36})(?:\/([a-z]+))?\/?$/.exec(path);
   if (!match?.[1]) return { name: 'not-found' };
   const screen = (match[2] ?? 'resources') as Screen;
@@ -50,6 +58,11 @@ export function screenPath(projectId: string, screen: Screen): string {
 /** The Standards page; `from` is the project to go back to. */
 export function standardsPath(standardId?: string | null, from?: string | null): string {
   return `/standards${standardId ? `/${standardId}` : ''}${from ? `?from=${from}` : ''}`;
+}
+
+/** The Agents page; `from` is the project to go back to. */
+export function agentsPath(agentId?: ActiveAgentId | null, from?: string | null): string {
+  return `/agents${agentId ? `/${agentId}` : ''}${from ? `?from=${from}` : ''}`;
 }
 
 export function useSearchParam(name: string): string | null {

@@ -2,7 +2,8 @@ import { randomUUID, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { AiGatewayStatus } from '@thumbdesk/shared';
-import { env, usesModelAgents, usesModelBridge } from '../../env.js';
+import { env, usesModelBridge } from '../../env.js';
+import { hasRealModelAgent } from '../agents/registry.js';
 import { AppError } from '../../lib/app-error.js';
 import { ok, parse } from '../../lib/http.js';
 import { clientNameOf, handleMcpMessage, mcpMessageSchema, type McpResponse } from './ai-gateway.mcp.js';
@@ -63,7 +64,7 @@ function authorize(request: FastifyRequest): string {
 export function gatewayStatus(): AiGatewayStatus {
   const worker = workerStatus();
   const lastAnswer = lastBridgeAnswer();
-  if (!usesModelAgents(env)) return { provider: 'none', state: 'simulated', waitingCount: 0, clients: [], worker: { state: 'off', lastError: null }, lastAnswer: null };
+  if (!hasRealModelAgent()) return { provider: 'none', state: 'simulated', waitingCount: 0, clients: [], worker: { state: 'off', lastError: null }, lastAnswer: null };
   if (!usesModelBridge(env)) return { provider: 'claude-api', state: 'ready', waitingCount: 0, clients: [], worker: { state: 'off', lastError: null }, lastAnswer: null };
   const counts = bridgeCounts();
   const canAnswer = hasListeningSession() || worker.state === 'ready' || worker.state === 'working';

@@ -244,6 +244,20 @@ sau. Có năm nguồn, mỗi nguồn đều do người dùng quyết định:
    nhiêu bị bỏ. Coach thấy đề xuất nào có bài học nào trong prompt và được giữ hay bỏ, cùng
    các bài học đang dùng, đang chờ và đã bị từ chối, để không đề xuất lại. Bài học không còn đúng thì người dùng cho nghỉ (xoá mềm).
 
+**Cài đặt và dạy từng agent (trang Agents, `docs/01` §3b).** Ngoài bài học theo kênh và
+chủ đề, mỗi agent có cài đặt chung cho mọi dự án, lưu theo version trong `agent_settings`:
+
+- `mode`: `auto` theo `REAL_AGENTS` của `.env`; `real` bật bản thật nếu máy chủ có đủ khoá
+  (`realBlocker` trong `registry.ts` nói thiếu gì); `simulated` luôn chạy bản giả.
+  `handlerFor` đọc cài đặt mỗi lần chạy, nên đổi mode không cần khởi động lại.
+- `text_model`: thay `CLAUDE_MODEL` cho agent này (chỉ khi `TEXT_PROVIDER=claude-api`).
+  `image_model`: model vẽ của Image agent hoặc model cắt nền của Cutout agent trên fal.ai.
+- `instructions` và `examples`: lớp `withAgentSettings` trong `providers/index.ts` đọc agent
+  đang chạy từ `runScope` và nối chúng sau system prompt cố định của agent
+  (`withTraining` trong `settings-cache.ts`). Yêu cầu của người dùng vẫn đứng trên.
+- Mỗi lần chạy ghi `agent_runs.settings_version`, nên trang Agents so được đề xuất trước và
+  sau khi dạy (giữ hay bỏ).
+
 **Ràng buộc của vòng học:**
 
 - Agent đề xuất, người quyết định: coach không bao giờ tự bật một bài học.

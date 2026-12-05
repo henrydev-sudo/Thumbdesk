@@ -7,6 +7,7 @@ import {
   optionSlot,
   uuidv7,
   type AdjustmentLayer,
+  type ChannelIdentity,
   type DesignDocument,
   type ImageLayer,
   type Layer,
@@ -77,11 +78,13 @@ function stem(fileName: string): string {
   return fileName.replace(/\.[^.]+$/, '');
 }
 
-/** What an option is made of: the words, their colours, which photos, which side. */
+/** What an option is made of: the words, their colours and font, which photos, which side. */
 export type OptionPlan = {
   text: string;
   fill: string;
   strokeColor: string;
+  /** Absent: Anton, the font options have always started with. */
+  fontFamily?: string;
   /** Text on the right and the character on the right edge, instead of the left. */
   isFlipped: boolean;
   /** Absent or unknown: the first background. An option always has a background. */
@@ -92,8 +95,26 @@ export type OptionPlan = {
   propId?: string | null;
 };
 
+/**
+ * The plan in the channel's saved identity: its font, outline and letter case, and a text
+ * colour from the identity (its text colour or its channel colour; anything else the plan
+ * asked for becomes the text colour). Without an identity the plan is kept as it is.
+ */
+export function inChannelIdentity(plan: OptionPlan, identity: ChannelIdentity | null | undefined): OptionPlan {
+  if (!identity) return plan;
+  const allowed = [identity.textFill, identity.accentColor];
+  const fill = allowed.find((c) => c.toLowerCase() === plan.fill.toLowerCase()) ?? identity.textFill;
+  return {
+    ...plan,
+    text: identity.textCase === 'upper' ? plan.text.toLocaleUpperCase('vi') : plan.text,
+    fill,
+    strokeColor: identity.textStroke,
+    fontFamily: identity.fontFamily,
+  };
+}
+
 /** Builds one option document from the uploaded photos (Idea agent, step 1). */
-export function buildOptionDocument(label: OptionLabel, sources: SourceImage[], maxWords: number): DesignDocument {
+export function buildOptionDocument(label: OptionLabel, sources: SourceImage[], maxWords: number, identity?: ChannelIdentity | null): DesignDocument {
   const slot = optionSlot(label);
   const style = OPTION_STYLE[slot];
   const backgrounds = sources.filter((s) => s.layerKind === 'background');
@@ -102,7 +123,9 @@ export function buildOptionDocument(label: OptionLabel, sources: SourceImage[], 
   const round = Math.floor(OPTION_LABELS.indexOf(label) / OPTIONS_PER_ROUND);
   const word = style.words[round % style.words.length] ?? 'Watch';
   const text = word.split(' ').slice(0, Math.max(1, maxWords)).join(' ');
-  return buildDocumentFromPlan({ text, fill: style.fill, strokeColor: '#000000', isFlipped: style.isFlipped, backgroundId: bg?.id }, sources);
+  // With a saved identity the three options alternate between its two colours instead of the seed colours.
+  const fill = identity ? (slot === 'B' ? identity.accentColor : identity.textFill) : style.fill;
+  return buildDocumentFromPlan(inChannelIdentity({ text, fill, strokeColor: '#000000', isFlipped: style.isFlipped, backgroundId: bg?.id }, identity), sources);
 }
 
 /** Lays out a plan with fixed positions; ids that are not this project's photos are ignored. */
@@ -116,7 +139,8 @@ export function buildDocumentFromPlan(plan: OptionPlan, sources: SourceImage[]):
   const style = plan;
   // Long words shrink until they fit; text on the right is right-aligned to the margin.
   const usable = CANVAS_WIDTH - 2 * TEXT_MARGIN;
-  const measure = (size: number) => textWidth({ text, fontFamily: 'Anton', fontSize: size, strokeWidth: 8, transform: T(0, 0, 1) });
+  const fontFamily = plan.fontFamily ?? 'Anton';
+  const measure = (size: number) => textWidth({ text, fontFamily, fontSize: size, strokeWidth: 8, transform: T(0, 0, 1) });
   const fontSize = Math.max(48, Math.min(BASE_TEXT_SIZE, Math.floor((BASE_TEXT_SIZE * usable) / measure(BASE_TEXT_SIZE))));
   const textX = style.isFlipped ? Math.max(TEXT_MARGIN, Math.round(CANVAS_WIDTH - TEXT_MARGIN - measure(fontSize))) : TEXT_MARGIN;
 
@@ -130,7 +154,7 @@ export function buildDocumentFromPlan(plan: OptionPlan, sources: SourceImage[]):
     transform: T(textX, 40, 1),
     provenance: { origin: 'agent', agentId: 'idea' },
     text,
-    fontFamily: 'Anton',
+    fontFamily,
     fontSize,
     fill: style.fill,
     strokeColor: style.strokeColor,

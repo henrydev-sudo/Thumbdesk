@@ -71,6 +71,15 @@ export async function insertChannel(db: DbOrTx, row: typeof channels.$inferInser
   return inserted;
 }
 
+export async function updateChannelRow(db: DbOrTx, id: string, changes: Partial<typeof channels.$inferInsert>): Promise<ChannelRow | undefined> {
+  const [row] = await db
+    .update(channels)
+    .set({ ...changes, updatedAt: new Date() })
+    .where(eq(channels.id, id))
+    .returning();
+  return row;
+}
+
 /** Channels that a project the user still has is on. */
 export async function findChannelIdsInUse(db: DbOrTx): Promise<string[]> {
   const rows = await db.selectDistinct({ channelId: projects.channelId }).from(projects).where(isNull(projects.deletedAt));

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { optionSlot, type DocumentPatch } from '@thumbdesk/shared';
 import { AgentFailure, defineAgent } from '../agent-types.js';
+import { findChannel } from '../../projects/projects.queries.js';
 import { buildOptionDocument, mainText, OPTION_STYLE } from '../shared/design-helpers.js';
 import { insertOptionRound, nextOptionRound } from './create-options.js';
 import { readReferenceId, simulatedIdea, storeIdea } from './read-reference.js';
@@ -24,9 +25,10 @@ export const ideaAgent = defineAgent({
       if (!ctx.sourceImages.some((s) => s.layerKind === 'background')) {
         throw new AgentFailure('Cần ít nhất một ảnh Background để dựng phương án.');
       }
-      const maxWords = ctx.project.brief?.maxWords ?? 3;
+      const identity = (await findChannel(ctx.tx, ctx.project.channelId))?.identity ?? null;
+      const maxWords = ctx.project.brief?.maxWords ?? identity?.maxWords ?? 3;
       const round = await nextOptionRound(ctx);
-      const documents = round.labels.map((label) => buildOptionDocument(label, ctx.sourceImages, maxWords));
+      const documents = round.labels.map((label) => buildOptionDocument(label, ctx.sourceImages, maxWords, identity));
       return insertOptionRound(ctx, round, documents, 1);
     }
     const doc = ctx.document;

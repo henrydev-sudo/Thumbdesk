@@ -1,10 +1,10 @@
-import type { Channel, IdeaReference, LayerKind, Project, SourceImage } from '@thumbdesk/shared';
+import type { Channel, ChannelIdentity, IdeaReference, LayerKind, Project, SourceImage } from '@thumbdesk/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, uploadBinary } from '@/lib/api';
 import { keys } from '@/data/keys';
 
-/** `channelName` sets the project's channel by name; a name not used before makes a new channel. */
-export type ProjectFields = Partial<Pick<Project, 'description' | 'videoTitle' | 'fileName' | 'standardId'>> & { channelName?: string };
+/** `channelId` moves the project to one of the saved channels. */
+export type ProjectFields = Partial<Pick<Project, 'description' | 'videoTitle' | 'fileName' | 'standardId' | 'channelId'>>;
 
 export function useUpdateProject(projectId: string) {
   const queryClient = useQueryClient();
@@ -18,9 +18,31 @@ export function useUpdateProject(projectId: string) {
   });
 }
 
-/** Channels other projects are on, offered as suggestions in the Channel field. */
+/** The saved channels, each with its design identity. */
 export function useChannels() {
   return useQuery({ queryKey: keys.channels, queryFn: () => api.get<Channel[]>('/channels') });
+}
+
+/** After a channel changes: the list, and every open project (card 1 shows the channel's identity). */
+function useRefreshChannels() {
+  const queryClient = useQueryClient();
+  return () => {
+    void queryClient.invalidateQueries({ queryKey: keys.channels });
+    void queryClient.invalidateQueries({ queryKey: ['p'] });
+  };
+}
+
+export function useCreateChannel() {
+  const refresh = useRefreshChannels();
+  return useMutation({ mutationFn: (input: { name: string; identity: ChannelIdentity | null }) => api.post<Channel>('/channels', input), onSuccess: refresh });
+}
+
+export function useUpdateChannel() {
+  const refresh = useRefreshChannels();
+  return useMutation({
+    mutationFn: ({ id, changes }: { id: string; changes: { name?: string; identity?: ChannelIdentity | null } }) => api.patch<Channel>(`/channels/${id}`, changes),
+    onSuccess: refresh,
+  });
 }
 
 export function uploadSourceImage(projectId: string, layerKind: LayerKind, file: File, onProgress: (f: number) => void): Promise<SourceImage> {

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { briefSchema, type Brief } from '@thumbdesk/shared';
 import { AgentFailure, defineAgent } from '../agent-types.js';
 import { setProjectBrief } from '../agents.queries.js';
+import { findChannel } from '../../projects/projects.queries.js';
 
 const EMOTIONS: Array<[RegExp, string, string]> = [
   [/ngạc nhiên|bất ngờ|surpris|shock/i, 'surprised', 'ngạc nhiên'],
@@ -29,7 +30,9 @@ export const briefAgent = defineAgent({
     const emotion = EMOTIONS.find(([re]) => re.test(text));
     const color = COLORS.find(([re]) => re.test(text));
     const words = /tối đa\s*(\d+)\s*từ|max(?:imum)?\s*(\d+)\s*words?/i.exec(text);
-    const maxWords = Math.min(10, Math.max(1, Number(words?.[1] ?? words?.[2] ?? 3)));
+    // What this request says wins; else the channel's saved limit; else 3.
+    const usual = (await findChannel(ctx.tx, ctx.project.channelId))?.identity?.maxWords ?? 3;
+    const maxWords = Math.min(10, Math.max(1, Number(words?.[1] ?? words?.[2] ?? usual)));
     const mustHave = [/khói|smoke/i.test(text) ? 'khói ống xả' : '', /mặt|face/i.test(text) ? 'khuôn mặt nhân vật' : '', /xe|truck|car/i.test(text) ? 'chiếc xe' : '']
       .filter(Boolean);
     const brief: Brief = {

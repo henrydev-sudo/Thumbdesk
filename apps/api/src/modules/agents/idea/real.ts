@@ -13,7 +13,8 @@ import {
   SYSTEM_BASE,
   userRequest,
 } from '../shared/agent-inputs.js';
-import { buildDocumentFromPlan, mainText } from '../shared/design-helpers.js';
+import { buildDocumentFromPlan, inChannelIdentity, mainText } from '../shared/design-helpers.js';
+import { findChannel } from '../../projects/projects.queries.js';
 import { editableLayer, hexOrUndefined, limitWords } from '../shared/patch-guards.js';
 import { insertOptionRound, nextOptionRound } from './create-options.js';
 import { readIdeaWithModel, readReferenceId, requireReference, storeIdea, type ReadIdea } from './read-reference.js';
@@ -70,7 +71,8 @@ export const ideaAgent = defineAgent<Record<string, unknown>, { optionIds?: stri
     const project = await describeProject(ctx);
     const notes = await describeIdeaNotes(ctx);
     const benchmarks = await benchmarkImages(ctx);
-    const maxWords = ctx.project.brief?.maxWords ?? 3;
+    const identity = (await findChannel(ctx.tx, ctx.project.channelId))?.identity ?? null;
+    const maxWords = ctx.project.brief?.maxWords ?? identity?.maxWords ?? 3;
     if (!ctx.option || !ctx.document) {
       if (!ctx.sourceImages.some((s) => s.layerKind === 'background')) throw new AgentFailure('Cần ít nhất một ảnh Background để dựng phương án.');
       // Fails here, before the model is asked, when the project cannot take another round.
@@ -80,7 +82,7 @@ export const ideaAgent = defineAgent<Record<string, unknown>, { optionIds?: stri
         purpose: 'idea.create',
         system: `${SYSTEM_BASE}\nYou are the idea agent. You plan three clearly different thumbnail options; the app lays them out.`,
         images: benchmarks,
-        prompt: `${project}\n\n${notes}\n\nThe user's photos:\n${describePhotos(ctx.sourceImages)}\n\nPlan options A, B and C. Each option: the thumbnail text (at most ${maxWords} words, in the language of the video title, making people curious together with the title without repeating it), text fill and outline colours as #RRGGBB, whether the text sits on the right (the character then stands on the right edge), and which photo ids to use for background, character and prop (null for none, ids from the list only). An option always has a background. Make the three options differ in wording and mood. "why": one sentence in Vietnamese. recommended: the option you would pick.${earlier}`,
+        prompt: `${project}\n\n${notes}\n\nThe user's photos:\n${describePhotos(ctx.sourceImages)}\n\nPlan options A, B and C. Each option: the thumbnail text (at most ${maxWords} words, in the language of the video title, making people curious together with the title without repeating it), text fill and outline colours as #RRGGBB, whether the text sits on the right (the character then stands on the right edge), and which photo ids to use for background, character and prop (null for none, ids from the list only). An option always has a background. Make the three options differ in wording and mood.${identity ? ` The channel has a saved design identity: the app sets its font, outline and letter case on every option, and the text fill must be ${identity.textFill} or ${identity.accentColor}; vary the fill between the options within those two.` : ''} "why": one sentence in Vietnamese. recommended: the option you would pick.${earlier}`,
         schema: createAnswer,
         effort: 'medium',
       });
@@ -90,7 +92,7 @@ export const ideaAgent = defineAgent<Record<string, unknown>, { optionIds?: stri
         if (!plan) throw new AgentFailure('Idea agent không trả đủ 3 phương án. Chạy lại.');
         documents.push(
           buildDocumentFromPlan(
-            {
+            inChannelIdentity({
               text: limitWords(plan.text, maxWords) || 'Watch',
               fill: hexOrUndefined(plan.fill) ?? '#FFFFFF',
               strokeColor: hexOrUndefined(plan.strokeColor) ?? '#000000',
@@ -99,7 +101,7 @@ export const ideaAgent = defineAgent<Record<string, unknown>, { optionIds?: stri
               // Null is the model's "no character" or "no prop"; it must not fall back to the first photo.
               characterId: plan.characterId,
               propId: plan.propId,
-            },
+            }, identity),
             ctx.sourceImages,
           ),
         );

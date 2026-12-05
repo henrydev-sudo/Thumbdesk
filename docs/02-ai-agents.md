@@ -101,6 +101,10 @@ giả bằng agent thật mà không đổi giao diện.
 
 ## 7. Ràng buộc
 
+- Nhận diện thiết kế của kênh (`channels.identity`) nằm trong phần mở đầu của mọi prompt
+  (`describeProject`). Idea agent không được tự chọn font, viền hay kiểu viết hoa khi kênh
+  có nhận diện: code đặt các giá trị đó (`inChannelIdentity`), và màu chữ ngoài hai màu
+  của nhận diện bị đổi về màu chữ của kênh.
 - Mẫu ý tưởng đến các agent dựng thiết kế (`idea`, `layout`, `text`, `color`) chỉ dưới
   dạng chữ: ghi chú "học điều gì" của người dùng và bảng ý tưởng Idea agent đã đọc. Hình
   ảnh của mẫu không được ghép vào thiết kế. Hai chỗ duy nhất một mô hình nhìn ảnh mẫu:

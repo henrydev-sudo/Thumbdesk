@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CRITERION_IDS, CUTOUT_METHODS, DEFAULT_YOUTUBE_OPTIONS, EXPORT_FILE_IDS, LAYER_KINDS, OPTION_LABELS, RUBRIC_TOTAL, TEAMS, YOUTUBE_IMAGE_FORMATS, YOUTUBE_IMAGE_SIZES, YOUTUBE_SIZE_TARGETS } from '../constants.js';
+import { CRITERION_IDS, CUTOUT_METHODS, DEFAULT_YOUTUBE_OPTIONS, EXPORT_FILE_IDS, LAYER_KINDS, OPTION_LABELS, RUBRIC_TOTAL, TEAMS, TEXT_FONTS, YOUTUBE_IMAGE_FORMATS, YOUTUBE_IMAGE_SIZES, YOUTUBE_SIZE_TARGETS } from '../constants.js';
 import { activeAgentIdSchema, agentIdSchema, designDocumentSchema, documentPatchSchema } from './design-document.js';
 
 const id = z.string().min(1);
@@ -11,7 +11,57 @@ const percentBp = z.number().int().min(0).max(10000);
 export const userSchema = z.object({ id, name: z.string(), initials: z.string() });
 export type User = z.infer<typeof userSchema>;
 
-export const channelSchema = z.object({ id, name: z.string(), youtubeChannelId: z.string().nullable(), styleNotes: z.string() });
+export const hexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Màu phải có dạng #RRGGBB');
+
+/**
+ * How a channel's thumbnails look, saved once and used for every later project on the
+ * channel: the text style the idea agent builds options with, and notes every agent reads.
+ */
+export const channelIdentitySchema = z.object({
+  fontFamily: z.enum(TEXT_FONTS),
+  textFill: hexColorSchema,
+  textStroke: hexColorSchema,
+  /** The channel's own colour; a second choice for the text, and what the colour agent keeps. */
+  accentColor: hexColorSchema,
+  maxWords: z.number().int().min(1).max(10),
+  textCase: z.enum(['upper', 'as_typed']),
+  notes: z.string().trim().max(600),
+});
+export type ChannelIdentity = z.infer<typeof channelIdentitySchema>;
+
+export const DEFAULT_CHANNEL_IDENTITY: ChannelIdentity = {
+  fontFamily: 'Anton',
+  textFill: '#FFD23F',
+  textStroke: '#000000',
+  accentColor: '#E53935',
+  maxWords: 3,
+  textCase: 'upper',
+  notes: '',
+};
+
+/** The identity in one line, as agents read it and as the history records it. */
+export function describeChannelIdentity(identity: ChannelIdentity): string {
+  return [
+    `font ${identity.fontFamily}`,
+    `text colour ${identity.textFill} with outline ${identity.textStroke}`,
+    `channel colour ${identity.accentColor}`,
+    `at most ${identity.maxWords} words${identity.textCase === 'upper' ? ', in capitals' : ''}`,
+    identity.notes ? `notes from the user: ${identity.notes}` : '',
+  ]
+    .filter(Boolean)
+    .join('; ');
+}
+
+export const channelSchema = z.object({
+  id,
+  name: z.string(),
+  youtubeChannelId: z.string().nullable(),
+  styleNotes: z.string(),
+  /** Null: the user chose not to save an identity for this channel. */
+  identity: channelIdentitySchema.nullable(),
+  /** The topic standard the channel's last project used; a new project on the channel starts with it. */
+  defaultStandardId: z.string().nullable(),
+});
 export type Channel = z.infer<typeof channelSchema>;
 
 /** Channels are matched by name: surrounding spaces and letter case do not make a new channel. */
@@ -449,10 +499,19 @@ export const updateProjectRequestSchema = z
     youtubeVideoId: z.string().max(32).nullable(),
     /** The project's YouTube channel, by name. A name not used before makes a new channel. */
     channelName: z.string().trim().min(1, 'Nhập tên kênh').max(80),
+    /** The project's channel, picked from the saved ones. */
+    channelId: z.string().uuid(),
     /** Choosing another topic standard makes earlier scores out of date. */
     standardId: z.string().uuid().nullable(),
   })
   .partial();
+
+const channelName = z.string().trim().min(1, 'Nhập tên kênh').max(80);
+
+/** `identity: null` adds the channel without a saved identity. */
+export const createChannelRequestSchema = z.object({ name: channelName, identity: channelIdentitySchema.nullable().default(null) });
+
+export const updateChannelRequestSchema = z.object({ name: channelName, identity: channelIdentitySchema.nullable() }).partial();
 
 export const createStandardRequestSchema = z.object({
   name: z.string().trim().min(1, 'Đặt tên chủ đề').max(80),

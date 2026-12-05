@@ -36,7 +36,20 @@ File tham chiếu trong `prototype/`: `S1-Resources`, `S2-Design`, `S3-Evaluate`
 Bốn thẻ, xếp lưới 2 × 2, cột phải là đội agent của bước này.
 
 1. **Describe the thumbnail.** Ô mô tả tự do (viết như nói với designer), ô tiêu đề video,
-   nhãn kênh.
+   và khối **Channel**:
+   - Chọn kênh từ danh sách đã lưu, "Add channel" để thêm kênh, "Edit" để sửa tên và nhận
+     diện của kênh đang chọn.
+   - Mỗi kênh có thể lưu một **nhận diện thiết kế** (anh Henry yêu cầu, 12/2026): font, màu
+     chữ, màu viền, màu của kênh, số chữ tối đa, viết hoa hay không, và ghi chú phong cách.
+     Khi thêm kênh, ô "Save a design identity for this channel" cho chọn lưu hay không lưu.
+     "Use this project's text style" lấy font và màu từ phương án đang mở.
+   - Có nhận diện thì Idea agent dựng chữ của mọi phương án theo đúng font, viền, kiểu viết
+     hoa đó, màu chữ chỉ lấy trong hai màu của nhận diện; mọi agent đọc nhận diện và ghi
+     chú; Critic agent chấm tiêu chí "Matches the channel style" theo nhận diện. Không có
+     thì AI tự chọn cho từng thumbnail.
+   - Kênh nhớ chủ đề (topic standard) đã dùng. Dự án mới bắt đầu ở kênh của dự án gần nhất
+     và ở chủ đề kênh đó dùng lần trước; đổi dự án chưa có chủ đề sang kênh khác thì nhận
+     chủ đề của kênh đó. Cả hai đều ghi vào lịch sử.
 2. **Source images, by layer.** Ba vùng thả ảnh: Character, Background, Props. Mỗi vùng
    tối đa 4 ảnh ở bản thử; bản thật đề xuất giới hạn 12 ảnh mỗi vùng, mỗi ảnh tối đa 25 MB (con số tạm, chỉnh được),
    nhận JPG, PNG, WebP. Ảnh gốc được lưu nguyên vẹn (xem luật "Originals are immutable").

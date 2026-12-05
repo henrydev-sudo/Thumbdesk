@@ -2,6 +2,7 @@ import {
   AGENT_META,
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
+  describeChannelIdentity,
   type Benchmark,
   type DesignDocument,
   type Layer,
@@ -77,6 +78,10 @@ export async function describeProject(ctx: AgentContext): Promise<string> {
   const brief = ctx.project.brief;
   return [
     `Channel: ${channel?.name ?? 'unknown'}`,
+    // The saved identity is the channel's own look; the critic judges "channel_style" against it.
+    channel?.identity
+      ? `Channel design identity, saved by the user (keep to it; "channel_style" is judged against it): ${describeChannelIdentity(channel.identity)}.`
+      : 'Channel design identity: none saved.',
     `Video title: ${ctx.project.videoTitle || '(none yet)'}`,
     `The user's request (Vietnamese): ${ctx.project.description || '(empty)'}`,
     brief

@@ -55,7 +55,7 @@ type DesignDocument = { width: 1280; height: 720; layers: Layer[] }; // layers[0
 
 | Bảng | Cột chính | Ghi chú |
 |---|---|---|
-| `channels` | `name`, `youtube_channel_id`, `style_notes` | Kênh đang làm thumbnail |
+| `channels` | `name`, `youtube_channel_id`, `style_notes`, `identity` (jsonb: `{ fontFamily, textFill, textStroke, accentColor, maxWords, textCase, notes }`, null khi không lưu), `default_standard_id` | Kênh đang làm thumbnail, nhận diện thiết kế đã lưu và chủ đề dùng lần gần nhất |
 | `projects` | `channel_id`, `file_name`, `description`, `video_title`, `youtube_video_id`, `standard_id`, `brief` (jsonb), `selected_option_id`, `approved_at`, `approved_by` | Một dự án là một thumbnail. `standard_id` null nghĩa là bộ tiêu chí mặc định v1 |
 | `standards` | `name`, `description`, `deleted_at` | Bộ tiêu chuẩn của một chủ đề |
 | `standard_versions` | `standard_id`, `version`, `criteria` (jsonb: 8 × `{ id, max, guidance, high, low }`, tổng `max` = 100; `high` và `low` là hai đầu thang điểm, trống ở phiên bản cũ) | Không sửa, không xoá (trigger chặn). Lưu tiêu chí mới là thêm một phiên bản |
@@ -91,7 +91,10 @@ qua Zod. Tiền tố `/api`.
 |---|---|---|
 | POST | `/projects` | Tạo dự án |
 | GET | `/projects/:id` | Lấy dự án kèm tài nguyên |
-| PATCH | `/projects/:id` | Sửa mô tả, tiêu đề, video, `standardId` (đổi chủ đề: xoá điểm ảnh tham chiếu cũ, bỏ duyệt nếu đã duyệt, ghi lịch sử) |
+| PATCH | `/projects/:id` | Sửa mô tả, tiêu đề, video, `channelId` (chọn kênh đã lưu), `standardId` (đổi chủ đề: xoá điểm ảnh tham chiếu cũ, bỏ duyệt nếu đã duyệt, ghi lịch sử; kênh nhớ chủ đề này) |
+| GET | `/channels` | Các kênh để chọn: kênh đang có dự án và kênh đã lưu nhận diện |
+| POST | `/channels` | Thêm kênh: `{ name, identity }`, `identity: null` là không lưu nhận diện; trùng tên trả 409 |
+| PATCH | `/channels/:id` | Sửa tên, lưu, đổi hoặc bỏ (`null`) nhận diện |
 | POST | `/projects/:id/source-images` | Tải ảnh gốc (multipart), tham số `layerKind` |
 | DELETE | `/source-images/:id` | Gỡ ảnh khỏi dự án (xoá mềm, file gốc vẫn giữ) |
 | POST | `/projects/:id/idea-references` | Thêm mẫu ý tưởng: `{ fileId }` (ảnh đã tải lên) hoặc `{ url }` (link YouTube, máy chủ tự lấy thumbnail), `learnNote` không bắt buộc |

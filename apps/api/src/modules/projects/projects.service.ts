@@ -10,13 +10,14 @@ import {
   type ProjectBundle,
   type ProjectSummary,
   type SourceImage,
+  type Standard,
   type User,
 } from '@thumbdesk/shared';
 import type { z } from 'zod';
-import type { updateProjectRequestSchema } from '@thumbdesk/shared';
+import type { createChannelRequestSchema, updateChannelRequestSchema, updateProjectRequestSchema } from '@thumbdesk/shared';
 import { db, type DbOrTx } from '../../db/client.js';
 import { env } from '../../env.js';
-import { notFound } from '../../lib/app-error.js';
+import { AppError, notFound } from '../../lib/app-error.js';
 import { softDeleteBenchmarks } from '../agents/agents.queries.js';
 import { appendEvent } from '../history/history.service.js';
 import { loadStandard } from '../standards/standards.service.js';
@@ -35,6 +36,7 @@ import {
   insertChannel,
   insertProject,
   softDeleteProject,
+  updateChannelRow,
   updateProjectRow,
   type ChannelRow,
   type OptionRow,
@@ -65,7 +67,7 @@ export function toProjectDto(row: ProjectRow): Project {
 }
 
 export function toChannelDto(row: ChannelRow): Channel {
-  return { id: row.id, name: row.name, youtubeChannelId: row.youtubeChannelId, styleNotes: row.styleNotes };
+  return { id: row.id, name: row.name, youtubeChannelId: row.youtubeChannelId, styleNotes: row.styleNotes, identity: row.identity ?? null, defaultStandardId: row.defaultStandardId };
 }
 
 export function toOptionDto(row: OptionRow): DesignOption {
@@ -87,28 +89,75 @@ async function findOrCreateChannel(dbx: DbOrTx, name: string, userId: string): P
   return existing ?? insertChannel(dbx, { id: uuidv7(), name: name.trim(), updatedBy: userId });
 }
 
-/** Channels the user's projects are on, by name, to pick from on the Resources screen. */
-export async function listChannelsInUse(): Promise<Channel[]> {
+/** The channels to pick from: those a project is on, and those saved with an identity. */
+export async function listChannels(): Promise<Channel[]> {
   const [all, inUse] = await Promise.all([findChannels(db), findChannelIdsInUse(db)]);
   return all
-    .filter((c) => inUse.includes(c.id))
+    .filter((c) => inUse.includes(c.id) || c.identity !== null)
     .sort((a, b) => a.name.localeCompare(b.name))
     .map(toChannelDto);
 }
 
-/** A new project continues on the channel of the project worked on last; the user can change it. */
+async function requireChannel(dbx: DbOrTx, channelId: string): Promise<ChannelRow> {
+  const channel = await findChannel(dbx, channelId);
+  if (!channel) throw notFound('Channel');
+  return channel;
+}
+
+const CHANNEL_EXISTS = 'Đã có kênh tên này. Bạn chọn kênh đó trong danh sách, hoặc đặt tên khác.';
+
+/** Adds a channel, with or without a saved design identity: the user chooses when adding. */
+export async function createChannel(userId: string, input: z.infer<typeof createChannelRequestSchema>): Promise<Channel> {
+  if ((await findChannels(db)).some((c) => isSameChannelName(c.name, input.name))) throw new AppError('CONFLICT', CHANNEL_EXISTS);
+  return toChannelDto(await insertChannel(db, { id: uuidv7(), name: input.name, identity: input.identity, updatedBy: userId }));
+}
+
+/** Renames the channel, or saves, changes or removes (`identity: null`) its design identity. */
+export async function updateChannel(channelId: string, userId: string, changes: z.infer<typeof updateChannelRequestSchema>): Promise<Channel> {
+  const channel = await requireChannel(db, channelId);
+  if (changes.name !== undefined && !isSameChannelName(changes.name, channel.name)) {
+    if ((await findChannels(db)).some((c) => c.id !== channelId && isSameChannelName(c.name, changes.name ?? ''))) throw new AppError('CONFLICT', CHANNEL_EXISTS);
+  }
+  const row = await updateChannelRow(db, channelId, { ...changes, updatedBy: userId });
+  return toChannelDto(row ?? channel);
+}
+
+/** The id when it names a standard still on the list; a removed or unknown one is not offered again. */
+async function activeStandard(dbx: DbOrTx, standardId: string | null): Promise<Standard | null> {
+  const standard = standardId ? await loadStandard(dbx, standardId) : null;
+  return standard && !standard.isDeleted ? standard : null;
+}
+
+/**
+ * A new project continues where the last one stopped: on the same channel, and on the topic
+ * standard that channel used last. The user can change both.
+ */
 export async function createProject(userId: string, fileName: string | undefined): Promise<Project> {
   const [latest] = await findRecentProjects(db, 1);
   const channel =
     (latest ? await findChannel(db, latest.channelId) : undefined) ??
     (await findFirstChannel(db)) ??
     (await insertChannel(db, { id: uuidv7(), name: DEFAULT_CHANNEL_NAME, updatedBy: userId }));
-  const row = await insertProject(db, {
-    id: uuidv7(),
-    channelId: channel.id,
-    fileName: fileName ?? 'New thumbnail',
-    createdBy: userId,
-    updatedBy: userId,
+  const standard = await activeStandard(db, channel.defaultStandardId);
+  const row = await db.transaction(async (tx) => {
+    const inserted = await insertProject(tx, {
+      id: uuidv7(),
+      channelId: channel.id,
+      standardId: standard?.id ?? null,
+      fileName: fileName ?? 'New thumbnail',
+      createdBy: userId,
+      updatedBy: userId,
+    });
+    if (standard) {
+      await appendEvent(tx, {
+        projectId: inserted.id,
+        actorType: 'user',
+        actorUserId: userId,
+        action: 'standard_chosen',
+        summary: `Started on topic standard "${standard.name}" (v${standard.version}), the one channel "${channel.name}" used last`,
+      });
+    }
+    return inserted;
   });
   return toProjectDto(row);
 }
@@ -124,17 +173,20 @@ export async function updateProject(
   changes: z.infer<typeof updateProjectRequestSchema>,
 ): Promise<Project> {
   const project = await requireProject(db, projectId);
-  const { standardId, channelName, ...fields } = changes;
-  const isStandardChange = standardId !== undefined && standardId !== project.standardId;
-  if (!isStandardChange && channelName === undefined) {
+  const { standardId: askedStandardId, channelName, channelId, ...fields } = changes;
+  if (askedStandardId === undefined && channelName === undefined && channelId === undefined) {
     const row = await updateProjectRow(db, projectId, { ...fields, updatedBy: userId });
     return toProjectDto(row);
   }
-  const standard = isStandardChange && standardId ? await loadStandard(db, standardId) : null;
-  if (isStandardChange && standardId && (!standard || standard.isDeleted)) throw notFound('Standard');
   const row = await db.transaction(async (tx) => {
-    const channel = channelName === undefined ? null : await findOrCreateChannel(tx, channelName, userId);
+    const channel = channelId !== undefined ? await requireChannel(tx, channelId) : channelName !== undefined ? await findOrCreateChannel(tx, channelName, userId) : null;
     const newChannel = channel && channel.id !== project.channelId ? channel : null;
+    // A project with no topic yet takes the topic its new channel used last.
+    const remembered = askedStandardId === undefined && newChannel && project.standardId === null ? await activeStandard(tx, newChannel.defaultStandardId) : null;
+    const standardId = askedStandardId !== undefined ? askedStandardId : remembered ? remembered.id : undefined;
+    const isStandardChange = standardId !== undefined && standardId !== project.standardId;
+    const standard = isStandardChange && standardId ? await loadStandard(tx, standardId) : null;
+    if (isStandardChange && standardId && (!standard || standard.isDeleted)) throw notFound('Standard');
     const wasApproved = isStandardChange && project.approvedAt !== null;
     const updated = await updateProjectRow(tx, projectId, {
       ...fields,
@@ -144,6 +196,8 @@ export async function updateProject(
       ...(wasApproved ? { approvedAt: null, approvedBy: null, approvedOptionId: null, approvedDocumentVersion: null } : {}),
       updatedBy: userId,
     });
+    // The channel remembers the topic for its next project.
+    if (isStandardChange && standardId) await updateChannelRow(tx, newChannel?.id ?? project.channelId, { defaultStandardId: standardId, updatedBy: userId });
     if (newChannel) {
       // Agents and the ownership statement use the channel name, so the change is on record.
       await appendEvent(tx, {
@@ -162,7 +216,7 @@ export async function updateProject(
         actorType: 'user',
         actorUserId: userId,
         action: 'standard_chosen',
-        summary: `${standard ? `Chose topic standard "${standard.name}" (v${standard.version})` : 'Removed the topic standard (scored on rubric v1)'}${wasApproved ? '; approval cleared, score again' : ''}`,
+        summary: `${standard ? `Chose topic standard "${standard.name}" (v${standard.version})${remembered ? `, the one channel "${newChannel?.name ?? ''}" used last` : ''}` : 'Removed the topic standard (scored on rubric v1)'}${wasApproved ? '; approval cleared, score again' : ''}`,
       });
     }
     return updated;

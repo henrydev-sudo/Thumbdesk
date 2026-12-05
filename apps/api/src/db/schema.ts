@@ -3,6 +3,7 @@ import { bigint, boolean, check, integer, jsonb, pgTable, text, timestamp, uniqu
 import type {
   AgentId,
   Brief,
+  ChannelIdentity,
   CriterionId,
   CriterionResult,
   DesignDocument,
@@ -38,6 +39,10 @@ export const channels = pgTable('channels', {
   name: text('name').notNull(),
   youtubeChannelId: text('youtube_channel_id'),
   styleNotes: text('style_notes').notNull().default(''),
+  /** The channel's saved design identity; null when the user chose not to save one. */
+  identity: jsonb('identity').$type<ChannelIdentity>(),
+  /** The topic standard the channel's last project used; a new project starts with it. */
+  defaultStandardId: uuid('default_standard_id').references((): AnyPgColumn => standards.id),
 });
 
 /** A topic standard: how thumbnails on one topic are scored, and pictures to compare with. */

@@ -138,7 +138,20 @@ test('a seeded project goes from resources to a verifiable export', async () => 
   const hdPng = await sharp(scene).resize(1920, 1080, { fit: 'fill' }).png().toBuffer();
   const composite = (await call<{ id: string }>('POST', '/files?kind=png', undefined, { type: 'image/png', data: png })).json.data;
   const hdComposite = (await call<{ id: string }>('POST', '/files?kind=png', undefined, { type: 'image/png', data: hdPng })).json.data;
-  const psd = (await call<{ id: string }>('POST', '/files?kind=psd', undefined, { type: 'application/octet-stream', data: Buffer.concat([Buffer.from('8BPS'), Buffer.alloc(64)]) })).json.data;
+  // A stand-in PSD: a real 26-byte header (version 1, 720 high, 1280 wide) and nothing after it.
+  const psdHeader = (width: number, height: number) => {
+    const header = Buffer.alloc(90);
+    header.write('8BPS', 0, 'latin1');
+    header.writeUInt16BE(1, 4);
+    header.writeUInt16BE(4, 12);
+    header.writeUInt32BE(height, 14);
+    header.writeUInt32BE(width, 18);
+    header.writeUInt16BE(8, 22);
+    header.writeUInt16BE(3, 24);
+    return header;
+  };
+  const uploadPsd = async (data: Buffer) => (await call<{ id: string }>('POST', '/files?kind=psd', undefined, { type: 'application/octet-stream', data })).json.data;
+  const psd = await uploadPsd(psdHeader(1280, 720));
   const exportBody = {
     selectedFiles: ['youtube', 'png', 'psd', 'originals', 'history', 'ownership', 'reference'],
     psdOptions: { embedOriginals: true, keepTextEditable: true, keepMasks: true },
@@ -219,7 +232,15 @@ test('a seeded project goes from resources to a verifiable export', async () => 
   assert.ok(latest.criteria.every((c) => c.reason.length > 0), 'every criterion has a reason');
   assert.equal((await call('POST', `/projects/${pid}/approve`)).status, 200);
 
-  // Export
+  // Export: the files the browser made are read back first. A composite of the wrong size, a damaged
+  // PNG or a PSD with the wrong header never reaches the zip.
+  const refusedExport = async (change: Record<string, unknown>) => (await call('POST', `/projects/${pid}/exports`, { ...exportBody, ...change })).json.error;
+  assert.match((await refusedExport({ compositeFileId: hdComposite.id }))?.message ?? '', /phải là 1280 × 720, ảnh nhận được là 1920 × 1080/);
+  assert.match((await refusedExport({ hdCompositeFileId: composite.id }))?.message ?? '', /phải là 1920 × 1080/);
+  assert.equal((await refusedExport({ psdFileId: (await uploadPsd(Buffer.concat([Buffer.from('8BPS'), Buffer.alloc(64)]))).id }))?.code, 'VALIDATION_FAILED', 'a signature alone is not a PSD');
+  assert.match((await refusedExport({ psdFileId: (await uploadPsd(psdHeader(1920, 1080))).id }))?.message ?? '', /File PSD phải là 1280 × 720/);
+  assert.equal((await call('GET', `/projects/${pid}/exports/latest`)).json.data, null, 'a refused export leaves no export behind');
+
   const started = await call<{ export: { id: string } }>('POST', `/projects/${pid}/exports`, exportBody);
   assert.equal(started.status, 202);
   await waitIdle(pid);

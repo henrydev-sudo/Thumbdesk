@@ -1,4 +1,4 @@
-import { uuidv7, type Export, type HumanWork } from '@thumbdesk/shared';
+import { CANVAS_HEIGHT, CANVAS_WIDTH, uuidv7, YOUTUBE_IMAGE_SIZES, type Export, type HumanWork } from '@thumbdesk/shared';
 import type { z } from 'zod';
 import type { createExportRequestSchema } from '@thumbdesk/shared';
 import { db } from '../../db/client.js';
@@ -12,6 +12,7 @@ import { SIMULATED_SCORE_MESSAGE } from '../evaluations/evaluations.service.js';
 import { findFile } from '../files/files.queries.js';
 import { countHumanWork, listProjectEvents, toEventDto } from '../history/history.service.js';
 import { listSourceImages, requireProject } from '../projects/projects.service.js';
+import { pngProblem, psdProblem } from './artefact-checks.js';
 import { findExport, findLatestExport, insertExport, updateExport, type ExportRow } from './exports.queries.js';
 
 async function toDto(row: ExportRow): Promise<Export> {
@@ -59,14 +60,22 @@ export async function createExport(projectId: string, body: z.infer<typeof creat
   if (evaluation && (await isSimulatedEvaluation(db, evaluation.id))) throw new AppError('SCORE_SIMULATED', SIMULATED_SCORE_MESSAGE);
   const composite = await findFile(db, body.compositeFileId);
   if (!composite || composite.mimeType !== 'image/png') throw new AppError('VALIDATION_FAILED', 'compositeFileId must be an uploaded PNG');
+  // The browser made these files; nothing goes into the zip before they are read back and checked.
+  const compositeProblem = await pngProblem(await storage.get(composite.storageKey), CANVAS_WIDTH, CANVAS_HEIGHT);
+  if (compositeProblem) throw new AppError('VALIDATION_FAILED', compositeProblem);
   const needsHd = body.selectedFiles.includes('youtube') && body.youtubeOptions.sizes.includes('1920x1080');
   if (needsHd) {
     const hd = body.hdCompositeFileId ? await findFile(db, body.hdCompositeFileId) : undefined;
     if (!hd || hd.mimeType !== 'image/png') throw new AppError('VALIDATION_FAILED', 'hdCompositeFileId must be an uploaded PNG when 1920x1080 is chosen');
+    const size = YOUTUBE_IMAGE_SIZES['1920x1080'];
+    const hdProblem = await pngProblem(await storage.get(hd.storageKey), size.width, size.height);
+    if (hdProblem) throw new AppError('VALIDATION_FAILED', hdProblem);
   }
   if (body.selectedFiles.includes('psd')) {
     const psd = body.psdFileId ? await findFile(db, body.psdFileId) : undefined;
     if (!psd || psd.mimeType !== 'image/vnd.adobe.photoshop') throw new AppError('VALIDATION_FAILED', 'psdFileId must be an uploaded PSD');
+    const filePsdProblem = psdProblem(await storage.get(psd.storageKey), CANVAS_WIDTH, CANVAS_HEIGHT);
+    if (filePsdProblem) throw new AppError('VALIDATION_FAILED', filePsdProblem);
   }
   const row = await insertExport(db, {
     id: uuidv7(),

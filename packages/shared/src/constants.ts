@@ -63,13 +63,14 @@ export type TeamId = keyof typeof TEAMS;
 export const LAYER_KINDS = ['character', 'background', 'prop'] as const;
 
 /** How a photo's cut-out mask was made. */
-export const CUTOUT_METHODS = ['simulated', 'model'] as const;
+export const CUTOUT_METHODS = ['simulated', 'model', 'user'] as const;
 export type CutoutMethod = (typeof CUTOUT_METHODS)[number];
 
 /** Provenance note on a cut-out photo layer; shown in the editor, the export page and PSD layer names. */
 export const CUTOUT_NOTES: Record<CutoutMethod, string> = {
   model: 'AI cut-out',
   simulated: 'Simulated cut-out',
+  user: 'Your cut-out',
 };
 export type LayerKind = (typeof LAYER_KINDS)[number];
 

@@ -120,8 +120,8 @@ export const sourceImages = pgTable(
     originalFileName: text('original_file_name').notNull(),
     cutoutFileId: uuid('cutout_file_id').references(() => files.id),
     maskFileId: uuid('mask_file_id').references(() => files.id),
-    /** How the mask was made: a background-removal model, or the simulated cutout agent. */
-    cutoutMethod: text('cutout_method', { enum: ['simulated', 'model'] }),
+    /** How the mask was made: a background-removal model, the simulated cutout agent, or the user's own transparent upload. */
+    cutoutMethod: text('cutout_method', { enum: ['simulated', 'model', 'user'] }),
     deletedAt: ts('deleted_at'),
   },
   (t) => [index('source_images_project_idx').on(t.projectId)],

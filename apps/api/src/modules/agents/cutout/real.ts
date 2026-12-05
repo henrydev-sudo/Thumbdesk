@@ -5,10 +5,12 @@ import { setCutout } from '../agents.queries.js';
 import { applyMask } from '../../../lib/placeholder-images.js';
 import { readFileBytes, saveFile } from '../../files/files.service.js';
 import { getImageProvider } from '../providers/index.js';
+import { ownTransparency } from './own-transparency.js';
 
-type CutResult = { sourceImageId: string; image: Buffer; mask: Buffer; width: number; height: number };
+/** `image` is null for a photo uploaded with a transparent background: it is used as it is. */
+type CutResult = { sourceImageId: string; image: Buffer | null; mask: Buffer; width: number; height: number };
 
-/** Photos the model should cut: never backgrounds; a simulated mask is replaced by a real one. */
+/** Photos still to cut: never backgrounds; a simulated mask is replaced by a real one. */
 function needsCut(source: { layerKind: string; maskFileId: string | null; cutoutMethod: string | null }): boolean {
   return source.layerKind !== 'background' && (!source.maskFileId || source.cutoutMethod === 'simulated');
 }
@@ -55,6 +57,12 @@ export const cutoutAgent = defineAgent<Record<string, unknown>, { cutCount: numb
     for (const source of ctx.sourceImages) {
       if (!needsCut(source)) continue;
       const { data } = await readFileBytes(ctx.tx, ctx.storage, source.fileId);
+      // Already cut out by the user: nothing is sent to the model.
+      const own = await ownTransparency(data);
+      if (own) {
+        results.push({ sourceImageId: source.id, image: null, ...own });
+        continue;
+      }
       // Oriented like the browser shows it, so the mask lines up with the photo on screen.
       const oriented = await sharp(data).rotate().png().toBuffer({ resolveWithObject: true });
       const { width, height } = oriented.info;
@@ -66,22 +74,28 @@ export const cutoutAgent = defineAgent<Record<string, unknown>, { cutCount: numb
   },
   async run(_input, ctx, prepared) {
     let cutCount = 0;
+    let providedCount = 0;
     for (const item of prepared) {
       const source = ctx.sourceImages.find((s) => s.id === item.sourceImageId);
       // Removed, or cut by the model in another run in the meantime: leave it alone.
       if (!source || !needsCut(source)) continue;
-      const cutout = await applyMask(item.image, item.mask);
       const size = { width: item.width, height: item.height };
       const maskFile = await saveFile(ctx.tx, ctx.storage, item.mask, 'image/png', 'system', size);
+      if (!item.image) {
+        await setCutout(ctx.tx, source.id, source.fileId, maskFile.id, 'user');
+        providedCount += 1;
+        continue;
+      }
+      const cutout = await applyMask(item.image, item.mask);
       const cutoutFile = await saveFile(ctx.tx, ctx.storage, cutout, 'image/png', 'system', size);
       await setCutout(ctx.tx, source.id, cutoutFile.id, maskFile.id, 'model');
       cutCount += 1;
     }
     const total = ctx.sourceImages.length;
     return {
-      resultNote: `Đã cắt nền ${cutCount} ảnh, xếp ${total} ảnh vào 3 nhóm layer`,
+      resultNote: `Đã cắt nền ${cutCount} ảnh${providedCount > 0 ? `, dùng nguyên ${providedCount} ảnh nền trong suốt bạn tải lên` : ''}, xếp ${total} ảnh vào 3 nhóm layer`,
       output: { cutCount, total },
-      event: { summary: `Cut out ${cutCount} photos with the background-removal model and sorted ${total} photos into layer groups` },
+      event: { summary: `Cut out ${cutCount} photos with the background-removal model${providedCount > 0 ? `, used ${providedCount} photos uploaded with a transparent background as they are` : ''} and sorted ${total} photos into layer groups` },
     };
   },
 });

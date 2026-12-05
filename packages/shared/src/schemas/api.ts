@@ -63,7 +63,10 @@ export const sourceImageSchema = z.object({
   height: z.number().int(),
   cutoutFileId: z.string().nullable(),
   maskFileId: z.string().nullable(),
-  /** model: a background-removal model made the mask; simulated: the fake cutout agent did. */
+  /**
+   * model: a background-removal model made the mask; simulated: the fake cutout agent drew a
+   * placeholder; user: the photo was uploaded with a transparent background and is used as it is.
+   */
   cutoutMethod: z.enum(CUTOUT_METHODS).nullable(),
   uploadedAt: isoDate,
 });

@@ -94,5 +94,7 @@ export async function applyMask(image: Buffer, mask: Buffer): Promise<Buffer> {
   const { width, height } = await sharp(image).metadata();
   if (!width || !height) throw new Error('Cannot read image size');
   const alpha = await sharp(mask).resize(width, height, { fit: 'fill' }).extractChannel('alpha').toBuffer();
-  return sharp(image).removeAlpha().joinChannel(alpha).png().toBuffer();
+  // Two steps: in one pipeline sharp drops the alpha after joining it, and the result has no transparency.
+  const opaque = await sharp(image).removeAlpha().png().toBuffer();
+  return sharp(opaque).joinChannel(alpha).png().toBuffer();
 }

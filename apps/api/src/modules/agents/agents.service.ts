@@ -328,6 +328,11 @@ export async function startTeamRun(input: { projectId: string; team: TeamId; opt
     if (!project.description.trim() || images.length === 0) {
       throw new AppError('VALIDATION_FAILED', 'Cần mô tả và ít nhất một ảnh gốc trước khi tạo bằng AI.');
     }
+    // The idea agent builds the first three options on a Background photo; refuse here, not three agents in.
+    // A selected option means the options already exist, and the idea agent then only points to them.
+    if (project.selectedOptionId === null && !images.some((image) => image.layerKind === 'background')) {
+      throw new AppError('VALIDATION_FAILED', 'Cần ít nhất một ảnh ở vùng Background để AI dựng phương án. Bạn thêm ảnh nền rồi bấm lại.');
+    }
     steps = TEAMS.create.map((agentId) => ({ agentId, input: {} }));
   } else {
     optionId = await resolveOptionId(input.projectId, 'text', input.optionId);

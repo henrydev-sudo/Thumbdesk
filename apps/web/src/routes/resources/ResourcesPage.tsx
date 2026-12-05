@@ -28,10 +28,14 @@ export function ResourcesPage({ bundle }: { bundle: ProjectBundle }) {
   const hasDescription = draft.description.trim().length > 0;
   const hasImages = bundle.sourceImages.length > 0;
   const hasOptions = bundle.options.length > 0;
+  // The idea agent builds the first three options on a Background photo. Once they exist, any photo is enough.
+  const needsBackground = !hasOptions && !bundle.sourceImages.some((s) => s.layerKind === 'background');
+  const needsPhoto = needsBackground || !hasImages;
   const team = state?.activeTeamRun?.team === 'create' ? state.activeTeamRun : null;
   const doneCount = STEP_AGENTS.filter((id) => latestRun(state, id)?.status === 'done').length;
 
-  const missing = !hasDescription && !hasImages ? 'Cần mô tả và ít nhất một ảnh' : !hasDescription ? 'Cần mô tả' : !hasImages ? 'Cần ít nhất một ảnh' : null;
+  const photoStep = needsBackground ? 'thêm một ảnh vào vùng Background. AI dựng 3 phương án trên ảnh nền' : 'thêm ít nhất một ảnh';
+  const missing = !hasDescription && needsPhoto ? `Bạn viết mô tả và ${photoStep}.` : !hasDescription ? 'Bạn viết mô tả để đội AI biết cần làm gì.' : needsPhoto ? `Bạn ${photoStep}.` : null;
 
   /** Saves any unsaved text first, so the Brief agent reads what the user sees. */
   const saveDraft = async () => {
@@ -79,12 +83,12 @@ export function ResourcesPage({ bundle }: { bundle: ProjectBundle }) {
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1">
             {primary}
-            {!isBusy && !hasOptions && missing && <span className="text-xs text-text-3">{missing}</span>}
             {!isBusy && hasOptions && (
               <Button size="sm" variant="ghost" onClick={() => void createWithAi()} disabled={Boolean(missing)}>
                 Create again with AI
               </Button>
             )}
+            {!isBusy && missing && <span className="max-w-xs text-right text-xs text-text-2">{missing}</span>}
           </div>
         </div>
         {startError && (
@@ -115,7 +119,7 @@ export function ResourcesPage({ bundle }: { bundle: ProjectBundle }) {
             const r = latestRun(state, id);
             const isRunning = state?.runningAgentId === id;
             const status = agentStatus(r, isRunning);
-            const needsInput = (id === 'brief' && !hasDescription) || ((id === 'cutout' || id === 'idea') && !hasImages);
+            const needsInput = (id === 'brief' && !hasDescription) || (id === 'cutout' && !hasImages) || (id === 'idea' && needsBackground);
             return (
               <AgentCard
                 key={id}
@@ -123,7 +127,7 @@ export function ResourcesPage({ bundle }: { bundle: ProjectBundle }) {
                 run={r}
                 status={team?.status === 'running' && !isRunning && team.currentAgentId && STEP_AGENTS.indexOf(id) > STEP_AGENTS.indexOf(team.currentAgentId as (typeof STEP_AGENTS)[number]) ? 'waiting' : status}
                 canRun={!isBusy && !needsInput}
-                disabledReason={needsInput ? (id === 'brief' ? 'Cần mô tả' : 'Cần ảnh') : undefined}
+                disabledReason={needsInput ? (id === 'brief' ? 'Cần mô tả' : id === 'idea' ? 'Cần ảnh Background' : 'Cần ảnh') : undefined}
                 onRun={() => void run(id)}
               />
             );

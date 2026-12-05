@@ -165,3 +165,34 @@ test('a project is renamed and removed; removing keeps what was stored', async (
   const next = await newProject();
   assert.notEqual((await bundleOf(next.id)).channel.name, 'Removed with its project');
 });
+
+test('Create with AI is refused until there is a description and a Background photo', async () => {
+  const images = await import('../lib/placeholder-images.js');
+  const project = await newProject('Create rule');
+  const start = () => call('POST', `/projects/${project.id}/team-runs`, { team: 'create' });
+  const upload = async (kind: 'character' | 'background' | 'prop', data: Buffer) =>
+    call<{ id: string }>('POST', `/projects/${project.id}/source-images?layerKind=${kind}&fileName=${kind}.jpg`, undefined, { type: 'image/jpeg', data });
+
+  assert.equal((await start()).status, 400, 'nothing yet');
+  await call('PATCH', `/projects/${project.id}`, { description: 'Mặt người thợ ngạc nhiên. Chữ tối đa 3 từ.' });
+  assert.equal((await start()).status, 400, 'a description alone is not enough');
+
+  // A Character or Props photo alone used to start the team, which then failed at the idea agent.
+  assert.equal((await upload('character', await images.mechanicPhoto('#2F4A6B'))).status, 201);
+  assert.equal((await upload('prop', await images.truckPhoto('#8A2B22'))).status, 201);
+  const noBackground = await start();
+  assert.equal(noBackground.status, 400);
+  assert.equal(noBackground.json.error?.code, 'VALIDATION_FAILED');
+  assert.match(noBackground.json.error?.message ?? '', /Background/, 'the message names what is missing');
+
+  // A Background photo without a description is still refused.
+  const background = await upload('background', await images.barnPhoto({ sky: '#7A2A22', wall: '#5A3A1E', floor: '#3A2A1A' }));
+  assert.equal(background.status, 201);
+  await call('PATCH', `/projects/${project.id}`, { description: '  ' });
+  assert.equal((await start()).status, 400);
+
+  // Nothing was started by the refused requests.
+  const state = (await call<import('@thumbdesk/shared').AgentState>('GET', `/projects/${project.id}/agent-state`)).json.data;
+  assert.equal(state.activeTeamRun, null);
+  assert.equal(state.runningAgentId, null);
+});

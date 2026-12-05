@@ -82,8 +82,25 @@ mkdir -p "$TARGET"
 cd "$TARGET"
 if [ -d .git ]; then
   git fetch origin "$BRANCH"
-  git checkout "$BRANCH"
-  git pull --ff-only origin "$BRANCH" || echo "Không cập nhật được (bạn có sửa file?). Dùng bản hiện có."
+  if [ "$FOREGROUND" = "1" ]; then
+    # The developer way: edits in progress are yours, so a failed update only warns.
+    git checkout "$BRANCH"
+    git merge --ff-only FETCH_HEAD || echo "Không cập nhật được (bạn có sửa file?). Dùng bản hiện có."
+  else
+    # An edited file would stop the update and leave the old version running without a word.
+    # The edits are kept in a stash, never thrown away.
+    if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+      echo "Có file trong thư mục cài đặt đã bị sửa, nên bản mới chưa cài được:"
+      git status --short --untracked-files=no
+      git stash push --quiet -m "thumbdesk-setup $(date '+%Y-%m-%d %H:%M')" || fail "Không cất được các file đã sửa. Gửi các dòng ở trên cho người hỗ trợ."
+      echo "Đã cất các thay đổi đó vào git stash (xem lại: git stash list) để cài bản mới."
+    fi
+    git checkout --quiet "$BRANCH"
+    if ! git merge --ff-only --quiet FETCH_HEAD; then
+      git log --oneline -5 FETCH_HEAD..HEAD || true
+      fail "Thư mục $TARGET có commit riêng không có trên GitHub (các dòng ở trên), nên không cập nhật được. Gửi các dòng đó cho người hỗ trợ."
+    fi
+  fi
 elif [ -z "$(find . -mindepth 1 -maxdepth 1 ! -name .DS_Store)" ]; then
   # Finder leaves .DS_Store in folders it has shown; it would stop git clone.
   rm -f .DS_Store
@@ -91,6 +108,7 @@ elif [ -z "$(find . -mindepth 1 -maxdepth 1 ! -name .DS_Store)" ]; then
 else
   fail "Thư mục $TARGET đã có file khác. Dùng một thư mục trống, ví dụ: bash setup-mac.sh ~/THUMBDESK"
 fi
+echo "Bản ThumbDesk trong thư mục: $(git rev-parse --short HEAD) · $(git log -1 --pretty=%s | cut -c1-70)"
 
 # 6. Libraries and settings. corepack runs the pnpm version the project pins.
 step "6/8 Cài thư viện (lần đầu mất vài phút)"

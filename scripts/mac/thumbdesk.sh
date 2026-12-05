@@ -186,7 +186,7 @@ cmd_update() {
       exit 0
     fi
     if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
-      notify_once "dirty:$remote" "ThumbDesk có bản mới nhưng chưa cài, vì có file trong thư mục cài đặt đã bị sửa."
+      notify_once "dirty:$remote" "ThumbDesk có bản mới nhưng chưa cài, vì có file trong thư mục cài đặt đã bị sửa. Bạn chạy lại lệnh cài đặt để cài bản mới."
       log "tracked files were changed by hand; not updating"
       exit 0
     fi
@@ -354,17 +354,69 @@ unload() {
   launchctl bootout "$(domain)/$LABEL" >/dev/null 2>&1 || true
 }
 
+# True when a folder is a ThumbDesk checkout or one of its packages.
+is_thumbdesk_dir() {
+  [ -n "$1" ] && [ -f "$1/package.json" ] && grep -Eq '"name": *"(thumbdesk|@thumbdesk/[a-z]+)"' "$1/package.json"
+}
+process_dir() { lsof -a -p "$1" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -1; }
+listeners() { lsof -nP -t -iTCP:"$1" -sTCP:LISTEN 2>/dev/null; }
+ports_free() {
+  local i=0
+  while port_busy "$WEB_PORT" || port_busy "$API_PORT"; do
+    [ "$i" -ge "$1" ] && return 1
+    sleep 1; i=$((i + 1))
+  done
+  return 0
+}
+
+# The top of the ThumbDesk run a listener belongs to: up through the node and sh parents that
+# work in a ThumbDesk folder, and no further, so the Terminal's own shell is never touched.
+run_root() {
+  local pid="$1" parent name
+  while :; do
+    parent="$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')"
+    [ -n "$parent" ] && [ "$parent" -gt 1 ] || break
+    name="$(ps -o comm= -p "$parent" 2>/dev/null)"
+    case "${name##*/}" in node|sh|pnpm) ;; *) break ;; esac
+    is_thumbdesk_dir "$(process_dir "$parent")" || break
+    pid="$parent"
+  done
+  printf '%s' "$pid"
+}
+
+# A ThumbDesk still running in a Terminal window (the earlier `pnpm dev` way) holds the ports
+# the service needs and keeps showing the old version. Stop that whole run, as Ctrl+C in its
+# window would. A program that is not ThumbDesk is left alone. Returns 0 when something was
+# stopped.
+stop_foreground_run() {
+  local port pid found=1
+  for port in "$WEB_PORT" "$API_PORT"; do
+    for pid in $(listeners "$port"); do
+      is_thumbdesk_dir "$(process_dir "$pid")" || continue
+      kill_tree "$(run_root "$pid")"
+      found=0
+    done
+  done
+  return $found
+}
+
 cmd_install() {
   [ "$(uname)" = "Darwin" ] || { echo "The installed form is for macOS." >&2; exit 1; }
   [ -f "$ROOT/.env" ] || cp "$ROOT/.env.example" "$ROOT/.env"
   mkdir -p "$LAUNCH_AGENTS"
   unload
-  local i=0
-  while { port_busy "$WEB_PORT" || port_busy "$API_PORT"; } && [ "$i" -lt 10 ]; do sleep 1; i=$((i + 1)); done
-  if port_busy "$WEB_PORT" || port_busy "$API_PORT"; then
-    echo "Cổng $WEB_PORT hoặc $API_PORT đang bận. Nếu ThumbDesk đang chạy ở một cửa sổ Terminal khác, bạn bấm Ctrl+C ở đó rồi chạy lại lệnh cài đặt." >&2
-    exit 1
+  if ! ports_free 5; then
+    stop_foreground_run && echo "Đã tắt bản ThumbDesk đang chạy ở cửa sổ Terminal khác. Bạn đóng cửa sổ đó được."
+    ports_free 10 || { stop_foreground_run; ports_free 10; } || true
   fi
+  local port pid
+  for port in "$WEB_PORT" "$API_PORT"; do
+    for pid in $(listeners "$port"); do
+      echo "Cổng $port vẫn đang bận: $(ps -o comm= -p "$pid" 2>/dev/null) (PID $pid), chạy từ thư mục $(process_dir "$pid")." >&2
+      echo "Bạn tắt chương trình đó, hoặc đổi WEB_PORT / API_PORT trong $ROOT/.env, rồi chạy lại lệnh cài đặt." >&2
+      exit 1
+    done
+  done
   if needs_build; then
     echo "Dựng ThumbDesk (lần đầu mất khoảng một phút)"
     build_all || { echo "Dựng ThumbDesk không thành công. Xem thông báo lỗi ở trên." >&2; exit 1; }
@@ -378,6 +430,7 @@ cmd_install() {
   launchctl bootstrap "$(domain)" "$LAUNCH_AGENTS/$UPDATE_LABEL.plist" || true
   echo
   echo "Đã cài ThumbDesk: $(cat "$STATE/app-path")"
+  echo "  Bản:       $(git rev-parse --short HEAD) · $(git log -1 --pretty=%s | cut -c1-70)"
   echo "  Mở:        bấm biểu tượng ThumbDesk trong Applications (kéo vào Dock nếu muốn), hoặc vào $URL"
   echo "  Chạy nền:  tự bật khi bạn đăng nhập máy, không cần giữ cửa sổ Terminal"
   echo "  Cập nhật:  tự kiểm tra GitHub mỗi $((UPDATE_EVERY_SECONDS / 60)) phút và tự cài bản mới"

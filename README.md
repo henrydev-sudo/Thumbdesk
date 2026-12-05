@@ -37,6 +37,10 @@ After that:
   "ThumbDesk vừa được cập nhật" with a Reload button. It never updates over files changed by
   hand in the install folder or over local commits; it tells you instead. If the build
   fails, the old version keeps running.
+- **Run the install command again** when the app shows an old version. It puts files edited
+  in the install folder into a git stash so the new version installs, stops a ThumbDesk
+  that still runs in a Terminal window (the earlier `pnpm dev` way), and prints the
+  version it installed. It stops on local commits and on a port held by another program.
 - **Version:** hover the ThumbDesk logo, or run `status` below.
 
 ```bash

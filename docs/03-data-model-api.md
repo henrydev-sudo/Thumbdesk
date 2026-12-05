@@ -140,7 +140,7 @@ tải lại rồi áp lại.
 |---|---|---|
 | POST | `/design-options/:id/evaluations` | Chấm điểm (chạy `critic`) |
 | GET | `/design-options/:id/evaluations/latest` | Điểm mới nhất |
-| POST | `/projects/:id/approve` | Duyệt để xuất; lỗi `SCORE_BELOW_THRESHOLD` nếu dưới 75 |
+| POST | `/projects/:id/approve` | Duyệt để xuất; lỗi `SCORE_BELOW_THRESHOLD` nếu dưới 75, `SCORE_SIMULATED` nếu điểm do critic giả lập chấm |
 | POST | `/projects/:id/ab-tests` | Bắt đầu test: `{ method, optionAId, optionBId, optionCId?, durationDays, compositeFileIds? }`; YouTube test lỗi `SCORE_BELOW_THRESHOLD` nếu có phương án dưới 75 |
 | GET | `/ab-tests/:id` | Trạng thái và số liệu từng ngày |
 | POST | `/ab-tests/:id/stop` | Dừng test (YouTube test: huỷ, không có bản thắng) |

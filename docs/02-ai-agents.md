@@ -98,8 +98,14 @@ giả bằng agent thật mà không đổi giao diện.
 
 - Agent `idea` và `layout` nhận mẫu ý tưởng dưới dạng ghi chú "học điều gì" và mô tả,
   không ghép hình ảnh của mẫu vào thiết kế.
-- Agent `cutout` không sửa ảnh gốc; kết quả là file mới trỏ về ảnh gốc.
+- Agent `cutout` không sửa ảnh gốc; kết quả là file mới trỏ về ảnh gốc. Ảnh PNG hoặc WebP
+  người dùng tải lên đã có nền trong suốt (từ 10% điểm ảnh trong suốt) được dùng nguyên làm
+  ảnh cắt nền, ghi `cutoutMethod = 'user'` ("Your cut-out"), không gửi cho mô hình. Agent giả
+  vẽ mặt nạ thô cho các ảnh còn lại và ghi `'simulated'` ("Simulated cut-out").
 - Agent `critic` phải trả lý do cho từng tiêu chí; điểm không có lý do bị coi là lỗi.
+  Điểm của critic giả được đánh dấu trong kết quả lần chạy và trả về `isSimulated = true`.
+  Điểm giả lập không qua được cổng duyệt, YouTube test và xuất file (`SCORE_SIMULATED`),
+  dù tổng điểm là bao nhiêu.
 - Agent `research` không lấy ảnh hay số liệu ở đâu cả: ảnh tham chiếu và kết quả thật
   (kênh, lượt xem, CTR) do người dùng đưa vào bộ tiêu chuẩn của chủ đề. Mô hình chỉ chấm
   ảnh theo 8 tiêu chí với điểm tối đa và hướng dẫn của chủ đề, không được xem tên ảnh và

@@ -23,6 +23,7 @@ import { textAgent as realText } from './text/real.js';
 import { copyrightAgent } from '../exports/copyright.agent.js';
 import { exportAgent } from '../exports/export.agent.js';
 import { testAgent } from '../ab-tests/test.agent.js';
+import { findLocalCutout } from './providers/local-cutout.js';
 
 type Pair = { fake: AnyAgentHandler; real?: AnyAgentHandler };
 
@@ -55,7 +56,10 @@ export function pickAgents(realAgents: readonly RealAgentChoice[]): Record<Activ
 }
 
 /** Every agent behind the same AgentHandler interface, chosen once at start-up. */
-export const AGENTS: Record<ActiveAgentId, AnyAgentHandler> = pickAgents(env.REAL_AGENTS);
+export const AGENTS: Record<ActiveAgentId, AnyAgentHandler> = pickAgents(
+  // A cut-out program on this machine makes cut-outs real without any setting.
+  findLocalCutout(env.CUTOUT_COMMAND) && !env.REAL_AGENTS.includes('cutout') ? [...env.REAL_AGENTS, 'cutout'] : env.REAL_AGENTS,
+);
 
 /** The handler for an agent id read from a request or a stored run; retired agents no longer run. */
 export function handlerFor(agentId: AgentId): AnyAgentHandler {

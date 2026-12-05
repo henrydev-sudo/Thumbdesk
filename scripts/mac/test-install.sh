@@ -87,6 +87,43 @@ check "the installer put Claude Code on this Mac" test -x "$HOME/.local/bin/clau
 check "the background service found Claude Code" wait_for 20 worker_found_claude
 check "the stdio MCP server reaches the gateway with the token from .env" stdio_lists_requests
 echo "AI gateway: $(gateway_status)"
+
+# Cut-outs on this Mac (scripts/mac/cutout.swift): a real photo from the ones macOS ships,
+# cut by the tool itself and then through the app.
+CUTOUT="$STATE/bin/thumbdesk-cutout"
+check "the install built the cut-out tool" test -x "$CUTOUT"
+SAMPLE=""
+while IFS= read -r candidate; do
+  if "$CUTOUT" "$candidate" "$OUT/cut.png" >/dev/null 2>&1; then SAMPLE="$candidate"; break; fi
+done < <(find "/Library/User Pictures" -type f \( -name '*.heic' -o -name '*.tif' -o -name '*.png' -o -name '*.jpg' \) 2>/dev/null | sort | head -40)
+echo "Sample photo with a subject: ${SAMPLE:-none found}"
+cut_is_partly_transparent() {
+  (cd "$TARGET/apps/api" && node -e '
+    const sharp = require("sharp");
+    sharp(process.argv[1]).stats().then((s) => {
+      const alpha = s.channels[3];
+      if (!alpha) process.exit(2);
+      const share = alpha.mean / 255;
+      console.log("subject covers", Math.round(share * 100) + "% of the picture");
+      process.exit(alpha.min < 10 && alpha.max > 245 && share > 0.02 && share < 0.98 ? 0 : 1);
+    }).catch(() => process.exit(3));' "$1")
+}
+check "the tool cut the subject out of a real photo" test -n "$SAMPLE"
+check "the cut-out has a see-through background and a solid subject" cut_is_partly_transparent "$OUT/cut.png"
+cut_is_partly_transparent "$OUT/cut.png" || true
+app_cuts_with_the_tool() {
+  local project run i
+  sips -s format jpeg "$SAMPLE" --out "$OUT/sample.jpg" >/dev/null 2>&1 || return 1
+  project="$(curl -fs -X POST http://localhost:3001/api/projects -H 'content-type: application/json' -d '{}' | sed -E 's/.*"data":\{"id":"([^"]*)".*/\1/')"
+  curl -fs -X POST "http://localhost:3001/api/projects/$project/source-images?layerKind=character&fileName=sample.jpg" -H 'content-type: image/jpeg' --data-binary "@$OUT/sample.jpg" >/dev/null || return 1
+  curl -fs -X POST "http://localhost:3001/api/projects/$project/agent-runs" -H 'content-type: application/json' -d '{"agentId":"cutout"}' >/dev/null || return 1
+  i=0
+  until curl -fs "http://localhost:3001/api/projects/$project" | grep -q '"cutoutMethod":"model"'; do
+    [ "$i" -ge 30 ] && { curl -fs "http://localhost:3001/api/projects/$project/agent-state" | head -c 600; return 1; }
+    sleep 2; i=$((i + 1))
+  done
+}
+check "the app cuts an uploaded photo with the tool, labelled as a model cut-out" app_cuts_with_the_tool
 thumbdesk status
 
 echo "::group::2. The service comes back after its API stops"

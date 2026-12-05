@@ -152,6 +152,34 @@ ensure_claude() {
   fi
 }
 
+# ----- cut-outs on this Mac -----
+
+# Builds scripts/mac/cutout.swift into a small program that lifts the subject of a photo
+# with the Vision framework of macOS 14 and later: real cut-outs with no online service.
+# When it cannot be built or does not work on this macOS, cut-outs stay simulated.
+ensure_cutout_tool() {
+  local source="$ROOT/scripts/mac/cutout.swift" out="$STATE/bin/thumbdesk-cutout" code
+  [ -f "$source" ] || return 0
+  if [ -x "$out" ] && [ ! "$source" -nt "$out" ]; then return 0; fi
+  command -v swiftc >/dev/null 2>&1 || { log "no Swift compiler; cut-outs stay simulated"; return 0; }
+  mkdir -p "$STATE/bin"
+  if ! swiftc -O "$source" -o "$out.new" >"$LOGS/cutout-build.log" 2>&1; then
+    rm -f "$out.new"
+    log "the cut-out tool did not build (see $LOGS/cutout-build.log); cut-outs stay as they were"
+    return 0
+  fi
+  # A trial run: 0 (cut) and 5 (no subject in this picture) both mean the tool works here.
+  "$out.new" "$ROOT/scripts/mac/icon.png" "$STATE/cutout-trial.png" >/dev/null 2>&1; code=$?
+  rm -f "$STATE/cutout-trial.png"
+  if [ "$code" = "0" ] || [ "$code" = "5" ]; then
+    mv -f "$out.new" "$out"
+    log "built the cut-out tool"
+  else
+    rm -f "$out.new" "$out"
+    log "the cut-out tool does not work on this macOS (code $code); cut-outs stay simulated"
+  fi
+}
+
 # ----- run: the service launchd keeps alive -----
 
 # Stops a process and everything it started, children first.
@@ -199,6 +227,7 @@ cmd_run() {
   fi
 
   ensure_gateway_token
+  ensure_cutout_tool
   APP_VERSION="$(git rev-parse --short HEAD)"
   APP_BUILT_AT="$(cat "$STATE/built-at" 2>/dev/null || true)"
   export APP_VERSION APP_BUILT_AT WEB_PORT API_PORT
@@ -469,6 +498,7 @@ cmd_install() {
     echo "Dựng ThumbDesk (lần đầu mất khoảng một phút)"
     build_all || { echo "Dựng ThumbDesk không thành công. Xem thông báo lỗi ở trên." >&2; exit 1; }
   fi
+  ensure_cutout_tool >/dev/null
   write_bootstrap
   write_plist "$LABEL" run "  <key>KeepAlive</key><true/>
   <key>ThrottleInterval</key><integer>20</integer>" app.log
@@ -483,6 +513,11 @@ cmd_install() {
   echo "  Chạy nền:  tự bật khi bạn đăng nhập máy, không cần giữ cửa sổ Terminal"
   echo "  Cập nhật:  tự kiểm tra GitHub mỗi $((UPDATE_EVERY_SECONDS / 60)) phút và tự cài bản mới"
   echo "  Nhật ký:   $LOGS"
+  if [ -x "$STATE/bin/thumbdesk-cutout" ]; then
+    echo "  Cắt nền:   làm ngay trên máy này (macOS), không cần dịch vụ ngoài"
+  else
+    echo "  Cắt nền:   máy này chưa cắt nền thật được (cần macOS 14 trở lên); bạn tải ảnh PNG nền trong suốt"
+  fi
   ensure_claude
   cmd_open
 }

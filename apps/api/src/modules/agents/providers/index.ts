@@ -4,6 +4,7 @@ import { canWorkerAnswer } from '../../ai-gateway/ai-gateway.worker.js';
 import { createClaudeProvider } from './claude.js';
 import { createFalProvider } from './fal.js';
 import type { ImageProvider } from './image-provider.js';
+import { createLocalCutoutProvider, findLocalCutout } from './local-cutout.js';
 import type { TextProvider } from './text-provider.js';
 
 let textProvider: TextProvider | undefined;
@@ -21,9 +22,11 @@ export function getTextProvider(): TextProvider {
 }
 
 export function getImageProvider(): ImageProvider {
+  if (!imageProvider && env.FAL_KEY) imageProvider = createFalProvider({ credentials: env.FAL_KEY, cutoutModel: env.FAL_CUTOUT_MODEL });
   if (!imageProvider) {
-    if (!env.FAL_KEY) throw new Error('FAL_KEY is not set');
-    imageProvider = createFalProvider({ credentials: env.FAL_KEY, cutoutModel: env.FAL_CUTOUT_MODEL });
+    const command = findLocalCutout(env.CUTOUT_COMMAND);
+    if (!command) throw new Error('No background removal: set FAL_KEY or install the local cut-out program');
+    imageProvider = createLocalCutoutProvider({ command });
   }
   return imageProvider;
 }

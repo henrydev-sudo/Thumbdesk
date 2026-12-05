@@ -136,6 +136,16 @@ switched on. Empty `REAL_AGENTS` to try the app with simulated agents only. The 
 Answers count against the Claude account signed in on that machine. `TEXT_PROVIDER=claude-api`
 with `ANTHROPIC_API_KEY` and `CLAUDE_MODEL` remains for a company API key.
 
+### Cut-outs without an online service
+
+On a Mac with macOS 14 or later the installer builds `scripts/mac/cutout.swift` into
+`~/.thumbdesk/bin/thumbdesk-cutout`. It lifts the subject of a photo with Apple's Vision
+framework (the same subject lifting as in Photos), on the machine, with no key. When the
+program exists the cutout agent is real without any setting, and its masks are recorded as
+"AI cut-out". A photo in which it finds no subject keeps a rough mask labelled "Simulated
+cut-out". `FAL_KEY` uses fal.ai instead; a photo uploaded with a transparent background is
+always used as it is ("Your cut-out").
+
 ### Topic standards
 
 The Standards page (button in the top bar) keeps one scoring standard per topic: the same 8

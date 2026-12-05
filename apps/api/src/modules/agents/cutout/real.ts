@@ -2,13 +2,14 @@ import sharp from 'sharp';
 import { z } from 'zod';
 import { AgentFailure, defineAgent } from '../agent-types.js';
 import { setCutout } from '../agents.queries.js';
-import { applyMask } from '../../../lib/placeholder-images.js';
+import { applyMask, subjectMask as placeholderMask } from '../../../lib/placeholder-images.js';
 import { readFileBytes, saveFile } from '../../files/files.service.js';
 import { getImageProvider } from '../providers/index.js';
+import { NoSubjectError } from '../providers/image-provider.js';
 import { ownTransparency } from './own-transparency.js';
 
 /** `image` is null for a photo uploaded with a transparent background: it is used as it is. */
-type CutResult = { sourceImageId: string; image: Buffer | null; mask: Buffer; width: number; height: number };
+type CutResult = { sourceImageId: string; image: Buffer | null; mask: Buffer; width: number; height: number; method: 'model' | 'simulated' | 'user' };
 
 /** Photos still to cut: never backgrounds; a simulated mask is replaced by a real one. */
 function needsCut(source: { layerKind: string; maskFileId: string | null; cutoutMethod: string | null }): boolean {
@@ -60,21 +61,33 @@ export const cutoutAgent = defineAgent<Record<string, unknown>, { cutCount: numb
       // Already cut out by the user: nothing is sent to the model.
       const own = await ownTransparency(data);
       if (own) {
-        results.push({ sourceImageId: source.id, image: null, ...own });
+        results.push({ sourceImageId: source.id, image: null, ...own, method: 'user' });
         continue;
       }
       // Oriented like the browser shows it, so the mask lines up with the photo on screen.
       const oriented = await sharp(data).rotate().png().toBuffer({ resolveWithObject: true });
       const { width, height } = oriented.info;
-      const modelMask = await getImageProvider().subjectMask(oriented.data);
+      let modelMask: Buffer;
+      try {
+        modelMask = await getImageProvider().subjectMask(oriented.data);
+      } catch (error) {
+        if (!(error instanceof NoSubjectError)) throw error;
+        // Nothing to lift in this photo. It keeps the rough mask it has, or gets one, labelled simulated.
+        if (!source.maskFileId) {
+          const rough = await placeholderMask(width, height, source.layerKind === 'character' ? 'person' : 'object');
+          results.push({ sourceImageId: source.id, image: oriented.data, mask: rough, width, height, method: 'simulated' });
+        }
+        continue;
+      }
       const mask = await toAlphaMask(modelMask, width, height);
-      results.push({ sourceImageId: source.id, image: oriented.data, mask, width, height });
+      results.push({ sourceImageId: source.id, image: oriented.data, mask, width, height, method: 'model' });
     }
     return results;
   },
   async run(_input, ctx, prepared) {
     let cutCount = 0;
     let providedCount = 0;
+    let roughCount = 0;
     for (const item of prepared) {
       const source = ctx.sourceImages.find((s) => s.id === item.sourceImageId);
       // Removed, or cut by the model in another run in the meantime: leave it alone.
@@ -88,14 +101,15 @@ export const cutoutAgent = defineAgent<Record<string, unknown>, { cutCount: numb
       }
       const cutout = await applyMask(item.image, item.mask);
       const cutoutFile = await saveFile(ctx.tx, ctx.storage, cutout, 'image/png', 'system', size);
-      await setCutout(ctx.tx, source.id, cutoutFile.id, maskFile.id, 'model');
-      cutCount += 1;
+      await setCutout(ctx.tx, source.id, cutoutFile.id, maskFile.id, item.method === 'simulated' ? 'simulated' : 'model');
+      if (item.method === 'simulated') roughCount += 1;
+      else cutCount += 1;
     }
     const total = ctx.sourceImages.length;
     return {
-      resultNote: `Đã cắt nền ${cutCount} ảnh${providedCount > 0 ? `, dùng nguyên ${providedCount} ảnh nền trong suốt bạn tải lên` : ''}, xếp ${total} ảnh vào 3 nhóm layer`,
+      resultNote: `Đã cắt nền ${cutCount} ảnh${providedCount > 0 ? `, dùng nguyên ${providedCount} ảnh nền trong suốt bạn tải lên` : ''}, xếp ${total} ảnh vào 3 nhóm layer${roughCount > 0 ? `. ${roughCount} ảnh không thấy chủ thể rõ nên đang dùng mặt nạ thô giả lập; bạn đổi ảnh rõ chủ thể hơn hoặc tải ảnh PNG nền trong suốt` : ''}`,
       output: { cutCount, total },
-      event: { summary: `Cut out ${cutCount} photos with the background-removal model${providedCount > 0 ? `, used ${providedCount} photos uploaded with a transparent background as they are` : ''} and sorted ${total} photos into layer groups` },
+      event: { summary: `Cut out ${cutCount} photos with the background-removal model${roughCount > 0 ? `, ${roughCount} photos with no clear subject got a rough simulated mask` : ''}${providedCount > 0 ? `, used ${providedCount} photos uploaded with a transparent background as they are` : ''} and sorted ${total} photos into layer groups` },
     };
   },
 });

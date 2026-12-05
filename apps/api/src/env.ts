@@ -63,8 +63,14 @@ const envSchema = z.object({
   ANTHROPIC_API_KEY: optionalText,
   /** Claude model id. Required when a Claude agent is in REAL_AGENTS; no default on purpose. */
   CLAUDE_MODEL: optionalText,
-  /** Read by the fal.ai client. Required when cutout is in REAL_AGENTS. */
+  /** Read by the fal.ai client. Cut-outs use it when set. */
   FAL_KEY: optionalText,
+  /**
+   * Program on this machine that cuts a photo's subject out (`<command> <in> <out>`), used
+   * when there is no FAL_KEY. Empty: ~/.thumbdesk/bin/thumbdesk-cutout, which the Mac
+   * installer builds. When it exists, cut-outs are real without `cutout` in REAL_AGENTS.
+   */
+  CUTOUT_COMMAND: optionalText,
   FAL_CUTOUT_MODEL: z.string().min(1).default('fal-ai/birefnet/v2'),
   /** Set by the Mac service (scripts/mac/thumbdesk.sh): the installed commit and when it was built. */
   APP_VERSION: z.string().min(1).default('dev'),
@@ -80,8 +86,8 @@ const envSchema = z.object({
   if (v.TEXT_PROVIDER === 'mcp-bridge' && v.NODE_ENV === 'production' && !v.AI_GATEWAY_TOKEN) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['AI_GATEWAY_TOKEN'], message: 'required when TEXT_PROVIDER is mcp-bridge in production' });
   }
-  if (v.REAL_AGENTS.includes('cutout') && !v.FAL_KEY) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['FAL_KEY'], message: 'required when REAL_AGENTS includes cutout' });
+  if (v.REAL_AGENTS.includes('cutout') && !v.FAL_KEY && !v.CUTOUT_COMMAND) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['FAL_KEY'], message: 'FAL_KEY or CUTOUT_COMMAND is required when REAL_AGENTS includes cutout' });
   }
 });
 

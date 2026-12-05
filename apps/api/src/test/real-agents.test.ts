@@ -49,6 +49,9 @@ const stubText = {
   },
 };
 let maskCalls = 0;
+/** When set, the stub model finds no subject in any photo. */
+let findsNoSubject = false;
+const { NoSubjectError } = await import('../modules/agents/providers/image-provider.js');
 
 providers.setProvidersForTests({
   text: stubText,
@@ -56,6 +59,7 @@ providers.setProvidersForTests({
     // Grey mask: the left half of the photo is the subject.
     async subjectMask(image) {
       maskCalls += 1;
+      if (findsNoSubject) throw new NoSubjectError();
       const { width = 1, height = 1 } = await sharp(image).metadata();
       const half = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="${width}" height="${height}"/><rect width="${Math.round(width / 2)}" height="${height}" fill="#fff"/></svg>`);
       return sharp(half).greyscale().png().toBuffer();
@@ -420,6 +424,24 @@ test('create team goes on without new scores when research fails', async () => {
   const after = (await call<ProjectBundle>('GET', `/projects/${pid}`)).json.data;
   assert.equal(after.options.length, before.options.length + 3, 'a new round of options was still made');
   assert.deepEqual(after.benchmarks.map((b) => b.id), before.benchmarks.map((b) => b.id), 'old benchmarks kept');
+});
+
+test('cutout: a photo with no subject keeps its simulated mask and the run still finishes', async () => {
+  const before = (await call<ProjectBundle>('GET', `/projects/${pid}`)).json.data;
+  const target = before.sourceImages.find((i) => i.layerKind !== 'background');
+  assert.ok(target);
+  await sqlClient.unsafe(`UPDATE source_images SET cutout_method = 'simulated' WHERE id = '${target.id}'`);
+  findsNoSubject = true;
+  try {
+    const run = await runAgent(pid, { agentId: 'cutout' });
+    assert.equal(run.status, 'done', run.errorMessage ?? '');
+  } finally {
+    findsNoSubject = false;
+  }
+  const after = (await call<ProjectBundle>('GET', `/projects/${pid}`)).json.data;
+  const same = after.sourceImages.find((i) => i.id === target.id);
+  assert.equal(same?.cutoutMethod, 'simulated', 'never labelled as a model cut-out');
+  assert.equal(same?.maskFileId, target.maskFileId);
 });
 
 test('cutout: a simulated mask is replaced by the model, a model mask is not cut again', async () => {

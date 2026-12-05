@@ -303,9 +303,17 @@ Bố cục từ trái sang phải:
 - **Vùng làm việc (nền xám #222222):** canvas 1280 × 720, thu nhỏ vừa khung. Layer đang
   chọn có khung và 4 tay nắm (layer hình có 8 tay nắm để đổi riêng chiều rộng, chiều cao). Bên dưới là dải "AI options" gồm ba phương án A, B, C để
   chuyển qua lại, và một ô xem trước cỡ điện thoại cập nhật trực tiếp.
-- **Cột Layers (250 px):** danh sách layer có nút mắt để ẩn hiện, bấm tên để chọn; mỗi
-  layer ghi nguồn gốc (You, AI cut-out, Your photo). Phía dưới là thuộc tính của layer
-  đang chọn.
+- **Cột Layers (300 px):** danh sách layer, layer trên cùng ở đầu. Mỗi dòng có ảnh thu nhỏ
+  của riêng layer đó (vẽ bằng cùng bộ vẽ với canvas, nền ô cờ là chỗ trong suốt, góc ảnh có
+  biểu tượng loại layer), nút mắt để ẩn hiện, nút khoá, tên và nguồn gốc (You, AI cut-out,
+  Your photo). Thao tác:
+  - Bấm để chọn, Shift/Ctrl/Cmd để chọn thêm. Bấm đúp tên để đổi tên.
+  - Kéo thả một dòng (hoặc cả nhóm đang chọn) lên xuống để đổi thứ tự; một vạch màu nhấn
+    chỉ chỗ thả. Cả lần kéo là một bước trong lịch sử.
+  - Chuột phải hoặc nút "…": Rename, Duplicate (Ctrl+D), Bring to front (Shift+]), Bring
+    forward (]), Send backward ([), Send to back (Shift+[), Hide/Show, Lock/Unlock, Delete
+    (Del). Khi dòng nằm trong nhóm đang chọn, thao tác áp cho cả nhóm.
+  Phía dưới là thuộc tính của layer đang chọn.
 - **Khung History (riêng, mặc định 260 px):** lịch sử, bước mới nhất ở trên, ghi rõ ai làm;
   cuộn riêng, hiện 100 bước rồi "Show older". Kéo mép trái (hoặc focus mép rồi dùng phím
   mũi tên) để đổi độ rộng từ 200 đến 520 px, bấm đúp mép để về 260 px. Nút X đóng khung;

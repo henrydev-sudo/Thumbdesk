@@ -68,7 +68,7 @@ không tính.
 | AppBar | cao 52 px |
 | Dải công cụ ngang (màn Design) | cao tối thiểu 44 px |
 | Thanh công cụ dọc | rộng 48 px |
-| Cột Layers | 220–250 px |
+| Cột Layers | 300 px |
 | Khung History (kéo được) | 200–520 px, mặc định 260 px |
 | Cột AI team (màn Design) | 300–348 px |
 | Cột đội agent (màn Resources) | 300–340 px |

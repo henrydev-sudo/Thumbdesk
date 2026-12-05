@@ -15,6 +15,7 @@ import { defaultCrop, EditorCanvas, isMovable, type CropRect, type LayerMove, ty
 import { brushStroke, cloneStroke, eraserStroke, lassoOutline, outlineCut, outlineShape, RETOUCH_STRENGTHS, retouchStroke, type HandResult, type RetouchStrength } from './hand-tools';
 import { HISTORY_OPEN_KEY, HistoryPanel } from './history-panel';
 import { LayerName } from './layer-name';
+import { stepPatch } from './layer-order';
 import { LayersPanel } from './layers-panel';
 import { buildPhotoLayer, buildTextLayer } from './new-layers';
 import { OptionsStrip } from './options-strip';
@@ -419,13 +420,17 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
     edit([{ op: 'updateLayer', layerId: selected.id, changes }], `Set ${selected.name} ${part === 'fill' ? (selected.kind === 'text' ? 'color' : 'fill') : 'outline color'} to ${pickedColor}, picked from the canvas`);
   };
 
-  const duplicateSelected = useCallback(() => {
-    const layers = selectedLayers.filter((l) => canDuplicate(l) && !l.isLocked);
-    if (!doc || layers.length === 0 || isReadOnly) return;
-    const { patch, ids } = duplicatePatch(doc, layers);
-    edit(patch, layers.length === 1 ? `Duplicated ${layers[0]?.name}` : `Duplicated ${layers.length} layers`);
-    setSelectedIds(ids);
-  }, [doc, selectedLayers, isReadOnly, edit]);
+  const duplicateLayers = useCallback(
+    (from: Layer[]) => {
+      const layers = from.filter((l) => canDuplicate(l) && !l.isLocked);
+      if (!doc || layers.length === 0 || isReadOnly) return;
+      const { patch, ids } = duplicatePatch(doc, layers);
+      edit(patch, layers.length === 1 ? `Duplicated ${layers[0]?.name}` : `Duplicated ${layers.length} layers`);
+      setSelectedIds(ids);
+    },
+    [doc, isReadOnly, edit],
+  );
+  const duplicateSelected = useCallback(() => duplicateLayers(selectedLayers), [duplicateLayers, selectedLayers]);
 
   /** Arrow keys: 1 unit a press, 10 with Shift. The presses of one burst are one history row. */
   const nudgeSelected = useCallback(
@@ -450,11 +455,16 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
   );
 
   const deletable = useMemo(() => selectedLayers.filter((l) => isDeletable(l) && !l.isLocked), [selectedLayers]);
-  const deleteSelected = useCallback(() => {
-    if (deletable.length === 0 || isReadOnly) return;
-    edit(deletable.map((l) => ({ op: 'removeLayer' as const, layerId: l.id })), deletable.length === 1 ? `Deleted ${deletable[0]?.name}` : `Deleted ${deletable.length} layers`);
-    setSelectedIds((now) => now.filter((id) => !deletable.some((l) => l.id === id)));
-  }, [deletable, isReadOnly, edit]);
+  const deleteLayers = useCallback(
+    (from: Layer[]) => {
+      const layers = from.filter((l) => isDeletable(l) && !l.isLocked);
+      if (layers.length === 0 || isReadOnly) return;
+      edit(layers.map((l) => ({ op: 'removeLayer' as const, layerId: l.id })), layers.length === 1 ? `Deleted ${layers[0]?.name}` : `Deleted ${layers.length} layers`);
+      setSelectedIds((now) => now.filter((id) => !layers.some((l) => l.id === id)));
+    },
+    [isReadOnly, edit],
+  );
+  const deleteSelected = useCallback(() => deleteLayers(deletable), [deleteLayers, deletable]);
 
   // Undo, redo and delete from the keyboard, outside text fields.
   useEffect(() => {
@@ -496,10 +506,13 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
       const key = e.key.toLowerCase();
       if (!(e.metaKey || e.ctrlKey)) {
         if (e.altKey) return;
-        if ((key === '[' || key === ']') && doc && selected && !isReadOnly) {
-          const index = doc.layers.findIndex((l) => l.id === selected.id);
-          const toIndex = key === ']' ? index - 1 : index + 1;
-          if (toIndex >= 0 && toIndex < doc.layers.length) edit([{ op: 'reorderLayer', layerId: selected.id, toIndex }], `Moved ${selected.name} ${key === ']' ? 'up' : 'down'}`);
+        // ] and [ move the selection one place up or down; with Shift ({ and }) all the way.
+        const orderMoves = { ']': 'forward', '[': 'backward', '}': 'front', '{': 'back' } as const;
+        if ((key === '[' || key === ']' || key === '{' || key === '}') && doc && selectedLayers.length > 0 && !isReadOnly) {
+          const move = orderMoves[key];
+          const patch = stepPatch(doc, selectedLayers.map((l) => l.id), move);
+          const words = { forward: 'forward', backward: 'backward', front: 'to the front', back: 'to the back' } as const;
+          if (patch) edit(patch, `Moved ${selectedLayers.length === 1 ? selectedLayers[0]?.name : `${selectedLayers.length} layers`} ${words[move]}`);
           return;
         }
         const byKey = TOOLS.find((t) => t.isReady && t.shortcut === key);
@@ -858,12 +871,23 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
           )}
         </div>
 
-        <aside className="scrollbar-thin flex w-[250px] shrink-0 flex-col overflow-y-auto border-l border-border bg-surface" aria-label="Layers">
+        <aside className="scrollbar-thin flex w-[300px] shrink-0 flex-col overflow-y-auto border-l border-border bg-surface" aria-label="Layers">
           <section className="border-b border-border p-3">
             <h2 className="text-sm font-semibold">Layers</h2>
             <p className="mb-2 text-xs text-text-2">Bấm con mắt để ẩn hoặc hiện một layer. Giữ Shift và bấm để chọn nhiều layer.</p>
             {doc ? (
-              <LayersPanel document={doc} names={viewerNames} selectedIds={selectedIds} onSelect={selectLayer} onEdit={edit} isReadOnly={isReadOnly} />
+              <LayersPanel
+                document={doc}
+                names={viewerNames}
+                assets={assets}
+                selectedIds={selectedIds}
+                onSelect={selectLayer}
+                onEdit={edit}
+                onDuplicate={duplicateLayers}
+                onDelete={deleteLayers}
+                canDelete={isDeletable}
+                isReadOnly={isReadOnly}
+              />
             ) : (
               <Skeleton className="h-32" />
             )}

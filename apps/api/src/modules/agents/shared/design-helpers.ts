@@ -82,8 +82,11 @@ export type OptionPlan = {
   /** Text on the right and the character on the right edge, instead of the left. */
   isFlipped: boolean;
   backgroundId?: string;
-  characterId?: string;
-  propId?: string;
+  /** Null: no character layer. Absent or unknown: the first character photo. */
+  characterId?: string | null;
+  /** Null: no prop layer. Absent or unknown: the first prop photo. */
+  propId?: string | null;
+  /** Absent or unknown: the first background. An option always has a background. */
 };
 
 /** Builds one option document from the uploaded photos (Idea agent, step 1). */
@@ -98,8 +101,9 @@ export function buildOptionDocument(label: OptionLabel, sources: SourceImage[], 
 
 /** Lays out a plan with fixed positions; ids that are not this project's photos are ignored. */
 export function buildDocumentFromPlan(plan: OptionPlan, sources: SourceImage[]): DesignDocument {
-  const pick = (kind: SourceImage['layerKind'], id: string | undefined) =>
-    sources.find((s) => s.layerKind === kind && s.id === id) ?? sources.find((s) => s.layerKind === kind);
+  // Null means the plan wants no photo of that kind, so no layer is made for it.
+  const pick = (kind: SourceImage['layerKind'], id: string | null | undefined) =>
+    id === null ? undefined : (sources.find((s) => s.layerKind === kind && s.id === id) ?? sources.find((s) => s.layerKind === kind));
   const bg = pick('background', plan.backgroundId);
   const layers: Layer[] = [];
   const text = plan.text;

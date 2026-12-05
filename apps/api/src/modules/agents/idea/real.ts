@@ -84,8 +84,9 @@ export const ideaAgent = defineAgent<Record<string, unknown>, { optionIds?: stri
             strokeColor: hexOrUndefined(plan.strokeColor) ?? '#000000',
             isFlipped: plan.textOnRight,
             backgroundId: plan.backgroundId ?? undefined,
-            characterId: plan.characterId ?? undefined,
-            propId: plan.propId ?? undefined,
+            // Null is the model's "no character" or "no prop"; it must not fall back to the first photo.
+            characterId: plan.characterId,
+            propId: plan.propId,
           },
           ctx.sourceImages,
         );

@@ -3,21 +3,13 @@ import * as z4 from 'zod/v4';
 import { describeGuide, describeLayout, type DesignDocument, type DocumentPatch, type LayerChanges, type SourceImage } from '@thumbdesk/shared';
 import { AgentFailure, defineAgent } from '../agent-types.js';
 import { getTextProvider } from '../providers/index.js';
-import {
-  agentLabel,
-  benchmarkImages,
-  describeIdeaNotes,
-  describeLayers,
-  describeProject,
-  designImages,
-  SYSTEM_BASE,
-  userRequest,
-} from '../shared/agent-inputs.js';
+import { agentLabel, benchmarkImages, describeIdeaNotes, describeLayers, describeProject, designImages, userRequest,  } from '../shared/agent-inputs.js';
 import { buildDocumentFromPlan, inChannelIdentity, mainText } from '../shared/design-helpers.js';
 import { findChannel } from '../../projects/projects.queries.js';
 import { editableLayer, hexOrUndefined, limitWords } from '../shared/patch-guards.js';
 import { insertOptionRound, nextOptionRound, projectTemplates } from './create-options.js';
 import { readIdeaWithModel, readReferenceId, requireReference, storeIdea, type ReadIdea } from './read-reference.js';
+import { systemPrompt } from '../system-prompts.js';
 
 /** The model always plans one round as A, B and C; the app gives the options their real labels. */
 const PLAN_SLOTS = ['A', 'B', 'C'] as const;
@@ -94,7 +86,7 @@ export const ideaAgent = defineAgent<Record<string, unknown>, { optionIds?: stri
           : '';
       const answer = await getTextProvider().generate<z4.infer<typeof createAnswerWithTemplates> | z4.infer<typeof createAnswer>>({
         purpose: 'idea.create',
-        system: `${SYSTEM_BASE}\nYou are the idea agent. You plan three clearly different thumbnail options; the app lays them out.`,
+        system: systemPrompt('idea.create'),
         images: benchmarks,
         prompt: `${project}\n\n${notes}\n\nThe user's photos:\n${describePhotos(ctx.sourceImages)}\n\nPlan options A, B and C. Each option: the thumbnail text (at most ${maxWords} words, in the language of the video title, making people curious together with the title without repeating it), text fill and outline colours as #RRGGBB, whether the text sits on the right (the character then stands on the right edge), and which photo ids to use for background, character and prop (null for none, ids from the list only). An option always has a background. Make the three options differ in wording and mood.${identity ? ` The channel has a saved design identity: the app sets its font, outline and letter case on every option, and the text fill must be ${identity.textFill} or ${identity.accentColor}; vary the fill between the options within those two.` : ''} "why": one sentence in Vietnamese. recommended: the option you would pick.${templateNote}${earlier}`,
         schema: picks ? createAnswerWithTemplates : createAnswer,
@@ -132,7 +124,7 @@ export const ideaAgent = defineAgent<Record<string, unknown>, { optionIds?: stri
     const { images } = await designImages(doc, ctx);
     const answer = await getTextProvider().generate({
       purpose: 'idea.direction',
-      system: `${SYSTEM_BASE}\nYou are the idea agent. You propose one different direction for the open option, to compare with.`,
+      system: systemPrompt('idea.direction'),
       images: [...images, ...benchmarks],
       prompt: `${project}\n\n${notes}\n\nLayers:\n${describeLayers(doc, ctx)}\n\nBackground photos:\n${describePhotos(ctx.sourceImages.filter((s) => s.layerKind === 'background'))}\n\nPropose a clearly different direction: new text for the main text layer (at most ${maxWords} words) or null, a new text fill colour #RRGGBB or null, and a different background photo id or null. note: one sentence in Vietnamese.${userRequest(input)}`,
       schema: directionAnswer,

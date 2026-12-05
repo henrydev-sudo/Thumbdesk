@@ -17,7 +17,7 @@ one of these, stop and ask.
 
 Approved exceptions (Henry, 12/2026): the Standards page (`docs/01` §3a) and the Agents
 page (`docs/01` §3b), one page that sets how each existing agent runs (real or simulated,
-model, instructions, examples) and shows its lessons and runs. It configures the agents;
+model, instructions, examples, its system prompts) and shows its lessons and runs. It configures the agents;
 it does not add agents, roles or permissions.
 
 ## Stack (do not deviate)

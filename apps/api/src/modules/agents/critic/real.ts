@@ -6,8 +6,9 @@ import { insertEvaluation } from '../agents.queries.js';
 import { getTextProvider } from '../providers/index.js';
 import { resolveProjectRubric, rubricName } from '../../standards/standards.service.js';
 import { rubricText } from '../shared/rubric-text.js';
-import { agentLabel, benchmarkImages, describeLayers, describeProject, designImages, PHONE_WIDTH, SYSTEM_BASE, userRequest } from '../shared/agent-inputs.js';
+import { agentLabel, benchmarkImages, describeLayers, describeProject, designImages, PHONE_WIDTH, userRequest } from '../shared/agent-inputs.js';
 import { mainText } from '../shared/design-helpers.js';
+import { systemPrompt } from '../system-prompts.js';
 
 const inputSchema = z.object({ mode: z.enum(['check', 'score']).default('check'), request: z.string().optional() }).passthrough();
 
@@ -60,7 +61,7 @@ export const criticAgent = defineAgent<z.infer<typeof inputSchema>, { evaluation
           : '';
       const answer = await getTextProvider().generate({
         purpose: 'critic.score',
-        system: `${SYSTEM_BASE}\nYou are the critic agent. You score thumbnails honestly against a fixed rubric; a weak design must get a low score.`,
+        system: systemPrompt('critic.score'),
         images: [...images, ...benchmarks],
         prompt: `${project}\n\nScore the design on every criterion of ${rubricName(rubric)}, using whole numbers from 0 to the criterion's max, and follow each criterion's guidance for this topic:\n${rubricText(rubric.criteria)}\n\nScore exactly the criteria listed, nothing else; the list is this topic's own, so judge each one from its name, guidance and the two ends of its scale. Judge readability on the phone-size picture.${rubric.criteria.some((c) => c.id === 'different') ? ' Compare with the reference pictures for "different" when there are any.' : ''} Give each criterion one short reason in Vietnamese that names what you see, so the user knows what to fix. Return each criterion exactly once.${calibration}`,
         schema: scoreAnswer,
@@ -76,7 +77,7 @@ export const criticAgent = defineAgent<z.infer<typeof inputSchema>, { evaluation
     const text = mainText(doc);
     const answer = await getTextProvider().generate({
       purpose: 'critic.check',
-      system: `${SYSTEM_BASE}\nYou are the critic agent doing the phone-size check.`,
+      system: systemPrompt('critic.check'),
       images,
       prompt: `${project}\n\nLayers:\n${describeLayers(doc, ctx)}\n\nLook at the ${PHONE_WIDTH}-px picture. Can a viewer read the main text and see the subject at that size? If the main text (layer ${text?.id ?? 'none'}, font size ${text?.fontSize ?? 0}) is too small, suggest a new font size between ${text?.fontSize ?? 0} and 300; otherwise answer 0. Note: one or two sentences in Vietnamese.${userRequest(input)}`,
       schema: checkAnswer,

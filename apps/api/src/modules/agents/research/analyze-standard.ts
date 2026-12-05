@@ -23,8 +23,9 @@ import {
 } from '@thumbdesk/shared';
 import { AgentFailure } from '../agent-types.js';
 import { getTextProvider, type ProviderImage } from '../providers/index.js';
-import { SYSTEM_BASE } from '../shared/agent-inputs.js';
+
 import { rubricText } from '../shared/rubric-text.js';
+import { systemPrompt } from '../system-prompts.js';
 
 /** A standard thumbnail as the agent gets it: the picture and the results the user knows. */
 export type AnalysisPicture = {
@@ -193,7 +194,7 @@ export async function analyzeStandardThumbnails(input: {
   const readyToAdd = READY_MADE_CRITERIA.filter((r) => !criteria.some((c) => c.id === r.id));
   const answer = await getTextProvider().generate({
     purpose: 'research.analyze',
-    system: `${SYSTEM_BASE}\nYou are the research agent. You study the thumbnails a user chose as the standard for one topic of videos, with the results they know, and you propose how thumbnails of this topic should be scored and laid out.`,
+    system: systemPrompt('research.analyze'),
     images: pictures.map((p, i) => ({ caption: `Picture ${i}:`, mediaType: p.mediaType, data: p.data })),
     prompt: `Topic: "${topic.name}"${topic.description ? `. ${topic.description}` : ''}
 The user set ${pictures.length === 1 ? 'this thumbnail' : `these ${pictures.length} thumbnails`} as the standard for the topic. What the user knows about ${pictures.length === 1 ? 'it' : 'each'}:

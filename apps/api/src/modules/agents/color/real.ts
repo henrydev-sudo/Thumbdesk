@@ -3,9 +3,10 @@ import * as z4 from 'zod/v4';
 import { uuidv7, type DocumentPatch, type Layer, type SourceImage } from '@thumbdesk/shared';
 import { AgentFailure, defineAgent } from '../agent-types.js';
 import { getTextProvider } from '../providers/index.js';
-import { criticNotes, agentLabel, benchmarkImages, describeLayers, describeProject, designImages, SYSTEM_BASE, userRequest } from '../shared/agent-inputs.js';
+import { criticNotes, agentLabel, benchmarkImages, describeLayers, describeProject, designImages, userRequest } from '../shared/agent-inputs.js';
 import { adjustment } from '../shared/design-helpers.js';
 import { clamp, editableLayer, hexOrUndefined } from '../shared/patch-guards.js';
+import { systemPrompt } from '../system-prompts.js';
 
 const inputSchema = z.object({ mode: z.enum(['design', 'fix']).default('design'), request: z.string().optional(), critique: z.string().optional() }).passthrough();
 
@@ -62,7 +63,7 @@ export const colorAgent = defineAgent<z.infer<typeof inputSchema>, Record<string
         : 'Make light and colour work: the subject should pop from the background, colours should match the brief.';
     const answer = await getTextProvider().generate({
       purpose: `color.${input.mode}`,
-      system: `${SYSTEM_BASE}\nYou are the color agent. You change only the adjustment layer and text colours.`,
+      system: systemPrompt('color'),
       images: [...images, ...benchmarks],
       prompt: `${await describeProject(ctx, 'color')}\n\nLayers:\n${describeLayers(doc, ctx)}\n\n${task}
 The adjustment layer applies to everything under it. appliesTo: "background" puts it right above the background photo, so only the background changes and the person and props keep their light; "under_text" puts it under the text, so the whole picture changes. Brightness, contrast and saturation from -100 to 100, hue rotation from -180 to 180 degrees; null means do not touch it. Small values (under 30) usually look best. Text colours as #RRGGBB, null to keep. label: 2 to 5 English words. note: one sentence in Vietnamese.${criticNotes(input)}${userRequest(input)}`,

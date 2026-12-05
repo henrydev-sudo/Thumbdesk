@@ -4,9 +4,10 @@ import * as z4 from 'zod/v4';
 import type { DocumentPatch, ImageLayer } from '@thumbdesk/shared';
 import { AgentFailure, defineAgent, type AgentContext } from '../agent-types.js';
 import { getTextProvider } from '../providers/index.js';
-import { agentLabel, loadFile, SYSTEM_BASE, userRequest } from '../shared/agent-inputs.js';
+import { agentLabel, loadFile, userRequest } from '../shared/agent-inputs.js';
 import { characterLayer } from '../shared/design-helpers.js';
 import { clamp } from '../shared/patch-guards.js';
+import { systemPrompt } from '../system-prompts.js';
 
 const answerSchema = z4.object({
   hasFace: z4.boolean(),
@@ -45,7 +46,7 @@ export const retouchAgent = defineAgent<Record<string, unknown>, Record<string, 
     const photo = await sharp(await loadFile(ctx)(layer.fileId)).rotate().resize(1024, 1024, { fit: 'inside', withoutEnlargement: true }).png().toBuffer({ resolveWithObject: true });
     const answer = await getTextProvider().generate({
       purpose: 'retouch',
-      system: `${SYSTEM_BASE}\nYou are the retouch agent. You locate the main face in a photo.`,
+      system: systemPrompt('retouch'),
       images: [{ caption: 'The character photo:', mediaType: 'image/png', data: photo.data }],
       prompt: `Find the main person's face (forehead to chin, ear to ear). Give its box as fractions of the photo's width and height (0 to 1). If there is no clear face, set hasFace to false. note: one sentence in Vietnamese about the expression.${userRequest(input)}`,
       schema: answerSchema,

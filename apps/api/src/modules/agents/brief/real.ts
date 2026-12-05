@@ -4,7 +4,8 @@ import { briefSchema, type Brief } from '@thumbdesk/shared';
 import { AgentFailure, defineAgent } from '../agent-types.js';
 import { setProjectBrief } from '../agents.queries.js';
 import { getTextProvider } from '../providers/index.js';
-import { describeProject, SYSTEM_BASE } from '../shared/agent-inputs.js';
+import { describeProject } from '../shared/agent-inputs.js';
+import { systemPrompt } from '../system-prompts.js';
 
 const answerSchema = z4.object({
   emotion: z4.string(),
@@ -24,7 +25,7 @@ export const briefAgent = defineAgent<Record<string, unknown>, Brief, Brief>({
     if (!ctx.project.description.trim()) throw new AgentFailure('Chưa có mô tả. Viết yêu cầu ở thẻ 1 rồi chạy lại.');
     const answer = await getTextProvider().generate({
       purpose: 'brief',
-      system: `${SYSTEM_BASE}\nYou are the brief agent. You turn the user's free-text request into a short design brief.`,
+      system: systemPrompt('brief'),
       prompt: `${await describeProject(ctx, 'brief')}\n\nWrite the brief:
 - emotion: one English word for the feeling the thumbnail must show (e.g. surprised, curious, scared, happy).
 - maxWords: the most words of text on the thumbnail, 1 to 10; use what the user asked for in the request, else the limit of the channel design identity when one is saved, else 3.

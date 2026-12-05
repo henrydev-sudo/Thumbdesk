@@ -3,8 +3,9 @@ import * as z4 from 'zod/v4';
 import type { DocumentPatch, LayerChanges } from '@thumbdesk/shared';
 import { AgentFailure, defineAgent } from '../agent-types.js';
 import { getTextProvider } from '../providers/index.js';
-import { agentLabel, criticNotes, describeLayers, describeProject, designImages, SYSTEM_BASE, userRequest } from '../shared/agent-inputs.js';
+import { agentLabel, criticNotes, describeLayers, describeProject, designImages, userRequest } from '../shared/agent-inputs.js';
 import { clamp, clampX, clampY, editableLayer, editableTextLayers, hexOrUndefined, limitWords } from '../shared/patch-guards.js';
+import { systemPrompt } from '../system-prompts.js';
 
 const inputSchema = z.object({ mode: z.enum(['design', 'fix']).default('design'), request: z.string().optional(), critique: z.string().optional() }).passthrough();
 
@@ -46,7 +47,7 @@ export const textAgent = defineAgent<z.infer<typeof inputSchema>, Record<string,
         : 'Improve the thumbnail text: wording that makes people curious together with the video title (do not repeat the title), size and position that read well at phone size, colours that stand out.';
     const answer = await getTextProvider().generate({
       purpose: `text.${input.mode}`,
-      system: `${SYSTEM_BASE}\nYou are the text agent. You change only text layers.`,
+      system: systemPrompt('text'),
       images,
       prompt: `${await describeProject(ctx, 'text')}\n\nLayers:\n${describeLayers(doc, ctx)}\n\n${task}
 Rules: change only unlocked text layers, by id; at most ${maxWords} words per layer; font size 40 to 300; colours as #RRGGBB; x and y are the layer's top-left corner; use null for anything you keep. Text is in the language of the video title. label: 2 to 5 English words saying what changed. note: one sentence in Vietnamese.${criticNotes(input)}${userRequest(input)}`,

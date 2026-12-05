@@ -5,7 +5,8 @@ import { readFileBytes } from '../../files/files.service.js';
 import { findIdeaReference, updateIdeaReferenceIdea, type IdeaReferenceRow } from '../../resources/resources.queries.js';
 import { AgentFailure, type AgentContext, type AgentOutcome } from '../agent-types.js';
 import { getTextProvider } from '../providers/index.js';
-import { describeProject, SYSTEM_BASE } from '../shared/agent-inputs.js';
+import { describeProject } from '../shared/agent-inputs.js';
+import { systemPrompt } from '../system-prompts.js';
 
 /** Input of a run that reads one idea reference instead of making options. */
 const readInputSchema = z.object({ mode: z.literal('learn'), ideaReferenceId: z.string().uuid() });
@@ -51,7 +52,7 @@ export async function readIdeaWithModel(ctx: AgentContext, reference: IdeaRefere
     .join(' ');
   const answer = await getTextProvider().generate({
     purpose: 'idea.learn',
-    system: `${SYSTEM_BASE}\nYou are the idea agent reading a thumbnail the user chose as a reference. You write down the ideas that make it work, in words, so the team can learn from it without copying the picture.`,
+    system: systemPrompt('idea.learn'),
     images: [{ caption: 'The reference thumbnail:', mediaType, data }],
     prompt: `Our own video:\n${await describeProject(ctx)}\n\nThe picture is a reference thumbnail from another video. ${about}
 Describe it, one or two short Vietnamese sentences each:

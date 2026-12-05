@@ -5,9 +5,10 @@ import type { LessonRow } from '../../lessons/lessons.queries.js';
 import { findStandard } from '../../standards/standards.queries.js';
 import { AgentFailure, defineAgent } from '../agent-types.js';
 import { getTextProvider } from '../providers/index.js';
-import { describeProject, SYSTEM_BASE } from '../shared/agent-inputs.js';
+import { describeProject } from '../shared/agent-inputs.js';
 import { projectRecord } from './project-record.js';
 import { coachOutputSchema, saveProposedLessons, type CoachOutput, type DraftLesson } from './save-lessons.js';
+import { systemPrompt } from '../system-prompts.js';
 
 const answerSchema = z4.object({
   lessons: z4.array(
@@ -41,7 +42,7 @@ export const coachAgent = defineAgent<Record<string, unknown>, CoachOutput, Prep
     const topic = ctx.project.standardId ? await findStandard(ctx.tx, ctx.project.standardId) : undefined;
     const answer = await getTextProvider().generate({
       purpose: 'coach',
-      system: `${SYSTEM_BASE}\nYou are the coach agent. After a thumbnail is made you read its record and write down what the design agents should do differently next time for this channel or this topic.`,
+      system: systemPrompt('coach'),
       prompt: `${await describeProject(ctx)}\nTopic: ${topic ? topic.name : 'none chosen'}\n\nThe record of this thumbnail:\n\n${record.text}\n\nWrite at most ${MAX_LESSONS_PER_RUN} lessons, and fewer when the record does not support more; an empty list is a good answer when nothing clear happened. A lesson is one rule a design agent can follow on the next thumbnail, in Vietnamese, one sentence, concrete (name the colour, size, position, wording style or number), and true beyond this one video.
 Rules:
 - Every lesson must rest on something in the record: a proposal the user discarded or kept, an edit the user made by hand after the agents, a criterion that stayed weak, or a real test result. Put that in "evidence": one Vietnamese sentence that says what happened.

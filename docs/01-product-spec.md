@@ -218,8 +218,10 @@ Anh Henry duyệt thêm trang này ngoài phạm vi bốn màn của `CLAUDE.md`
   câu trả lời mong muốn). Cả hai được nối sau khung lệnh cố định của agent, áp dụng cho mọi
   kênh và chủ đề; yêu cầu của người dùng trong từng thumbnail và định dạng câu trả lời vẫn
   đứng trên.
-- Thẻ **Built-in prompt**: khung lệnh cố định agent đã gửi từ lúc máy chủ chạy, chỉ để xem.
-  Khung này giữ vai trò và định dạng trả lời nên không sửa trên trang.
+- Thẻ **System prompts**: từng khung lệnh agent gửi kèm (ví dụ Critic có "Score the design" và
+  "Phone-size check"), nhãn Built-in hoặc Edited. Sửa thẳng trong ô; "Reset to built-in" đưa
+  về khung gốc. Khung phải dài ít nhất 20 ký tự. Định dạng câu trả lời do ứng dụng kiểm tra
+  bằng schema riêng, nên sửa khung không làm hỏng dữ liệu agent trả về.
 - Cột phải: **Lessons it reads** (bài học của mọi kênh và chủ đề dành cho agent này hoặc
   cho mọi agent thiết kế; giữ, bỏ, cho nghỉ ngay tại đây), **Recent runs** (20 lần gần
   nhất: trạng thái, đề xuất, giữ hay bỏ, version cài đặt lúc chạy, dự án), **Saved versions**.

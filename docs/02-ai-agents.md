@@ -255,6 +255,10 @@ chủ đề, mỗi agent có cài đặt chung cho mọi dự án, lưu theo ver
 - `instructions` và `examples`: lớp `withAgentSettings` trong `providers/index.ts` đọc agent
   đang chạy từ `runScope` và nối chúng sau system prompt cố định của agent
   (`withTraining` trong `settings-cache.ts`). Yêu cầu của người dùng vẫn đứng trên.
+- `prompt_overrides`: bản sửa của từng system prompt, theo id trong `system-prompts.ts`
+  (`SYSTEM_PROMPTS`, nơi duy nhất giữ các khung gốc). Agent lấy khung bằng
+  `systemPrompt(id)`: có bản sửa thì dùng bản sửa, không thì khung gốc. Schema của câu trả
+  lời không nằm trong khung nên vẫn được kiểm tra như cũ.
 - Mỗi lần chạy ghi `agent_runs.settings_version`, nên trang Agents so được đề xuất trước và
   sau khi dạy (giữ hay bỏ).
 

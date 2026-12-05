@@ -9,8 +9,9 @@ import { toAlphaMask } from '../cutout/real.js';
 import { getImageGenerator, getImageProvider, getTextProvider } from '../providers/index.js';
 import { currentSettings } from '../settings-cache.js';
 import { NoSubjectError } from '../providers/image-provider.js';
-import { agentLabel, describeProject, designImages, SYSTEM_BASE } from '../shared/agent-inputs.js';
+import { agentLabel, describeProject, designImages } from '../shared/agent-inputs.js';
 import { drawSize, imageInputSchema, PICTURE_KINDS, pictureLayerPatch, type ImageInput, type PictureKind } from './picture-layer.js';
+import { systemPrompt } from '../system-prompts.js';
 
 const answerSchema = z4.object({
   pictureKind: z4.enum(PICTURE_KINDS),
@@ -47,7 +48,7 @@ export const imageAgent = defineAgent<ImageInput, { pictureKind: PictureKind; pr
       : 'pictureKind: "background" for a whole scene behind everything, "object" for one thing (a person, animal, vehicle, prop, effect) to place in the design.';
     const answer = await getTextProvider().generate({
       purpose: 'image.prompt',
-      system: `${SYSTEM_BASE}\nYou are the image agent. You write the prompt for an image model that draws one new picture for this thumbnail.`,
+      system: systemPrompt('image.prompt'),
       images,
       prompt: `${await describeProject(ctx)}\n\nThe user wants this picture (Vietnamese): "${request}"\n\n${kindRule}
 prompt: one English paragraph for an image model, under 90 words: the subject, setting, lighting, camera angle and style, matching the mood and colours of the current design; bold, clear shapes that read at phone size. Never ask for words, letters, logos or watermarks in the picture. Do not describe real, identifiable people.

@@ -8,6 +8,8 @@ export type CurrentAgentSettings = {
   imageModel: string | null;
   instructions: string;
   examples: TrainingExample[];
+  /** System prompts the team replaced, by prompt id (`system-prompts.ts`). */
+  promptOverrides: Record<string, string>;
   updatedAt: Date | null;
   updatedBy: string | null;
 };
@@ -19,6 +21,7 @@ export const BUILT_IN_SETTINGS: CurrentAgentSettings = {
   imageModel: null,
   instructions: '',
   examples: [],
+  promptOverrides: {},
   updatedAt: null,
   updatedBy: null,
 };
@@ -56,17 +59,4 @@ export function withTraining(system: string, settings: Pick<CurrentAgentSettings
     parts.push(`Worked examples the team wrote of what they want from you. Learn the judgement, do not copy the words:\n${examples}`);
   }
   return parts.join('\n\n');
-}
-
-/** The system prompts each agent sent since the server started, by purpose, for the Agents page. */
-const prompts = new Map<ActiveAgentId, Map<string, string>>();
-
-export function recordPrompt(agentId: ActiveAgentId, purpose: string, system: string): void {
-  let byPurpose = prompts.get(agentId);
-  if (!byPurpose) prompts.set(agentId, (byPurpose = new Map()));
-  byPurpose.set(purpose, system);
-}
-
-export function promptsOf(agentId: ActiveAgentId): Array<{ purpose: string; system: string }> {
-  return [...(prompts.get(agentId)?.entries() ?? [])].map(([purpose, system]) => ({ purpose, system }));
 }

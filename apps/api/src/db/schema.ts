@@ -372,6 +372,8 @@ export const agentSettings = pgTable(
     imageModel: text('image_model'),
     instructions: text('instructions').notNull().default(''),
     examples: jsonb('examples').$type<TrainingExample[]>().notNull().default([]),
+    /** System prompts the team replaced, by prompt id; a missing id uses the built-in prompt. */
+    promptOverrides: jsonb('prompt_overrides').$type<Record<string, string>>().notNull().default({}),
   },
   (t) => [uniqueIndex('agent_settings_agent_version').on(t.agentId, t.version)],
 );

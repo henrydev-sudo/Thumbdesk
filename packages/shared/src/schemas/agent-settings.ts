@@ -13,6 +13,7 @@ export type AgentMode = z.infer<typeof agentModeSchema>;
 
 export const MAX_AGENT_INSTRUCTIONS = 4000;
 export const MAX_TRAINING_EXAMPLES = 8;
+export const MAX_SYSTEM_PROMPT = 8000;
 
 /** A model id as the provider names it. Empty means the server's default. */
 const modelIdSchema = z
@@ -38,6 +39,8 @@ export const agentSettingsSchema = z.object({
   /** Added after the built-in system prompt; it outranks everything but the user's request. */
   instructions: z.string(),
   examples: z.array(trainingExampleSchema),
+  /** System prompts the team replaced, by prompt id. */
+  promptOverrides: z.record(z.string(), z.string()),
   updatedAt: z.string().nullable(),
   updatedByName: z.string().nullable(),
 });
@@ -51,6 +54,10 @@ export const saveAgentSettingsRequestSchema = z.object({
   imageModel: modelIdSchema,
   instructions: z.string().trim().max(MAX_AGENT_INSTRUCTIONS),
   examples: z.array(trainingExampleSchema).max(MAX_TRAINING_EXAMPLES),
+  /** Replacements for the agent's system prompts, by prompt id. Leave a prompt out to use the built-in one. */
+  promptOverrides: z
+    .record(z.string().max(40), z.string().trim().min(20, 'Khung lệnh quá ngắn. Bạn viết rõ vai trò của agent.').max(MAX_SYSTEM_PROMPT))
+    .default({}),
 });
 export type SaveAgentSettingsRequest = z.input<typeof saveAgentSettingsRequestSchema>;
 
@@ -68,8 +75,8 @@ export const agentConfigSchema = z.object({
   readsLessons: z.boolean(),
   /** What an empty model field means on this server. */
   defaults: z.object({ textModel: z.string().nullable(), imageModel: z.string().nullable() }),
-  /** The system prompts this agent sent since the server started, by purpose. */
-  builtInPrompts: z.array(z.object({ purpose: z.string(), system: z.string() })),
+  /** The agent's system prompts: the built-in text and the team's replacement, if any. */
+  prompts: z.array(z.object({ id: z.string(), label: z.string(), builtIn: z.string(), override: z.string().nullable() })),
   stats: z.object({ runs: z.number().int(), kept: z.number().int(), discarded: z.number().int(), failed: z.number().int(), lastRunAt: z.string().nullable() }),
 });
 export type AgentConfig = z.infer<typeof agentConfigSchema>;

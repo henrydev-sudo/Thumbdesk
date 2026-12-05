@@ -211,12 +211,6 @@ export function criticNotes(input: { critique?: unknown }): string {
     : '';
 }
 
-export const SYSTEM_BASE = `You are one agent in ThumbDesk, a YouTube thumbnail design tool used by a Vietnamese video team.
-The canvas is ${CANVAS_WIDTH} × ${CANVAS_HEIGHT} design units; x grows right, y grows down; a layer's box starts at its top-left corner.
-Layers are listed top first. Locked layers must not be changed.
-You never edit the design yourself: you answer with structured data, the app turns it into a proposal, and the user keeps or discards it.
-Write every sentence meant for the user in Vietnamese, addressing the user as "bạn", plain and short, without exclamation marks.`;
-
 export function agentLabel(agentId: keyof typeof AGENT_META, what: string): string {
   return `${AGENT_META[agentId].label} · ${what}`;
 }

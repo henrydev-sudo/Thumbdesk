@@ -3,9 +3,10 @@ import * as z4 from 'zod/v4';
 import type { DocumentPatch } from '@thumbdesk/shared';
 import { AgentFailure, defineAgent } from '../agent-types.js';
 import { getTextProvider } from '../providers/index.js';
-import { agentLabel, criticNotes, describeLayers, describeProject, designImages, SYSTEM_BASE, userRequest } from '../shared/agent-inputs.js';
+import { agentLabel, criticNotes, describeLayers, describeProject, designImages, userRequest } from '../shared/agent-inputs.js';
 import { clamp, clampX, clampY } from '../shared/patch-guards.js';
 import { imageSize } from '../shared/design-helpers.js';
+import { systemPrompt } from '../system-prompts.js';
 
 const answerSchema = z4.object({
   label: z4.string(),
@@ -29,7 +30,7 @@ export const layoutAgent = defineAgent<Record<string, unknown>, Record<string, n
     const { images } = await designImages(doc, ctx);
     const answer = await getTextProvider().generate({
       purpose: 'layout',
-      system: `${SYSTEM_BASE}\nYou are the layout agent. You move and resize layers; you do not change text, colours or pictures.`,
+      system: systemPrompt('layout'),
       images,
       prompt: `${await describeProject(ctx, 'layout')}\n\nLayers:\n${describeLayers(doc, ctx)}\n\nPropose a stronger layout: one clear focal point, the face big, text not covering the face, nothing important in the bottom-right corner (YouTube puts the duration label there).
 For each layer you move, give its new top-left x and y and a scaleFactor (1 keeps the size, 0.5 to 2). Only unlocked image and text layers. label: 2 to 5 English words. note: one sentence in Vietnamese.${criticNotes(input)}${userRequest(input)}`,

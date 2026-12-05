@@ -15,7 +15,8 @@ import { env } from '../../env.js';
 import { AppError } from '../../lib/app-error.js';
 import { isUniqueViolation } from '../agents/agents.queries.js';
 import { CODE_AGENT_IDS, resolveAgent } from '../agents/registry.js';
-import { currentSettings, promptsOf, putCurrentSettings, type CurrentAgentSettings } from '../agents/settings-cache.js';
+import { currentSettings, putCurrentSettings, type CurrentAgentSettings } from '../agents/settings-cache.js';
+import { promptIdsOf, SYSTEM_PROMPTS, type SystemPromptId } from '../agents/system-prompts.js';
 import { startModelWorkerIfNeeded } from '../ai-gateway/ai-gateway.start.js';
 import { listAgentLessons } from '../lessons/lessons.service.js';
 import { findLatestSettings, findLatestVersion, findRecentRuns, findRunStats, findUserNames, findVersions, insertSettings, type AgentSettingsRow } from './agent-settings.queries.js';
@@ -30,6 +31,7 @@ function toCurrent(row: AgentSettingsRow): CurrentAgentSettings {
     imageModel: row.imageModel,
     instructions: row.instructions,
     examples: row.examples,
+    promptOverrides: row.promptOverrides,
     updatedAt: row.updatedAt,
     updatedBy: row.updatedBy,
   };
@@ -67,6 +69,7 @@ function toConfig(agentId: ActiveAgentId, names: Map<string, string>, stats: Sta
       imageModel: settings.imageModel,
       instructions: settings.instructions,
       examples: settings.examples,
+      promptOverrides: settings.promptOverrides,
       updatedAt: settings.updatedAt?.toISOString() ?? null,
       updatedByName: settings.updatedBy ? (names.get(settings.updatedBy) ?? settings.updatedBy) : null,
     },
@@ -76,7 +79,7 @@ function toConfig(agentId: ActiveAgentId, names: Map<string, string>, stats: Sta
     usesImageModel: IMAGE_MODEL_AGENTS.includes(agentId),
     readsLessons: isLessonAgent(agentId),
     defaults: defaultsFor(agentId),
-    builtInPrompts: promptsOf(agentId),
+    prompts: promptIdsOf(agentId).map((id) => ({ id, label: SYSTEM_PROMPTS[id].label, builtIn: SYSTEM_PROMPTS[id].text, override: settings.promptOverrides[id] ?? null })),
     stats: stats ?? { runs: 0, kept: 0, discarded: 0, failed: 0, lastRunAt: null },
   };
 }
@@ -123,6 +126,13 @@ export async function getAgentActivity(agentId: ActiveAgentId): Promise<AgentAct
 export async function saveAgentSettings(agentId: ActiveAgentId, userId: string, input: z.output<typeof saveAgentSettingsRequestSchema>): Promise<AgentConfig> {
   if (CODE_AGENT_IDS.includes(agentId)) throw new AppError('VALIDATION_FAILED', 'Agent này làm việc bằng code, không có model hay hướng dẫn để cài.');
   const usesText = agentId !== 'cutout';
+  const ownIds: readonly string[] = promptIdsOf(agentId);
+  const unknown = Object.keys(input.promptOverrides).filter((id) => !ownIds.includes(id));
+  if (unknown.length > 0) throw new AppError('VALIDATION_FAILED', `Agent này không có khung lệnh ${unknown.join(', ')}.`);
+  // Only real changes are stored: a prompt equal to the built-in one is the built-in one.
+  const promptOverrides = Object.fromEntries(
+    (Object.entries(input.promptOverrides) as Array<[SystemPromptId, string]>).filter(([id, text]) => text !== SYSTEM_PROMPTS[id].text),
+  );
   try {
     const row = await db.transaction(async (tx) => {
       const latest = await findLatestVersion(tx, agentId);
@@ -136,6 +146,7 @@ export async function saveAgentSettings(agentId: ActiveAgentId, userId: string, 
         imageModel: IMAGE_MODEL_AGENTS.includes(agentId) ? input.imageModel : null,
         instructions: usesText ? input.instructions : '',
         examples: usesText ? input.examples : [],
+        promptOverrides,
         updatedBy: userId,
       });
     });

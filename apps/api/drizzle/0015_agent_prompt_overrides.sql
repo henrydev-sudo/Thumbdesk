@@ -1,0 +1,1 @@
+ALTER TABLE "agent_settings" ADD COLUMN "prompt_overrides" jsonb DEFAULT '{}'::jsonb NOT NULL;

@@ -3,6 +3,7 @@ import * as z4 from 'zod/v4';
 import { AgentFailure } from '../agent-types.js';
 import type { ImageGenerator } from './image-provider.js';
 import type { TextProvider } from './text-provider.js';
+import { systemPrompt } from '../system-prompts.js';
 
 const MAX_SVG_BYTES = 400_000;
 
@@ -44,7 +45,7 @@ export function createClaudeSvgGenerator(text: () => TextProvider): ImageGenerat
     async generate({ prompt, width, height, isTransparent }) {
       const answer = await text().generate({
         purpose: 'image.draw',
-        system: 'You are an illustrator for YouTube thumbnails. You draw by writing one self-contained SVG document. Answer with the SVG only, in the svg field.',
+        system: systemPrompt('image.draw'),
         prompt: `Draw this picture as an SVG illustration: ${prompt}
 
 Rules:

@@ -129,7 +129,10 @@ test('every agent is listed with the built-in settings, what it is now and why',
   assert.equal(json.data.agents.find((a) => a.agentId === 'test')?.isReal, false);
   const idea = json.data.agents.find((a) => a.agentId === 'idea') as AgentConfig;
   assert.equal(idea.stats.runs, 1);
-  assert.ok(idea.builtInPrompts.some((p) => p.purpose === 'idea.create' && /idea agent/.test(p.system)), 'the prompt the agent sent is shown');
+  const create = idea.prompts.find((p) => p.id === 'idea.create');
+  assert.match(create?.builtIn ?? '', /You are the idea agent/, 'the built-in system prompts are listed before any run');
+  assert.equal(create?.override, null);
+  assert.deepEqual(idea.prompts.map((p) => p.id), ['idea.create', 'idea.direction', 'idea.learn']);
 });
 
 test('Simulated on the page makes the next run simulated; Auto gives it back to the server', async () => {
@@ -208,4 +211,29 @@ test('bad input is refused at the boundary, and code agents have nothing to set'
   await save('text', { baseVersion: 1, textModel: 'team-model-2' });
   const versions = (await call<AgentActivity>('GET', '/agents/text/activity')).json.data.versions;
   assert.deepEqual(versions.map((v) => v.version), [2, 1]);
+});
+
+test('the team can replace a system prompt; the request uses it, and a reset brings the built-in one back', async () => {
+  const builtIn = (await agentOf('text')).prompts.find((p) => p.id === 'text')?.builtIn ?? '';
+  const edited = 'Bạn là biên tập viên chữ thumbnail khó tính. You change only text layers. Answer in Vietnamese without exclamation marks.';
+  const wrongAgent = await save('text', { baseVersion: 2, textModel: 'team-model-2', promptOverrides: { 'critic.score': edited } });
+  assert.equal(wrongAgent.status, 400, 'a prompt of another agent is refused');
+  assert.equal((await save('text', { baseVersion: 2, textModel: 'team-model-2', promptOverrides: { text: 'short' } })).status, 400);
+
+  const saved = await save('text', { baseVersion: 2, textModel: 'team-model-2', instructions: 'Tối đa ba từ.', promptOverrides: { text: edited } });
+  assert.equal(saved.status, 200, JSON.stringify(saved.json.error));
+  assert.equal(saved.json.data.prompts.find((p) => p.id === 'text')?.override, edited);
+  await run(project.id, 'text');
+  const request = lastRequest('text.design');
+  assert.ok(request?.system.startsWith(edited), 'the edited prompt replaces the built-in one');
+  assert.ok(!request?.system.includes('You are one agent in ThumbDesk'));
+  assert.ok(request?.system.includes('Tối đa ba từ.'), 'instructions still follow it');
+
+  // Saving the built-in text again stores no override.
+  const reset = await save('text', { baseVersion: 3, textModel: 'team-model-2', instructions: 'Tối đa ba từ.', promptOverrides: { text: builtIn } });
+  assert.equal(reset.status, 200, JSON.stringify(reset.json.error));
+  assert.deepEqual(reset.json.data.settings.promptOverrides, {});
+  assert.equal(reset.json.data.prompts.find((p) => p.id === 'text')?.override, null);
+  await run(project.id, 'text');
+  assert.ok(lastRequest('text.design')?.system.startsWith(builtIn));
 });

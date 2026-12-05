@@ -1,4 +1,4 @@
-import { AGENT_MODES, MAX_AGENT_INSTRUCTIONS, MAX_TRAINING_EXAMPLES, type AgentConfig, type AgentMode, type AgentsOverview, type TrainingExample } from '@thumbdesk/shared';
+import { AGENT_MODES, MAX_AGENT_INSTRUCTIONS, MAX_SYSTEM_PROMPT, MAX_TRAINING_EXAMPLES, type AgentConfig, type AgentMode, type AgentsOverview, type TrainingExample } from '@thumbdesk/shared';
 import { Plus, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { errorMessage } from '@/lib/api';
@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Banner } from '@/components/ui/feedback';
 import { Input, Label, Segmented, Textarea } from '@/components/ui/field';
+import { StatusDot } from '@/components/ui/status';
 import { useSaveAgentSettings } from './useAgents';
 
 const MODE_LABEL: Record<AgentMode, string> = { auto: 'Auto', real: 'Real', simulated: 'Simulated' };
@@ -16,11 +17,11 @@ const MODE_HELP: Record<AgentMode, string> = {
   simulated: 'Luôn chạy giả lập, không gọi AI. Hợp để thử giao diện mà không tốn lượt.',
 };
 
-type Draft = { mode: AgentMode; textModel: string; imageModel: string; instructions: string; examples: TrainingExample[] };
+type Draft = { mode: AgentMode; textModel: string; imageModel: string; instructions: string; examples: TrainingExample[]; promptOverrides: Record<string, string> };
 
 function draftOf(agent: AgentConfig): Draft {
   const s = agent.settings;
-  return { mode: s.mode, textModel: s.textModel ?? '', imageModel: s.imageModel ?? '', instructions: s.instructions, examples: s.examples };
+  return { mode: s.mode, textModel: s.textModel ?? '', imageModel: s.imageModel ?? '', instructions: s.instructions, examples: s.examples, promptOverrides: s.promptOverrides };
 }
 
 function textModelHelp(overview: AgentsOverview, agent: AgentConfig): string {
@@ -82,6 +83,16 @@ export function AgentSettingsForm({ overview, agent, onDirtyChange }: { overview
   useEffect(() => onDirtyChange(isDirty), [isDirty, onDirtyChange]);
 
   const hasEmptyExample = draft.examples.some((e) => e.situation.trim().length < 4 || e.goodAnswer.trim().length < 4);
+  const hasShortPrompt = Object.values(draft.promptOverrides).some((text) => text.trim().length < 20);
+  const canSave = isDirty && !hasEmptyExample && !hasShortPrompt;
+  /** A prompt equal to the built-in one is not an edit. */
+  const setPrompt = (id: string, text: string, builtIn: string) =>
+    setDraft((d) => {
+      const promptOverrides = { ...d.promptOverrides };
+      if (text === builtIn) delete promptOverrides[id];
+      else promptOverrides[id] = text;
+      return { ...d, promptOverrides };
+    });
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((d) => ({ ...d, [key]: value }));
   const submit = () => save.mutate({ baseVersion: agent.settings.version, ...draft });
   const s = agent.settings;
@@ -91,7 +102,7 @@ export function AgentSettingsForm({ overview, agent, onDirtyChange }: { overview
       className="space-y-4"
       onSubmit={(e) => {
         e.preventDefault();
-        if (isDirty && !hasEmptyExample) submit();
+        if (canSave) submit();
       }}
     >
       <Card>
@@ -169,21 +180,45 @@ export function AgentSettingsForm({ overview, agent, onDirtyChange }: { overview
         </Card>
       )}
 
-      {agent.usesTextModel && (
+      {agent.prompts.length > 0 && (
         <Card>
-          <CardHeader title="Built-in prompt" hint="Khung lệnh cố định giữ đúng vai trò và định dạng trả lời của agent, nên chỉ để xem. Hướng dẫn của bạn ở trên được nối vào sau khung này." />
-          {agent.builtInPrompts.length === 0 ? (
-            <p className="text-xs text-text-2">Chưa thấy lần chạy thật nào của agent này từ lúc máy chủ khởi động. Bạn chạy agent một lần rồi mở lại trang để xem khung lệnh.</p>
-          ) : (
-            <div className="space-y-2">
-              {agent.builtInPrompts.map((p) => (
-                <details key={p.purpose} className="rounded border border-border">
-                  <summary className="cursor-pointer px-3 py-2 font-mono text-xs text-text-2">{p.purpose}</summary>
-                  <pre className="scrollbar-thin max-h-60 overflow-auto whitespace-pre-wrap border-t border-border px-3 py-2 text-xs text-text-2">{p.system}</pre>
+          <CardHeader
+            title="System prompts"
+            hint="Khung lệnh agent gửi kèm mỗi lần chạy: vai trò và quy tắc chung. Bạn sửa được từng khung; định dạng câu trả lời do ứng dụng kiểm tra riêng nên sửa khung không làm hỏng dữ liệu. Hướng dẫn và ví dụ ở trên vẫn được nối sau khung."
+          />
+          <div className="space-y-2">
+            {agent.prompts.map((p) => {
+              const value = draft.promptOverrides[p.id] ?? p.builtIn;
+              const isEdited = draft.promptOverrides[p.id] !== undefined;
+              const isTooShort = value.trim().length < 20;
+              return (
+                <details key={p.id} className="rounded border border-border" open={isEdited || undefined}>
+                  <summary className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm">
+                    <span className="min-w-0 flex-1">{p.label}</span>
+                    <StatusDot tone={isEdited ? 'accent' : 'muted'} label={isEdited ? 'Edited' : 'Built-in'} className="text-text-2" />
+                  </summary>
+                  <div className="border-t border-border p-3">
+                    <Label htmlFor={`prompt-${p.id}`} hint={`${value.length} / ${MAX_SYSTEM_PROMPT}`}>
+                      System prompt
+                    </Label>
+                    <Textarea
+                      id={`prompt-${p.id}`}
+                      className="min-h-40 font-mono text-xs"
+                      maxLength={MAX_SYSTEM_PROMPT}
+                      value={value}
+                      onChange={(e) => setPrompt(p.id, e.target.value, p.builtIn)}
+                    />
+                    <div className="mt-1.5 flex items-center gap-2">
+                      <p className="min-w-0 flex-1 text-xs text-text-2">{isTooShort ? 'Khung lệnh cần ít nhất 20 ký tự.' : isEdited ? 'Bản sửa của bạn sẽ thay khung gốc từ lần chạy sau.' : 'Đang dùng khung gốc.'}</p>
+                      <Button size="sm" variant="ghost" disabled={!isEdited} onClick={() => setPrompt(p.id, p.builtIn, p.builtIn)}>
+                        Reset to built-in
+                      </Button>
+                    </div>
+                  </div>
                 </details>
-              ))}
-            </div>
-          )}
+              );
+            })}
+          </div>
         </Card>
       )}
 
@@ -196,7 +231,7 @@ export function AgentSettingsForm({ overview, agent, onDirtyChange }: { overview
         <Button variant="ghost" disabled={!isDirty || save.isPending} onClick={() => setDraft(saved)}>
           Discard changes
         </Button>
-        <Button type="submit" variant="primary" disabled={!isDirty || hasEmptyExample || save.isPending}>
+        <Button type="submit" variant="primary" disabled={!canSave || save.isPending}>
           {save.isPending ? 'Saving…' : `Save as version ${s.version + 1}`}
         </Button>
       </div>

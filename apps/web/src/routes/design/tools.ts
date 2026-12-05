@@ -1,6 +1,6 @@
-import { Brush, Crop, Eraser, Lasso, Move, PenTool, Pipette, Shapes, SquareDashed, Type, WandSparkles, ZoomIn, type LucideIcon } from 'lucide-react';
+import { Brush, Crop, Eraser, ImagePlus, Lasso, Move, PenTool, Pipette, Shapes, SquareDashed, Type, WandSparkles, ZoomIn, type LucideIcon } from 'lucide-react';
 
-export type ToolId = 'move' | 'select' | 'lasso' | 'crop' | 'brush' | 'eraser' | 'retouch' | 'pen' | 'shape' | 'text' | 'picker' | 'zoom';
+export type ToolId = 'move' | 'select' | 'lasso' | 'crop' | 'brush' | 'eraser' | 'retouch' | 'pen' | 'shape' | 'text' | 'photo' | 'picker' | 'zoom';
 
 export type Tool = { id: ToolId; label: string; hint: string; icon: LucideIcon; isReady: boolean };
 
@@ -18,7 +18,8 @@ export const TOOLS: Tool[] = [
   { id: 'retouch', label: 'Retouch', hint: 'Xoá vết, làm mịn, sửa chi tiết nhỏ.', icon: WandSparkles, isReady: false },
   { id: 'pen', label: 'Pen', hint: 'Vẽ đường nét chính xác để cắt hình.', icon: PenTool, isReady: false },
   { id: 'shape', label: 'Shape', hint: 'Chọn kiểu hình và màu, rồi kéo trên ảnh để vẽ. Giữ Shift để vẽ hình vuông, tròn đều hoặc mũi tên thẳng góc.', icon: Shapes, isReady: true },
-  { id: 'text', label: 'Text', hint: 'Bấm vào chữ trên ảnh để sửa. Sửa nội dung, cỡ, màu, viền và bóng ở cột Layers.', icon: Type, isReady: true },
+  { id: 'text', label: 'Text', hint: 'Bấm Add text để thêm chữ mới, hoặc bấm vào chữ trên ảnh để sửa. Sửa nội dung, cỡ, màu, viền và bóng ở cột Layers.', icon: Type, isReady: true },
+  { id: 'photo', label: 'Photo', hint: 'Chọn một ảnh gốc của dự án để đặt lên thiết kế thành layer mới. Ảnh gốc được giữ nguyên.', icon: ImagePlus, isReady: true },
   { id: 'picker', label: 'Color picker', hint: 'Bấm vào ảnh để lấy màu. Chọn một layer chữ hoặc hình ở cột Layers để áp màu đó.', icon: Pipette, isReady: true },
   { id: 'zoom', label: 'Zoom', hint: 'Bấm để phóng to, giữ Alt và bấm để thu nhỏ.', icon: ZoomIn, isReady: true },
 ];

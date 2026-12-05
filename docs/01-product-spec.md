@@ -100,7 +100,7 @@ Anh Henry duyệt thêm trang này ngoài phạm vi bốn màn của `CLAUDE.md`
 Bố cục từ trái sang phải:
 
 - **Thanh công cụ dọc (48 px):** Move, Select area, Lasso, Crop, Brush, Eraser, Retouch,
-  Pen, Shape, Text, Color picker, Zoom. Công cụ đang chọn có viền màu nhấn. Dải ngang phía
+  Pen, Shape, Text, Photo, Color picker, Zoom. Công cụ đang chọn có viền màu nhấn. Dải ngang phía
   trên hiện tên công cụ và một dòng hướng dẫn tiếng Việt, cùng các nút riêng của công cụ đó.
   Lasso, Brush, Eraser, Retouch và Pen chưa làm, hiện mờ với nhãn "Coming later".
   - **Select area:** kéo để khoanh một vùng chữ nhật (khung nét đứt). "Adjust this area"
@@ -112,11 +112,18 @@ Bố cục từ trái sang phải:
     chạy từ điểm bắt đầu kéo tới điểm thả. Giữ Shift để vẽ hình vuông, tròn đều, hoặc mũi
     tên theo bước 45°. Hình là một layer của người dùng: di chuyển, xoay, kéo tay nắm để đổi
     cỡ (viền giữ nguyên độ dày), đổi màu nền, màu và độ dày viền ở cột Layers.
+  - **Text:** "Add text" thêm một layer chữ của người dùng (font Anton, vàng viền đen) ở
+    giữa ảnh; sửa nội dung, cỡ, màu, viền, bóng ở cột Layers như mọi layer chữ.
+  - **Photo:** mở danh sách ảnh gốc của dự án (cùng dữ liệu với màn Resources, kể cả ảnh
+    tải lên sau khi đã có phương án). Bấm một ảnh để đặt nó thành layer mới, nằm gọn trong
+    khung. Layer trỏ tới ảnh gốc đã lưu, không sao chép hay sửa ảnh gốc; nguồn gốc ghi
+    "Your photo". Máy chủ chỉ nhận ảnh gốc của dự án và không nhận mask gửi kèm.
   - **Color picker:** bấm vào ảnh để lấy màu của điểm đó. Màu vừa lấy hiện trên dải ngang;
     "Use as fill" (với chữ là "Use as text color") hoặc "Use as outline" áp màu cho layer
     chữ hoặc hình đang chọn, và màu đó cũng thành màu vẽ hình tiếp theo.
-  - Layer hình và layer chỉnh màu xoá được bằng nút "Delete layer" hoặc phím Delete. Ảnh và
-    chữ thì ẩn bằng nút mắt, không xoá.
+  - Layer hình, layer chỉnh màu, chữ do người dùng thêm và layer ảnh xoá được bằng nút
+    "Delete layer" hoặc phím Delete (ảnh gốc vẫn nằm trong dự án). Chữ do agent viết thì ẩn
+    bằng nút mắt, không xoá.
   - Mỗi thao tác trên là một dòng lịch sử ghi người dùng làm; layer vẽ tay luôn ghi nguồn
     gốc "You", máy chủ bỏ qua nguồn gốc do trình duyệt gửi lên.
 - **Vùng làm việc (nền xám #222222):** canvas 1280 × 720, thu nhỏ vừa khung. Layer đang

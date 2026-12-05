@@ -1,6 +1,7 @@
 import type { AdjustmentLayer, DocumentPatch, Layer, LayerChanges, ShapeLayer, TextLayer } from '@thumbdesk/shared';
 import { forwardRef, useEffect, useRef, useState } from 'react';
 import { Checkbox, Input, Label } from '@/components/ui/field';
+import { textLayerName } from './new-layers';
 
 type Props = {
   layer: Layer;
@@ -177,7 +178,9 @@ const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<P
   const change = (changes: LayerChanges, summary: string) => onEdit([{ op: 'updateLayer', layerId: layer.id, changes }], summary);
   const commitText = () => {
     const next = text.trim() === '' ? layer.text : text;
-    if (next !== layer.text) change({ text: next }, `Changed text to "${next.replace(/\n/g, ' ')}"`);
+    // A layer still named after its words is renamed with them, so the Layers list stays readable.
+    const rename = layer.name === textLayerName(layer.text) ? { name: textLayerName(next) } : {};
+    if (next !== layer.text) change({ text: next, ...rename }, `Changed text to "${next.replace(/\n/g, ' ')}"`);
     else setText(layer.text);
   };
   return (

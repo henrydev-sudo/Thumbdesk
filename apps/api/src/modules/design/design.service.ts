@@ -3,6 +3,7 @@ import {
   designDocumentSchema,
   PatchError,
   stampProvenance,
+  TEXT_FONTS,
   type DesignDocument,
   type DesignEvent,
   type DesignOption,
@@ -79,6 +80,13 @@ export async function commitPatch(tx: DbOrTx, optionId: string, baseVersion: num
       }
       if (op.op === 'addLayer' && op.layer.kind === 'group') {
         throw new AppError('VALIDATION_FAILED', 'Groups cannot be added by hand in v1');
+      }
+      if (op.op === 'addLayer' && op.layer.kind === 'image' && op.layer.maskFileId !== undefined) {
+        throw new AppError('VALIDATION_FAILED', 'Masks are made by the Cutout agent, not by hand');
+      }
+      const fontFamily = op.op === 'addLayer' ? (op.layer.kind === 'text' ? op.layer.fontFamily : undefined) : op.op === 'updateLayer' ? op.changes.fontFamily : undefined;
+      if (fontFamily !== undefined && !(TEXT_FONTS as readonly string[]).includes(fontFamily)) {
+        throw new AppError('VALIDATION_FAILED', `Chữ chỉ dùng được các font có sẵn: ${TEXT_FONTS.join(', ')}`);
       }
     }
   }

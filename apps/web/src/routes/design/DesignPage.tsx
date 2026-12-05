@@ -1,5 +1,5 @@
-import { applyPatch, clampRegion, provenanceLabel, uuidv7, type DesignDocument, type DocumentPatch, type Layer, type LayerChanges, type ProjectBundle, type Region, type Transform } from '@thumbdesk/shared';
-import { ArrowRight, Minus, Plus, Redo2, Trash2, Undo2 } from 'lucide-react';
+import { applyPatch, clampRegion, provenanceLabel, uuidv7, type DesignDocument, type DocumentPatch, type Layer, type LayerChanges, type ProjectBundle, type Region, type SourceImage, type Transform } from '@thumbdesk/shared';
+import { ArrowRight, Minus, Plus, Redo2, Trash2, Type, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { navigate, screenPath } from '@/lib/router';
 import { useDocumentAssets } from '@/canvas/use-document-assets';
@@ -13,8 +13,10 @@ import { AiTeamPanel } from './ai-team-panel';
 import { defaultCrop, EditorCanvas, type CropRect } from './editor-canvas';
 import { HistoryList } from './history-panel';
 import { LayersPanel } from './layers-panel';
+import { buildPhotoLayer, buildTextLayer } from './new-layers';
 import { OptionsStrip } from './options-strip';
 import { pendingProposal } from '@/data/pending-proposal';
+import { PhotoPicker } from './photo-picker';
 import { PropertiesPanel } from './properties-panel';
 import { buildAreaAdjustment, buildShape, DEFAULT_SHAPE_COLOR, dragArea, SHAPE_VARIANTS, type DragLine, type ShapeVariant } from './shape-presets';
 import { ToolBar } from './tool-bar';
@@ -34,9 +36,13 @@ function withLive(doc: DesignDocument, live: Live | null): DesignDocument {
   return { ...doc, layers: doc.layers.map((l) => (l.id === live.layerId ? ({ ...l, ...live.changes } as Layer) : l)) };
 }
 
-/** Layers the user makes with a tool and can delete again. Photos and text are hidden, not deleted. */
+/**
+ * Layers the user can delete: shapes, adjustments and text they made with a tool, and photo
+ * layers (the original photo stays in the project). Text an agent wrote is hidden, not deleted.
+ */
 function isDeletable(layer: Layer): boolean {
-  return layer.kind === 'shape' || layer.kind === 'adjustment';
+  if (layer.kind === 'text') return layer.provenance.origin === 'user';
+  return layer.kind === 'shape' || layer.kind === 'adjustment' || layer.kind === 'image';
 }
 
 function TextButton({ isActive, onClick, children }: { isActive: boolean; onClick: () => void; children: string }) {
@@ -182,6 +188,25 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
     setTool('move');
   };
 
+  const addText = () => {
+    const layer = buildTextLayer();
+    edit([{ op: 'addLayer', layer, index: 0 }], 'Added a text layer');
+    setSelectedId(layer.id);
+    setTool('move');
+    // The new text is ready to be typed over in the Layers column.
+    window.setTimeout(() => {
+      textInput.current?.focus();
+      textInput.current?.select();
+    }, 0);
+  };
+
+  const addPhoto = (source: SourceImage) => {
+    const layer = buildPhotoLayer(source);
+    edit([{ op: 'addLayer', layer, index: 0 }], `Placed photo ${source.originalFileName} as a new layer`);
+    setSelectedId(layer.id);
+    setTool('move');
+  };
+
   const moveAdjustmentToArea = () => {
     if (!area || selected?.kind !== 'adjustment' || !selected.region) return;
     edit([{ op: 'updateLayer', layerId: selected.id, changes: { region: area } }], `Moved ${selected.name} to a ${area.width} × ${area.height} area`);
@@ -323,6 +348,12 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
             </label>
           </div>
         )}
+        {tool === 'text' && !isReadOnly && (
+          <Button size="sm" variant="outline" onClick={addText}>
+            <Type className="h-3.5 w-3.5" aria-hidden />
+            Add text
+          </Button>
+        )}
         {tool === 'picker' && !isReadOnly && (
           <div className="flex items-center gap-2">
             <span className="flex items-center gap-1.5 text-xs text-text-2" aria-live="polite">
@@ -382,7 +413,16 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
 
       <div className="flex min-h-0 flex-1">
         <ToolBar tool={tool} onTool={setTool} />
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="relative flex min-w-0 flex-1 flex-col">
+          {tool === 'photo' && (
+            <PhotoPicker
+              sourceImages={bundle.sourceImages}
+              isDisabled={isReadOnly || !doc}
+              onPick={addPhoto}
+              onClose={() => setTool('move')}
+              onOpenResources={() => navigate(screenPath(projectId, 'resources'))}
+            />
+          )}
           {editor.option.isError ? (
             <div className="flex flex-1 items-center justify-center bg-canvas-ground p-6">
               <ErrorState message={errorMessage(editor.option.error)} onRetry={() => void editor.option.refetch()} />

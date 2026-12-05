@@ -78,6 +78,9 @@ export const ACCEPTED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as
 export const CANVAS_WIDTH = 1280;
 export const CANVAS_HEIGHT = 720;
 
+/** Fonts bundled with the app (web and server renderer). A text layer made by hand uses one of these. */
+export const TEXT_FONTS = ['Anton', 'Inter', 'JetBrains Mono'] as const;
+
 export const APPROVAL_THRESHOLD = 75;
 
 /** A criterion is "good" (green bar) from 80% of its max; under that, "Fix everything with AI" works on it. */

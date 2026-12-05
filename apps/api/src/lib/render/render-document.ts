@@ -87,7 +87,7 @@ async function applyHandEdits(pixels: Buffer, width: number, height: number, lay
         .map((s) => `<path d="${pointsPath(s.points, false)}" ${LINE} stroke="#fff" stroke-opacity="${pass.alpha}" stroke-width="${num(s.width * pass.widthShare)}"/>`)
         .join(''),
     ).join('');
-    // Half the radius as sigma is about what shrinking and enlarging by the radius gives in the browser.
+    // A Gaussian blur with half the radius as sigma; the browser blurs its copy the same way (ctx.filter).
     const soft = await sharp(out).blur(Math.max(0.3, blur / 2)).composite([{ input: svgSheet(width, height, lines), blend: 'dest-in' }]).png().toBuffer();
     out = await sharp(out).composite([{ input: soft }]).png().toBuffer();
   }
@@ -201,58 +201,112 @@ function imageSvg(layer: ImageLayer, alpha: number, image: EmbeddedImage): strin
   return `<g opacity="${num(alpha * layer.opacity)}"><image href="${image.href}" xlink:href="${image.href}" x="0" y="0" width="${image.width}" height="${image.height}" preserveAspectRatio="none" transform="${transformAttr(layer)}"/></g>`;
 }
 
-function textAttrs(layer: TextLayer, fontSize: number): string {
-  const spacing = layer.letterSpacing ? ` letter-spacing="${num((layer.letterSpacing * fontSize) / layer.fontSize)}"` : '';
-  return `font-family="'${escapeXml(layer.fontFamily)}', Impact, sans-serif" font-size="${num(fontSize)}"${spacing} xml:space="preserve"`;
+function fontAttrs(fontFamily: string, fontSize: number): string {
+  return `font-family="'${escapeXml(fontFamily)}', Impact, sans-serif" font-size="${num(fontSize)}" xml:space="preserve"`;
 }
 
-/** Font size the lines are measured at; the result is scaled to the layer's size. */
-const MEASURE_SIZE = 40;
+/** Advance widths already read, per font: text → width at a font size of 1. */
+const advanceCache = new Map<string, number>();
+
+/** Where a bar's edge is, to a fraction of a pixel: an edge column is as opaque as the part of it the bar covers. */
+function inkEdges(data: Buffer, width: number, height: number, channels: number): { left: number; right: number } | null {
+  const column = new Array<number>(width).fill(0);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) column[x] = Math.max(column[x] ?? 0, data[(y * width + x) * channels + 3] ?? 0);
+  }
+  const first = column.findIndex((a) => a > 0);
+  if (first < 0) return null;
+  let last = width - 1;
+  while (last > first && (column[last] ?? 0) === 0) last -= 1;
+  return { left: first + 1 - (column[first] ?? 0) / 255, right: last + (column[last] ?? 0) / 255 };
+}
+
+/** The outer edges of "|text|" drawn at `size`, read through a thin strip across the bars. */
+async function barSpan(fontFamily: string, text: string, size: number): Promise<number> {
+  const strip = Math.ceil(size * 0.5);
+  const width = Math.ceil(([...text].length + 4) * size * 1.1);
+  // The baseline sits just below the strip, so it crosses the bars above the baseline only.
+  const svg = svgSheet(width, strip, `<text x="${size}" y="${num(strip + size * 0.05)}" ${fontAttrs(fontFamily, size)} fill="#fff">|${escapeXml(text)}|</text>`);
+  const { data, info } = await sharp(svg).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const edges = inkEdges(data, info.width, info.height, info.channels);
+  return edges ? edges.right - edges.left : 0;
+}
 
 /**
- * Where each line starts, measured from the left edge of the layer's box without its
- * outline. Left-aligned text needs no measuring. For centred and right-aligned text the
- * lines are drawn once and their inked widths read back, because nothing here can ask the
- * font for a width; that is within a pixel or two of the browser, which is enough for the
- * pictures the agents look at.
+ * How far the pen moves across each text at a font size of 1, like the browser's
+ * measureText().width. Nothing here can ask the font, so each text is drawn between two
+ * straight bars at a large size and the distance between the bars' outer edges is read,
+ * less the same distance with nothing between them.
  */
-async function lineStarts(layer: TextLayer): Promise<number[]> {
-  const lines = layer.text.split('\n');
-  const align = layer.align ?? 'left';
-  if (align === 'left' || lines.length < 2) return lines.map(() => 0);
-  const band = MEASURE_SIZE * 2;
-  const longest = Math.max(1, ...lines.map((l) => l.length));
-  const sheetWidth = Math.min(8000, Math.ceil(longest * (MEASURE_SIZE + Math.max(0, layer.letterSpacing ?? 0)) + MEASURE_SIZE * 2));
-  const body = lines.map((line, i) => `<text x="${MEASURE_SIZE}" y="${i * band + MEASURE_SIZE * 1.4}" ${textAttrs(layer, MEASURE_SIZE)} fill="#fff">${escapeXml(line)}</text>`).join('');
-  const { data, info } = await sharp(svgSheet(sheetWidth, band * lines.length, body)).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-  const widths = lines.map((_, i) => {
-    let first = Infinity;
-    let last = -Infinity;
-    for (let y = i * band; y < (i + 1) * band; y += 1) {
-      for (let x = 0; x < info.width; x += 1) {
-        if ((data[(y * info.width + x) * info.channels + 3] ?? 0) > 8) {
-          if (x < first) first = x;
-          if (x > last) last = x;
-        }
-      }
-    }
-    return last >= first ? ((last - first + 1) * layer.fontSize) / MEASURE_SIZE : 0;
-  });
-  const inner = Math.max(1, ...widths);
-  return widths.map((w) => (inner - w) * (align === 'center' ? 0.5 : 1));
+async function advances(fontFamily: string, texts: readonly string[]): Promise<number[]> {
+  const key = (text: string) => `${fontFamily}\n${text}`;
+  const missing = [...new Set(texts.filter((t) => t !== '' && !advanceCache.has(key(t))))];
+  await Promise.all(
+    missing.map(async (text) => {
+      const size = Math.max(20, Math.min(200, Math.floor(30000 / ([...text].length + 4))));
+      const [span, bars] = await Promise.all([barSpan(fontFamily, text, size), barSpan(fontFamily, '', size)]);
+      advanceCache.set(key(text), Math.max(0, span - bars) / size);
+    }),
+  );
+  return texts.map((t) => (t === '' ? 0 : (advanceCache.get(key(t)) ?? 0)));
 }
 
-function textLinesSvg(layer: TextLayer, paint: string, starts: number[]): string {
+/** One line of a text layer: where it starts in the box, and with letter spacing where each letter sits. */
+type LineLayout = { start: number; letters: Array<{ text: string; x: number }> | null };
+
+/**
+ * Lines placed like the web renderer's textLayout: widths are advance widths, a line with
+ * letter spacing is measured and drawn letter by letter, and shorter lines move right by
+ * part of what they lack (none, half or all of it for left, centre and right).
+ */
+async function layoutLines(layer: TextLayer): Promise<LineLayout[]> {
+  const lines = layer.text.split('\n');
+  const spacing = layer.letterSpacing ?? 0;
+  const share = { left: 0, center: 0.5, right: 1 }[layer.align ?? 'left'];
+  if (!spacing) {
+    if (share === 0 || lines.length < 2) return lines.map(() => ({ start: 0, letters: null }));
+    const widths = (await advances(layer.fontFamily, lines)).map((a) => a * layer.fontSize);
+    const inner = Math.max(1, ...widths);
+    return widths.map((w) => ({ start: (inner - w) * share, letters: null }));
+  }
+  const split = lines.map((line) => [...line]);
+  const distinct = [...new Set(split.flat())];
+  const sizes = await advances(layer.fontFamily, distinct);
+  const advance = new Map(distinct.map((letter, i) => [letter, (sizes[i] ?? 0) * layer.fontSize]));
+  const placed = split.map((letters) => {
+    let at = 0;
+    const out = letters.map((letter) => {
+      const x = at;
+      at += (advance.get(letter) ?? 0) + spacing;
+      return { text: letter, x };
+    });
+    return { letters: out, width: letters.length > 0 ? at - spacing : 0 };
+  });
+  const inner = Math.max(1, ...placed.map((p) => p.width));
+  return placed.map((p) => ({ start: (inner - p.width) * share, letters: p.letters }));
+}
+
+function textLinesSvg(layer: TextLayer, paint: string, layout: LineLayout[]): string {
   const lineHeight = layer.fontSize * (layer.lineHeight ?? DEFAULT_TEXT_LINE_HEIGHT);
   const ascent = textAscent(layer.fontFamily, layer.fontSize, layer.lineHeight);
   const stroke = layer.strokeColor && layer.strokeWidth ? layer.strokeWidth : 0;
+  const font = fontAttrs(layer.fontFamily, layer.fontSize);
   return layer.text
     .split('\n')
-    .map((line, i) => `<text x="${num(stroke + (starts[i] ?? 0))}" y="${num(i * lineHeight + ascent)}" ${textAttrs(layer, layer.fontSize)} ${paint}>${escapeXml(line)}</text>`)
+    .map((line, i) => {
+      const at = layout[i];
+      const x = stroke + (at?.start ?? 0);
+      const y = num(i * lineHeight + ascent);
+      if (!at?.letters) return `<text x="${num(x)}" y="${y}" ${font} ${paint}>${escapeXml(line)}</text>`;
+      return at.letters
+        .filter((l) => l.text.trim() !== '')
+        .map((l) => `<text x="${num(x + l.x)}" y="${y}" ${font} ${paint}>${escapeXml(l.text)}</text>`)
+        .join('');
+    })
     .join('');
 }
 
-function textSvg(layer: TextLayer, alpha: number, id: number, starts: number[]): { defs: string; body: string } {
+function textSvg(layer: TextLayer, alpha: number, id: number, layout: LineLayout[]): { defs: string; body: string } {
   const stroke = layer.strokeColor && layer.strokeWidth ? layer.strokeWidth : 0;
   const strokePaint = stroke ? `stroke="${escapeXml(layer.strokeColor ?? '#000')}" stroke-width="${num(stroke * 2)}" stroke-linejoin="round"` : '';
   const transform = transformAttr(layer);
@@ -266,10 +320,10 @@ function textSvg(layer: TextLayer, alpha: number, id: number, starts: number[]):
     defs = `<filter id="${filterId}" filterUnits="userSpaceOnUse" x="${-CANVAS_WIDTH}" y="${-CANVAS_HEIGHT}" width="${CANVAS_WIDTH * 3}" height="${CANVAS_HEIGHT * 3}" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="${num((layer.shadow.blur * s) / 2)}"/><feOffset dx="${num(layer.shadow.x * s)}" dy="${num(layer.shadow.y * s)}" result="offset"/><feFlood flood-color="${escapeXml(layer.shadow.color)}"/><feComposite in2="offset" operator="in"/></filter>`;
     // The canvas draws the shadow from the stroke when there is one, else from the fill.
     const shadowPaint = stroke ? `fill="none" ${strokePaint}` : `fill="${escapeXml(layer.fill)}"`;
-    shadow = `<g filter="url(#${filterId})"><g transform="${transform}">${textLinesSvg(layer, shadowPaint, starts)}</g></g>`;
+    shadow = `<g filter="url(#${filterId})"><g transform="${transform}">${textLinesSvg(layer, shadowPaint, layout)}</g></g>`;
   }
   const paint = `fill="${escapeXml(layer.fill)}" ${strokePaint} paint-order="stroke"`;
-  const body = `<g opacity="${num(alpha * layer.opacity)}">${shadow}<g transform="${transform}">${textLinesSvg(layer, paint, starts)}</g></g>`;
+  const body = `<g opacity="${num(alpha * layer.opacity)}">${shadow}<g transform="${transform}">${textLinesSvg(layer, paint, layout)}</g></g>`;
   return { defs, body };
 }
 
@@ -332,7 +386,7 @@ export async function layerPicture(layer: TextLayer | ShapeLayer | PaintLayer): 
   const solid = { ...layer, opacity: 1 };
   const svg =
     solid.kind === 'text'
-      ? textSvg(solid, 1, 0, await lineStarts(solid))
+      ? textSvg(solid, 1, 0, await layoutLines(solid))
       : solid.kind === 'shape'
         ? { defs: '', body: shapeSvg(solid, 1) }
         : paintSvg(solid, 1, 0);
@@ -372,7 +426,7 @@ async function drawRun(canvas: Buffer, items: DrawItem[], load: LoadFile, cache:
     else if (item.layer.kind === 'text' || item.layer.kind === 'shape' || item.layer.kind === 'paint') {
       const svg =
         item.layer.kind === 'text'
-          ? textSvg(item.layer, item.alpha, i, await lineStarts(item.layer))
+          ? textSvg(item.layer, item.alpha, i, await layoutLines(item.layer))
           : item.layer.kind === 'shape'
             ? { defs: '', body: shapeSvg(item.layer, item.alpha) }
             : paintSvg(item.layer, item.alpha, i);

@@ -234,6 +234,36 @@ function drawWithCuts(ctx: Ctx, layer: TextLayer | ShapeLayer, scale: number, dr
   ctx.restore();
 }
 
+let canBlur: boolean | null = null;
+
+/** Whether this browser's canvas blurs with ctx.filter (Safari before 18 does not). */
+function canvasCanBlur(): boolean {
+  if (canBlur === null) {
+    const ctx = new OffscreenCanvas(1, 1).getContext('2d');
+    if (ctx && 'filter' in ctx) ctx.filter = 'blur(1px)';
+    canBlur = ctx?.filter === 'blur(1px)';
+  }
+  return canBlur;
+}
+
+/**
+ * A blurred copy: a Gaussian blur with this standard deviation in canvas pixels, the blur
+ * sharp makes on the server, so the AI sees the same softening as the screen. A canvas that
+ * cannot filter shrinks and enlarges the picture instead, which is close.
+ */
+function blurredCopy(canvas: OffscreenCanvas, sigma: number): OffscreenCanvas {
+  if (canvasCanBlur()) {
+    const out = workCanvas(canvas.width, canvas.height);
+    out.ctx.filter = `blur(${sigma}px)`;
+    out.ctx.drawImage(canvas, 0, 0);
+    return out.canvas;
+  }
+  const shrink = Math.max(1, sigma * 2);
+  const small = workCanvas(canvas.width / shrink, canvas.height / shrink);
+  small.ctx.drawImage(canvas, 0, 0, small.canvas.width, small.canvas.height);
+  return small.canvas;
+}
+
 /** Hand edits are worked out on a copy no larger than this on its long side; exports are at most 1920 wide. */
 const MAX_HAND_EDIT_SIDE = 2560;
 const handEditCache = new WeakMap<object, { key: string; canvas: OffscreenCanvas }>();
@@ -250,13 +280,10 @@ function handEdited(source: ImageBitmap | OffscreenCanvas, width: number, height
   const f = Math.min(1, MAX_HAND_EDIT_SIDE / Math.max(width, height));
   const { canvas, ctx } = workCanvas(width * f, height * f);
   ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
-  // Softening: a blurred copy of the photo, shown only along the lines. Shrinking and
-  // enlarging the picture is a blur every browser draws the same way.
+  // Softening: a blurred copy of the photo, shown only along the lines.
   const blurs = [...new Set((layer.smooths ?? []).map((s) => s.blur))];
   for (const blur of blurs) {
-    const shrink = Math.max(1, blur * f);
-    const small = workCanvas(canvas.width / shrink, canvas.height / shrink);
-    small.ctx.drawImage(canvas, 0, 0, small.canvas.width, small.canvas.height);
+    const small = blurredCopy(canvas, Math.max(0.3, blur / 2) * f);
     const soft = workCanvas(canvas.width, canvas.height);
     soft.ctx.lineCap = 'round';
     soft.ctx.lineJoin = 'round';
@@ -272,7 +299,7 @@ function handEdited(source: ImageBitmap | OffscreenCanvas, width: number, height
     }
     soft.ctx.setTransform(1, 0, 0, 1, 0, 0);
     soft.ctx.globalCompositeOperation = 'source-in';
-    soft.ctx.drawImage(small.canvas, 0, 0, canvas.width, canvas.height);
+    soft.ctx.drawImage(small, 0, 0, canvas.width, canvas.height);
     ctx.drawImage(soft.canvas, 0, 0);
   }
   // Cloning: the photo as it is now, moved by the run's offset, shown only along its lines

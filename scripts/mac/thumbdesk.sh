@@ -160,11 +160,20 @@ ensure_claude() {
 ensure_cutout_tool() {
   local source="$ROOT/scripts/mac/cutout.swift" out="$STATE/bin/thumbdesk-cutout" code
   [ -f "$source" ] || return 0
+  local skip="$STATE/bin/cutout-skipped"
   if [ -x "$out" ] && [ ! "$source" -nt "$out" ]; then return 0; fi
-  command -v swiftc >/dev/null 2>&1 || { log "no Swift compiler; cut-outs stay simulated"; return 0; }
+  # Tried this source already and it cannot work on this Mac: do not rebuild at every start.
+  if [ -f "$skip" ] && [ ! "$source" -nt "$skip" ]; then return 0; fi
+  # /usr/bin/swiftc exists on every Mac and asks to install the developer tools when they
+  # are missing; only call it when they are there.
+  if ! xcode-select -p >/dev/null 2>&1 || ! command -v swiftc >/dev/null 2>&1; then
+    log "no Swift compiler; cut-outs stay simulated"
+    return 0
+  fi
   mkdir -p "$STATE/bin"
   if ! swiftc -O "$source" -o "$out.new" >"$LOGS/cutout-build.log" 2>&1; then
     rm -f "$out.new"
+    touch "$skip"
     log "the cut-out tool did not build (see $LOGS/cutout-build.log); cut-outs stay as they were"
     return 0
   fi
@@ -173,9 +182,11 @@ ensure_cutout_tool() {
   rm -f "$STATE/cutout-trial.png"
   if [ "$code" = "0" ] || [ "$code" = "5" ]; then
     mv -f "$out.new" "$out"
+    rm -f "$skip"
     log "built the cut-out tool"
   else
     rm -f "$out.new" "$out"
+    touch "$skip"
     log "the cut-out tool does not work on this macOS (code $code); cut-outs stay simulated"
   fi
 }

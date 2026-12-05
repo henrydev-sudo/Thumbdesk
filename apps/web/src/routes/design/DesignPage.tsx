@@ -101,7 +101,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
   // The shape being drawn is shown through the same renderer as the saved design.
   const draftShape = tool === 'shape' && drag ? buildShape(shapeVariant, shapeColor, drag, DRAFT_SHAPE_ID) : null;
   const shownDoc = previewDoc ?? (workingDoc && draftShape ? { ...workingDoc, layers: [draftShape, ...workingDoc.layers] } : workingDoc);
-  const { assets, error: assetError } = useDocumentAssets(shownDoc);
+  const { assets, error: assetError, retry: retryAssets } = useDocumentAssets(shownDoc);
   const isReadOnly = Boolean(previewDoc) || agentState.isWorking;
   const selected = doc?.layers.find((l) => l.id === selectedId);
 
@@ -429,7 +429,18 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
             </div>
           ) : assetError ? (
             <div className="flex flex-1 items-center justify-center bg-canvas-ground p-6">
-              <ErrorState message={assetError} />
+              <Banner
+                tone="danger"
+                className="max-w-xl"
+                action={
+                  <Button size="sm" variant="outline" onClick={retryAssets}>
+                    Try again
+                  </Button>
+                }
+              >
+                <p>{assetError}</p>
+                <p className="text-xs text-text-2">Thiết kế của bạn vẫn được lưu. Bạn kiểm tra kết nối rồi bấm Try again để tải lại ảnh.</p>
+              </Banner>
             </div>
           ) : !shownDoc || !assets ? (
             <div className="flex flex-1 items-center justify-center bg-canvas-ground p-6">

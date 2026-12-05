@@ -10,6 +10,10 @@ export function loadImage(fileId: string): Promise<ImageBitmap> {
   let pending = cache.get(fileId);
   if (!pending) {
     pending = fetch(fileUrl(fileId))
+      .catch(() => {
+        // fetch rejects with a browser-specific message; say the cause in the user's words.
+        throw new Error('Không tải được ảnh vì mất kết nối tới máy chủ.');
+      })
       .then((r) => {
         if (!r.ok) throw new Error(`Không tải được ảnh (${r.status}).`);
         return r.blob();

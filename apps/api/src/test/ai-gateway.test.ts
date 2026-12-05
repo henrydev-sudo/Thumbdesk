@@ -192,7 +192,7 @@ ${body}
 }
 
 const startStandIn = (file: string) =>
-  worker.startWorker({ mode: 'auto', command: process.execPath, commandArgs: [file], model: undefined, apiPort: port, runTimeoutMs: 10_000 });
+  worker.startWorker({ mode: 'auto', command: process.execPath, commandArgs: [file], model: undefined, apiPort: port, runTimeoutMs: 10_000, checksSignIn: false });
 
 test('worker: a waiting request is answered without any session connected', async () => {
   startStandIn(standIn(`await call('get_model_request', { id });
@@ -210,6 +210,16 @@ if (done.isError) process.exit(3);`));
 test('worker: when Claude Code is not signed in, the run fails with that reason after one retry', async () => {
   startStandIn(standIn(`console.error('Not logged in · Please run /login'); process.exit(1);`));
   await assert.rejects(ask(provider({ canAnswerUnattended: worker.canWorkerAnswer })), (e) => e instanceof AgentFailure && /chưa đăng nhập/.test(e.message));
+  const status = worker.workerStatus();
+  assert.equal(status.state, 'error');
+  assert.match(status.lastError ?? '', /chưa đăng nhập/);
+});
+
+test('worker: the status says "not signed in" before any request, and follows a later sign-in check', async () => {
+  // The stand-in answers "auth status" with exit code 1, like Claude Code without an account.
+  const file = standIn(`process.exit(1);`);
+  worker.startWorker({ mode: 'auto', command: process.execPath, commandArgs: [file], model: undefined, apiPort: port, runTimeoutMs: 10_000 });
+  for (let i = 0; i < 150 && worker.workerStatus().state !== 'error'; i += 1) await new Promise((r) => setTimeout(r, 20));
   const status = worker.workerStatus();
   assert.equal(status.state, 'error');
   assert.match(status.lastError ?? '', /chưa đăng nhập/);

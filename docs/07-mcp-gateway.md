@@ -97,6 +97,9 @@ claude -p "<read request <id> and answer it>" \
   are data from the app; the run cannot act on anything else.
 - **One run per request.** Each starts with an empty context: requests cannot leak into each
   other and earlier pictures are not paid for again. At most two runs at a time.
+- **Sign-in is checked first.** At start, and every minute while it fails, the worker runs
+  `claude auth status`. Not signed in shows as **AI not connected** with the sentence that
+  says to sign in, before any agent run is spent on it.
 - **Failure.** A run that ends without an accepted answer is tried once more; then the agent
   run fails with the reason in Vietnamese (not signed in, usage limit reached, took too
   long). A run is stopped after `AI_WORKER_TIMEOUT_MS` (5 minutes).
@@ -136,7 +139,8 @@ Settings (`.env`): `AI_WORKER=auto|off`, `AI_WORKER_COMMAND` (path of `claude`; 
   team tool is covered by a given plan. Decide that with the plan's terms before rolling out
   widely. `TEXT_PROVIDER=claude-api` remains for a company API key.
 - Each run starts Claude Code, so an answer takes a few seconds longer than a direct API call.
-- Cut-outs (fal.ai) are not a language model and do not go through the gateway.
+- Cut-outs are not a language model and do not go through the gateway. On a Mac they are made
+  on the machine (`scripts/mac/cutout.swift`, macOS 14 or later); `FAL_KEY` uses fal.ai instead.
 - The queue is in memory and per machine. This fits the current install (one person, one
   Mac); a shared server would need sign-in and a stored queue first.
 
@@ -145,7 +149,7 @@ Settings (`.env`): `AI_WORKER=auto|off`, `AI_WORKER_COMMAND` (path of `claude`; 
 `apps/api/src/test/ai-gateway.test.ts`: queue, schema refusal, fail-fast with nothing
 connected, leases, stopping, the MCP handshake and a full round trip over HTTP, refusal
 without the token or from another site or host name, and the worker with a stand-in program
-in place of Claude Code (success, not signed in, off, not installed). The Mac job
+in place of Claude Code (success, not signed in, sign-in check, off, not installed). The Mac job
 (`scripts/mac/test-install.sh`) checks on real macOS that the install makes a token, that
 the gateway refuses callers without it, that Claude Code gets installed, that the background
 service finds it, and that the stdio server reaches the gateway.

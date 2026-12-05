@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { accessSync, constants, mkdirSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -27,6 +27,8 @@ export type WorkerOptions = {
   runTimeoutMs: number;
   /** Extra arguments placed before the generated ones (tests run a stand-in program). */
   commandArgs?: string[];
+  /** Ask Claude Code whether it is signed in, for the status shown in the app. Default true. */
+  checksSignIn?: boolean;
 };
 
 const MAX_PARALLEL = 2;
@@ -34,6 +36,8 @@ const MAX_ATTEMPTS = 2;
 /** A listening session gets this long to take a request before the worker does. */
 const SESSION_HEAD_START_MS = 15 * 1000;
 const RECHECK_COMMAND_MS = 60 * 1000;
+const RECHECK_SIGN_IN_MS = 60 * 1000;
+const NOT_SIGNED_IN = 'Claude Code trên máy này chưa đăng nhập';
 
 const WORKER_TOOLS = ['mcp__thumbdesk__get_model_request', 'mcp__thumbdesk__answer_model_request'];
 
@@ -43,6 +47,9 @@ let commandCheckedAt = 0;
 let running = 0;
 let lastError: string | null = null;
 let hasSucceeded = false;
+/** What `claude auth status` said last; null until asked. A run that answers settles it. */
+let isSignedIn: boolean | null = null;
+let signInCheckedAt = 0;
 let tick: NodeJS.Timeout | null = null;
 let isSubscribed = false;
 /** Known only to this process and the runs it starts; never written to a log. */
@@ -93,10 +100,28 @@ export function canWorkerAnswer(): boolean {
   return resolveCommand() !== null;
 }
 
+/** Asks Claude Code whether a Claude account is signed in (exit code 0 means yes). */
+function checkSignIn(): void {
+  const program = resolveCommand();
+  if (!program || !options || options.checksSignIn === false) return;
+  signInCheckedAt = Date.now();
+  const childEnv: NodeJS.ProcessEnv = { ...process.env };
+  delete childEnv.ANTHROPIC_API_KEY;
+  const startedAt = Date.now();
+  execFile(program, [...(options.commandArgs ?? []), 'auth', 'status'], { timeout: 20_000, env: childEnv }, (error) => {
+    // A run that finished meanwhile knows better than this check.
+    if (lastRunEndedAt > startedAt) return;
+    isSignedIn = !error;
+  });
+}
+
+let lastRunEndedAt = 0;
+
 export function workerStatus(): AiGatewayStatus['worker'] {
   if (!options || options.mode === 'off') return { state: 'off', lastError: null };
   if (!resolveCommand()) return { state: 'unavailable', lastError: null };
   if (running > 0) return { state: 'working', lastError };
+  if (isSignedIn === false) return { state: 'error', lastError: lastError ?? NOT_SIGNED_IN };
   if (lastError && !hasSucceeded) return { state: 'error', lastError };
   return { state: 'ready', lastError };
 }
@@ -116,7 +141,7 @@ function prompt(job: WorkerJob): string {
 function failureReason(code: number | null, stdout: string, stderr: string, timedOut: boolean): string {
   if (timedOut) return 'Claude Code chạy quá lâu và đã bị dừng';
   const all = `${stdout}\n${stderr}`;
-  if (/not logged in|\/login|invalid api key|authentication|unauthorized|401/i.test(all)) return 'Claude Code trên máy này chưa đăng nhập';
+  if (/not logged in|\/login|invalid api key|authentication|unauthorized|401/i.test(all)) return NOT_SIGNED_IN;
   if (/rate limit|usage limit|429|quota/i.test(all)) return 'tài khoản Claude đã chạm giới hạn sử dụng, bạn chờ một lúc';
   if (/max.turns/i.test(all)) return 'Claude Code dừng trước khi trả lời xong';
   return `Claude Code dừng với mã ${code ?? 'không rõ'}`;
@@ -180,14 +205,17 @@ function runJob(program: string, job: WorkerJob, opts: WorkerOptions): void {
     isDone = true;
     clearTimeout(killer);
     running -= 1;
+    lastRunEndedAt = Date.now();
     if (!isBridgeRequestOpen(job.id)) {
       // Answered (or the user stopped the run meanwhile).
       hasSucceeded = true;
+      isSignedIn = true;
       lastError = null;
     } else {
       const reason = spawnError ? 'không khởi động được Claude Code' : failureReason(code, stdout, stderr, timedOut);
       lastError = reason;
       hasSucceeded = false;
+      if (reason === NOT_SIGNED_IN) isSignedIn = false;
       console.error(`ai worker: ${job.purpose} failed (${spawnError?.message ?? `exit ${code ?? 'none'}`}): ${stderr.slice(-400).trim()}`);
       const isLastTry = workerAttempts(job.id) + 1 >= MAX_ATTEMPTS;
       releaseFromWorker(
@@ -207,6 +235,8 @@ function dispatch(): void {
   if (!opts) return;
   const program = resolveCommand();
   if (!program) return;
+  // Not signed in (or not asked yet): ask again now and then, so the status follows a sign-in.
+  if (isSignedIn !== true && running === 0 && Date.now() - signInCheckedAt > RECHECK_SIGN_IN_MS) checkSignIn();
   while (running < MAX_PARALLEL) {
     // A person's session that is listening goes first; the worker takes what it leaves.
     const job = leaseForWorker({ waitedAtLeastMs: hasListeningSession() ? SESSION_HEAD_START_MS : 0 });
@@ -222,12 +252,16 @@ export function startWorker(workerOptions: WorkerOptions): void {
   commandCheckedAt = 0;
   lastError = null;
   hasSucceeded = false;
+  isSignedIn = null;
+  signInCheckedAt = 0;
+  lastRunEndedAt = 0;
   if (workerOptions.mode === 'off') return;
   if (!isSubscribed) onBridgeRequest(dispatch);
   isSubscribed = true;
   // Also on a timer: leases end and head starts pass without any new request arriving.
   tick ??= setInterval(dispatch, 2000);
   tick.unref();
+  checkSignIn();
 }
 
 export function stopWorker(): void {

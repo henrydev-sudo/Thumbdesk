@@ -46,6 +46,9 @@ const envSchema = z.object({
   /** Read by the fal.ai client. Required when cutout is in REAL_AGENTS. */
   FAL_KEY: optionalText,
   FAL_CUTOUT_MODEL: z.string().min(1).default('fal-ai/birefnet/v2'),
+  /** Set by the Mac service (scripts/mac/thumbdesk.sh): the installed commit and when it was built. */
+  APP_VERSION: z.string().min(1).default('dev'),
+  APP_BUILT_AT: optionalText,
 }).superRefine((v, ctx) => {
   const usesClaudeApi = v.TEXT_PROVIDER === 'claude-api' && v.REAL_AGENTS.some((a) => CLAUDE_AGENTS.includes(a));
   if (usesClaudeApi && !v.ANTHROPIC_API_KEY) {

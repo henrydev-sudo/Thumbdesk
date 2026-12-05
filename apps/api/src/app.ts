@@ -1,6 +1,9 @@
+import type { Health } from '@thumbdesk/shared';
 import Fastify, { type FastifyInstance } from 'fastify';
+import { db } from './db/client.js';
 import { env, usesModelBridge } from './env.js';
 import { abTestsRoutes } from './modules/ab-tests/ab-tests.routes.js';
+import { hasRunningRuns } from './modules/agents/agents.queries.js';
 import { agentsRoutes } from './modules/agents/agents.routes.js';
 import { designRoutes } from './modules/design/design.routes.js';
 import { evaluationsRoutes } from './modules/evaluations/evaluations.routes.js';
@@ -30,7 +33,11 @@ export async function buildApp(options: { logger?: boolean } = {}): Promise<Fast
   registerErrorHandler(app);
   await registerCurrentUser(app);
 
-  app.get('/api/health', async () => ({ data: { status: 'ok' } }));
+  // Also read by the Mac service: it installs an update only while no agent is working.
+  app.get('/api/health', async () => {
+    const data: Health = { status: 'ok', version: env.APP_VERSION, builtAt: env.APP_BUILT_AT ?? null, isBusy: await hasRunningRuns(db) };
+    return { data };
+  });
   await app.register(
     async (api) => {
       await api.register(projectsRoutes);

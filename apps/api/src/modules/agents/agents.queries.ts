@@ -94,6 +94,14 @@ export async function findRunningTeamRun(db: DbOrTx, projectId: string): Promise
   return row;
 }
 
+/** True while any agent or team run is working, in any project. */
+export async function hasRunningRuns(db: DbOrTx): Promise<boolean> {
+  const [agent] = await db.select({ id: agentRuns.id }).from(agentRuns).where(eq(agentRuns.status, 'running')).limit(1);
+  if (agent) return true;
+  const [team] = await db.select({ id: teamRuns.id }).from(teamRuns).where(eq(teamRuns.status, 'running')).limit(1);
+  return Boolean(team);
+}
+
 /** After a restart nothing is running any more: mark leftovers as failed. */
 export async function failInterruptedRuns(db: DbOrTx, message: string): Promise<number> {
   const now = new Date();

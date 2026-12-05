@@ -1,3 +1,4 @@
+import { useHealth, versionLabel } from '@/data/use-health';
 import type { ProjectSummary } from '@thumbdesk/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, Plus } from 'lucide-react';
@@ -12,8 +13,9 @@ import { keys } from '@/data/keys';
 const LABELS: Record<Screen, string> = { resources: 'Resources', design: 'Design', evaluate: 'Evaluate', export: 'Export' };
 
 export function Logo() {
+  const health = useHealth();
   return (
-    <span className="flex items-center gap-2">
+    <span className="flex items-center gap-2" title={health.data ? versionLabel(health.data) : undefined}>
       <svg aria-hidden width="24" height="24" viewBox="0 0 24 24">
         <rect x="1" y="4" width="22" height="16" rx="4" fill="#E040C8" />
         <path d="M10 9v6l5-3z" fill="#0F1419" />

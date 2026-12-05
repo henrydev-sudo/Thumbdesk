@@ -1,0 +1,417 @@
+#!/bin/bash
+# ThumbDesk as an installed Mac app: a background service that starts at login, an updater
+# that follows the installed branch on GitHub, and an icon in Applications.
+#
+#   thumbdesk.sh install     set everything up (called by scripts/setup-mac.sh)
+#   thumbdesk.sh open        what the ThumbDesk icon does: wait for the app, open the browser
+#   thumbdesk.sh status      version, service state and address
+#   thumbdesk.sh restart     restart the service
+#   thumbdesk.sh stop        stop the service until the next login or `open`
+#   thumbdesk.sh uninstall   remove the service and the icon; the folder and the data stay
+#   thumbdesk.sh run         (launchd) the service itself
+#   thumbdesk.sh update      (launchd, every few minutes) install a new version if there is one
+#
+# Written for the bash 3.2 that macOS ships. Nothing here needs an admin password.
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+STATE="${THUMBDESK_STATE_DIR:-$HOME/.thumbdesk}"
+LOGS="${THUMBDESK_LOG_DIR:-$HOME/Library/Logs/ThumbDesk}"
+LAUNCH_AGENTS="${THUMBDESK_LAUNCH_AGENTS_DIR:-$HOME/Library/LaunchAgents}"
+LABEL="com.diginovate.thumbdesk"
+UPDATE_LABEL="$LABEL.update"
+BOOTSTRAP="$STATE/service.sh"
+UPDATE_EVERY_SECONDS=300
+MAX_LOG_BYTES=20000000
+# How long an update waits for the agents to finish before it restarts the app anyway.
+MAX_BUSY_WAIT_SECONDS=1200
+export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+
+mkdir -p "$STATE" "$LOGS"
+cd "$ROOT" || exit 1
+
+log() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
+
+# A macOS notification. Quotes are dropped so the text cannot break the AppleScript.
+notify() {
+  local text
+  text="$(printf '%s' "$1" | tr -d '"\\')"
+  osascript -e "display notification \"$text\" with title \"ThumbDesk\"" >/dev/null 2>&1 || true
+}
+
+# The same problem is reported once, not every few minutes.
+notify_once() {
+  local key="$1"
+  [ "$(cat "$STATE/notified" 2>/dev/null)" = "$key" ] && return 0
+  printf '%s' "$key" > "$STATE/notified"
+  notify "$2"
+}
+
+env_value() { grep -E "^$1=" "$ROOT/.env" 2>/dev/null | tail -1 | cut -d= -f2- || true; }
+WEB_PORT="$(env_value WEB_PORT)"; WEB_PORT="${WEB_PORT:-5280}"
+API_PORT="$(env_value API_PORT)"; API_PORT="${API_PORT:-3001}"
+URL="http://localhost:$WEB_PORT"
+HEALTH_URL="http://localhost:$API_PORT/api/health"
+
+port_busy() { lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1; }
+domain() { printf 'gui/%s' "$(id -u)"; }
+is_loaded() { launchctl print "$(domain)/$1" >/dev/null 2>&1; }
+head_commit() { git rev-parse HEAD 2>/dev/null; }
+built_commit() { cat "$STATE/built-commit" 2>/dev/null || true; }
+needs_build() { [ "$(built_commit)" != "$(head_commit)" ] || [ ! -f "$ROOT/apps/web/dist/index.html" ]; }
+
+# One build at a time: the service and the updater can both want one.
+lock() {
+  local dir="$STATE/build.lock" waited=0
+  while ! mkdir "$dir" 2>/dev/null; do
+    # A lock older than 30 minutes was left by a build that was killed.
+    if [ -n "$(find "$dir" -maxdepth 0 -mmin +30 2>/dev/null)" ]; then rmdir "$dir" 2>/dev/null || true; continue; fi
+    [ "$waited" -ge "${1:-900}" ] && return 1
+    sleep 5; waited=$((waited + 5))
+  done
+  return 0
+}
+unlock() { rmdir "$STATE/build.lock" 2>/dev/null || true; }
+
+# Libraries and the web build for the checked-out commit.
+build_all() {
+  log "building $(git rev-parse --short HEAD)"
+  pnpm install --frozen-lockfile || return 1
+  pnpm --filter @thumbdesk/web build || return 1
+  head_commit > "$STATE/built-commit"
+  date -u '+%Y-%m-%dT%H:%M:%SZ' > "$STATE/built-at"
+}
+
+ensure_docker() {
+  docker info >/dev/null 2>&1 && return 0
+  log "starting Docker Desktop"
+  open -ga Docker >/dev/null 2>&1 || true
+  local i=0
+  while [ "$i" -lt 150 ]; do
+    docker info >/dev/null 2>&1 && return 0
+    sleep 2; i=$((i + 1))
+  done
+  return 1
+}
+
+rotate_log() {
+  local file="$LOGS/$1" size
+  [ -f "$file" ] || return 0
+  size="$(wc -c < "$file" | tr -d ' ')"
+  [ "$size" -gt "$MAX_LOG_BYTES" ] && mv -f "$file" "$file.1" && : > "$file"
+  return 0
+}
+
+# ----- run: the service launchd keeps alive -----
+
+# Stops a process and everything it started, children first.
+kill_tree() {
+  local child
+  for child in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$child"; done
+  kill "$1" 2>/dev/null || true
+}
+
+cmd_run() {
+  rotate_log app.log
+  log "service starting in $ROOT"
+  if ! ensure_docker; then
+    notify_once "docker" "Docker Desktop chưa chạy nên ThumbDesk chưa mở được. Bạn mở Docker Desktop; ThumbDesk sẽ tự thử lại."
+    log "Docker is not running; launchd will try again"
+    sleep 30
+    exit 1
+  fi
+  docker compose up -d --wait postgres || { log "PostgreSQL did not start"; sleep 30; exit 1; }
+
+  if needs_build; then
+    lock || { log "another build is still running"; sleep 30; exit 1; }
+    if needs_build && ! build_all; then
+      unlock
+      notify_once "build:$(head_commit)" "ThumbDesk chưa dựng được bản mới. Xem $LOGS/app.log."
+      log "build failed; waiting 5 minutes before the next try"
+      sleep 300
+      exit 1
+    fi
+    unlock
+  fi
+  pnpm db:migrate || { log "database migration failed"; sleep 60; exit 1; }
+  if [ "$(cat "$STATE/seeded-commit" 2>/dev/null)" != "$(head_commit)" ]; then
+    pnpm db:seed && head_commit > "$STATE/seeded-commit"
+  fi
+
+  # Ports held by the instance launchd just stopped are free within a few seconds.
+  local i=0
+  while { port_busy "$WEB_PORT" || port_busy "$API_PORT"; } && [ "$i" -lt 15 ]; do sleep 2; i=$((i + 1)); done
+  if port_busy "$WEB_PORT" || port_busy "$API_PORT"; then
+    notify_once "ports" "Cổng $WEB_PORT hoặc $API_PORT đang có chương trình khác dùng nên ThumbDesk chưa mở được. Nếu ThumbDesk đang chạy trong một cửa sổ Terminal, bạn bấm Ctrl+C ở đó."
+    log "port $WEB_PORT or $API_PORT is in use by another program"
+    sleep 30
+    exit 1
+  fi
+
+  APP_VERSION="$(git rev-parse --short HEAD)"
+  APP_BUILT_AT="$(cat "$STATE/built-at" 2>/dev/null || true)"
+  export APP_VERSION APP_BUILT_AT WEB_PORT API_PORT
+  : > "$STATE/notified"
+  log "starting version $APP_VERSION at $URL"
+  pnpm --filter @thumbdesk/api start &
+  local api=$!
+  pnpm --filter @thumbdesk/web start &
+  local web=$!
+  # pnpm does not pass a stop on to the program it started, so stop the whole tree.
+  trap 'kill_tree "$api"; kill_tree "$web"; exit 0' TERM INT
+  # Both parts or nothing: when one stops, stop the other and let launchd start both again.
+  while kill -0 "$api" 2>/dev/null && kill -0 "$web" 2>/dev/null; do sleep 2; done
+  log "a part of ThumbDesk stopped; restarting"
+  kill_tree "$api"; kill_tree "$web"
+  exit 1
+}
+
+# ----- update: follow the installed branch -----
+
+cmd_update() {
+  rotate_log update.log
+  local branch remote local_head
+  branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"
+  [ -n "$branch" ] && [ "$branch" != "HEAD" ] || { log "not on a branch; nothing to follow"; exit 0; }
+  # No network is normal (laptop on the road): try again next time, quietly.
+  git fetch --quiet origin "$branch" 2>/dev/null || exit 0
+  remote="$(git rev-parse FETCH_HEAD)"
+  local_head="$(head_commit)"
+
+  if [ "$remote" != "$local_head" ]; then
+    if ! git merge-base --is-ancestor "$local_head" "$remote"; then
+      # Never throw local commits away: this needs a person.
+      notify_once "diverged:$remote" "ThumbDesk không tự cập nhật được vì bản trên máy khác với bản trên GitHub. Bạn chạy lại lệnh cài đặt."
+      log "local $local_head is not behind $remote; not updating"
+      exit 0
+    fi
+    if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+      notify_once "dirty:$remote" "ThumbDesk có bản mới nhưng chưa cài, vì có file trong thư mục cài đặt đã bị sửa."
+      log "tracked files were changed by hand; not updating"
+      exit 0
+    fi
+    log "updating $(git rev-parse --short "$local_head") -> $(git rev-parse --short "$remote")"
+    git merge --ff-only --quiet FETCH_HEAD || { log "merge failed"; exit 1; }
+  fi
+
+  needs_build || exit 0
+  lock 60 || { log "another build is running; next time"; exit 0; }
+  if ! build_all; then
+    unlock
+    notify_once "build:$(head_commit)" "ThumbDesk có bản mới nhưng dựng chưa được, nên vẫn chạy bản cũ. Xem $LOGS/update.log."
+    log "build failed; the running version stays"
+    exit 1
+  fi
+  unlock
+
+  # The new files are ready. Restart when no agent is working, so no run is cut off.
+  local waited=0
+  while curl -fs "$HEALTH_URL" 2>/dev/null | grep -q '"isBusy":true'; do
+    [ "$waited" -ge "$MAX_BUSY_WAIT_SECONDS" ] && break
+    [ "$waited" -eq 0 ] && log "agents are working; waiting before the restart"
+    sleep 10; waited=$((waited + 10))
+  done
+  if is_loaded "$LABEL"; then
+    launchctl kickstart -k "$(domain)/$LABEL" >/dev/null 2>&1 || log "could not restart the service"
+  fi
+  local subject
+  subject="$(git log -1 --pretty=%s | cut -c1-80)"
+  log "installed $(git rev-parse --short HEAD): $subject"
+  notify "Đã cập nhật: $subject. Bạn tải lại trang ThumbDesk để dùng bản mới."
+}
+
+# ----- open: the ThumbDesk icon -----
+
+bridge_wanted() {
+  [ "$(env_value TEXT_PROVIDER)" = "mcp-bridge" ] && [ -n "$(env_value REAL_AGENTS)" ]
+}
+
+cmd_open() {
+  if ! is_loaded "$LABEL" && [ -f "$LAUNCH_AGENTS/$LABEL.plist" ]; then
+    launchctl bootstrap "$(domain)" "$LAUNCH_AGENTS/$LABEL.plist" >/dev/null 2>&1 || true
+  fi
+  if ! curl -fs "$HEALTH_URL" >/dev/null 2>&1; then
+    notify "ThumbDesk đang khởi động. Trình duyệt sẽ tự mở khi sẵn sàng."
+    local i=0
+    while ! curl -fs "$HEALTH_URL" >/dev/null 2>&1; do
+      if [ "$i" -ge 120 ]; then
+        osascript -e "display dialog \"ThumbDesk chưa chạy được sau 4 phút. Kiểm tra Docker Desktop đã mở chưa, rồi bấm biểu tượng ThumbDesk lần nữa. Nhật ký: $LOGS/app.log\" with title \"ThumbDesk\" buttons {\"OK\"} default button 1" >/dev/null 2>&1 || true
+        exit 1
+      fi
+      sleep 2; i=$((i + 1))
+    done
+  fi
+  open "$URL"
+  # The Claude agents answer through a Claude Code session: open one if none is answering.
+  if bridge_wanted && ! pgrep -f "wait_for_model_request" >/dev/null 2>&1; then
+    open -a Terminal "$ROOT/scripts/mac/claude-bridge.command" >/dev/null 2>&1 || true
+  fi
+}
+
+# ----- install / uninstall -----
+
+write_plist() {
+  local label="$1" command="$2" extra="$3" log_file="$4"
+  cat > "$LAUNCH_AGENTS/$label.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$label</string>
+  <key>ProgramArguments</key>
+  <array><string>/bin/bash</string><string>$BOOTSTRAP</string><string>$command</string></array>
+  <key>RunAtLoad</key><true/>
+$extra
+  <key>StandardOutPath</key><string>$LOGS/$log_file</string>
+  <key>StandardErrorPath</key><string>$LOGS/$log_file</string>
+</dict>
+</plist>
+EOF
+}
+
+# The folders of the tools the service needs, as found by the shell running the installer.
+service_path() {
+  local out="$STATE/bin" tool dir
+  for tool in node git docker; do
+    dir="$(dirname "$(command -v "$tool" 2>/dev/null || echo /usr/bin/x)")"
+    case ":$out:" in *":$dir:"*) ;; *) out="$out:$dir" ;; esac
+  done
+  printf '%s:/Applications/Docker.app/Contents/Resources/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin' "$out"
+}
+
+# launchd starts with an almost empty PATH and may start before an external disk is
+# connected, so it runs this small file from the home folder, which waits for the install
+# folder and then hands over to the script inside it.
+write_bootstrap() {
+  cat > "$BOOTSTRAP" <<EOF
+#!/bin/bash
+# Written by the ThumbDesk installer (scripts/mac/thumbdesk.sh install). Do not edit.
+export PATH="$(service_path)"
+ROOT="$ROOT"
+SCRIPT="\$ROOT/scripts/mac/thumbdesk.sh"
+waited=0
+until [ -f "\$SCRIPT" ]; do
+  case "\${1:-}" in
+    update) exit 0 ;;
+    open)
+      if [ "\$waited" -ge 20 ]; then
+        osascript -e "display dialog \"Không thấy thư mục ThumbDesk ở \$ROOT. Nếu thư mục nằm trên ổ đĩa ngoài, bạn cắm ổ đĩa rồi mở lại.\" with title \"ThumbDesk\" buttons {\"OK\"} default button 1" >/dev/null 2>&1
+        exit 1
+      fi ;;
+  esac
+  [ \$((waited % 60)) -eq 0 ] && echo "\$(date '+%Y-%m-%d %H:%M:%S') waiting for \$ROOT (is the disk connected, and may this Mac's background items read it?)"
+  sleep 5; waited=\$((waited + 5))
+done
+exec /bin/bash "\$SCRIPT" "\$@"
+EOF
+  chmod +x "$BOOTSTRAP"
+}
+
+# ThumbDesk.app: a folder macOS shows as an app. Its program is one line that calls `open`.
+write_app() {
+  local apps="/Applications" app resources iconset size
+  [ -w "$apps" ] || { apps="$HOME/Applications"; mkdir -p "$apps"; }
+  app="$apps/ThumbDesk.app"
+  resources="$app/Contents/Resources"
+  rm -rf "$app"
+  mkdir -p "$app/Contents/MacOS" "$resources"
+  cat > "$app/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>ThumbDesk</string>
+  <key>CFBundleDisplayName</key><string>ThumbDesk</string>
+  <key>CFBundleIdentifier</key><string>$LABEL.launcher</string>
+  <key>CFBundleExecutable</key><string>ThumbDesk</string>
+  <key>CFBundleIconFile</key><string>ThumbDesk</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>1.0</string>
+  <key>LSUIElement</key><true/>
+</dict>
+</plist>
+EOF
+  cat > "$app/Contents/MacOS/ThumbDesk" <<EOF
+#!/bin/bash
+exec /bin/bash "$BOOTSTRAP" open
+EOF
+  chmod +x "$app/Contents/MacOS/ThumbDesk"
+  # The icon, in the sizes macOS asks for. Without it the app still works, with a plain icon.
+  iconset="$STATE/ThumbDesk.iconset"
+  rm -rf "$iconset"; mkdir -p "$iconset"
+  for size in 16 32 128 256 512; do
+    sips -z "$size" "$size" "$ROOT/scripts/mac/icon.png" --out "$iconset/icon_${size}x${size}.png" >/dev/null 2>&1 || true
+    sips -z "$((size * 2))" "$((size * 2))" "$ROOT/scripts/mac/icon.png" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null 2>&1 || true
+  done
+  iconutil -c icns "$iconset" -o "$resources/ThumbDesk.icns" >/dev/null 2>&1 || true
+  rm -rf "$iconset"
+  touch "$app"
+  printf '%s' "$app" > "$STATE/app-path"
+}
+
+unload() {
+  launchctl bootout "$(domain)/$UPDATE_LABEL" >/dev/null 2>&1 || true
+  launchctl bootout "$(domain)/$LABEL" >/dev/null 2>&1 || true
+}
+
+cmd_install() {
+  [ "$(uname)" = "Darwin" ] || { echo "The installed form is for macOS." >&2; exit 1; }
+  [ -f "$ROOT/.env" ] || cp "$ROOT/.env.example" "$ROOT/.env"
+  mkdir -p "$LAUNCH_AGENTS"
+  unload
+  local i=0
+  while { port_busy "$WEB_PORT" || port_busy "$API_PORT"; } && [ "$i" -lt 10 ]; do sleep 1; i=$((i + 1)); done
+  if port_busy "$WEB_PORT" || port_busy "$API_PORT"; then
+    echo "Cổng $WEB_PORT hoặc $API_PORT đang bận. Nếu ThumbDesk đang chạy ở một cửa sổ Terminal khác, bạn bấm Ctrl+C ở đó rồi chạy lại lệnh cài đặt." >&2
+    exit 1
+  fi
+  if needs_build; then
+    echo "Dựng ThumbDesk (lần đầu mất khoảng một phút)"
+    build_all || { echo "Dựng ThumbDesk không thành công. Xem thông báo lỗi ở trên." >&2; exit 1; }
+  fi
+  write_bootstrap
+  write_plist "$LABEL" run "  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>20</integer>" app.log
+  write_plist "$UPDATE_LABEL" update "  <key>StartInterval</key><integer>$UPDATE_EVERY_SECONDS</integer>" update.log
+  write_app
+  launchctl bootstrap "$(domain)" "$LAUNCH_AGENTS/$LABEL.plist" || { echo "macOS không nhận dịch vụ ThumbDesk (launchctl bootstrap)." >&2; exit 1; }
+  launchctl bootstrap "$(domain)" "$LAUNCH_AGENTS/$UPDATE_LABEL.plist" || true
+  echo
+  echo "Đã cài ThumbDesk: $(cat "$STATE/app-path")"
+  echo "  Mở:        bấm biểu tượng ThumbDesk trong Applications (kéo vào Dock nếu muốn), hoặc vào $URL"
+  echo "  Chạy nền:  tự bật khi bạn đăng nhập máy, không cần giữ cửa sổ Terminal"
+  echo "  Cập nhật:  tự kiểm tra GitHub mỗi $((UPDATE_EVERY_SECONDS / 60)) phút và tự cài bản mới"
+  echo "  Nhật ký:   $LOGS"
+  cmd_open
+}
+
+cmd_uninstall() {
+  unload
+  rm -f "$LAUNCH_AGENTS/$LABEL.plist" "$LAUNCH_AGENTS/$UPDATE_LABEL.plist" "$BOOTSTRAP"
+  local app
+  app="$(cat "$STATE/app-path" 2>/dev/null || true)"
+  case "$app" in */ThumbDesk.app) rm -rf "$app" ;; esac
+  echo "Đã gỡ dịch vụ và biểu tượng ThumbDesk. Thư mục $ROOT và dữ liệu vẫn còn nguyên."
+}
+
+cmd_status() {
+  echo "Folder:   $ROOT"
+  echo "Version:  $(git rev-parse --short HEAD 2>/dev/null) · $(git log -1 --pretty=%s 2>/dev/null | cut -c1-70)"
+  echo "Built:    $(built_commit | cut -c1-7) at $(cat "$STATE/built-at" 2>/dev/null || echo '-')"
+  if is_loaded "$LABEL"; then echo "Service:  loaded"; else echo "Service:  not loaded"; fi
+  if is_loaded "$UPDATE_LABEL"; then echo "Updater:  every $((UPDATE_EVERY_SECONDS / 60)) minutes"; else echo "Updater:  not loaded"; fi
+  if curl -fs "$HEALTH_URL" >/dev/null 2>&1; then echo "App:      answering at $URL"; else echo "App:      not answering at $URL"; fi
+  echo "Logs:     $LOGS"
+}
+
+case "${1:-}" in
+  run) cmd_run ;;
+  update) cmd_update ;;
+  open) cmd_open ;;
+  install) cmd_install ;;
+  uninstall) cmd_uninstall ;;
+  status) cmd_status ;;
+  restart) launchctl kickstart -k "$(domain)/$LABEL" ;;
+  stop) launchctl bootout "$(domain)/$LABEL" ;;
+  *) sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

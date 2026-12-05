@@ -504,4 +504,16 @@ export const createExportRequestSchema = z.object({
   psdFileId: id.optional(),
 });
 
+/** What the running app is: used by the installer's updater and the "new version" notice. */
+export const healthSchema = z.object({
+  status: z.literal('ok'),
+  /** Short commit id of the installed build; "dev" when started by hand. */
+  version: z.string(),
+  /** When that build was installed, ISO 8601; null when started by hand. */
+  builtAt: z.string().nullable(),
+  /** True while an agent or a team is working, so a restart would interrupt it. */
+  isBusy: z.boolean(),
+});
+export type Health = z.infer<typeof healthSchema>;
+
 export const ApiErrorSchema = z.object({ error: z.object({ code: z.string(), message: z.string() }) });

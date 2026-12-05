@@ -13,6 +13,42 @@ the results in. ThumbDesk does not post
 to the channel: Export makes images sized and compressed for YouTube, and you upload them in
 YouTube Studio.
 
+## Install on a Mac
+
+One command installs ThumbDesk as an app and keeps it up to date. It installs what is missing
+(Homebrew, Node 22, Git, Docker Desktop), puts ThumbDesk in the folder you name (default
+`~/THUMBDESK`) and asks for no admin password of its own:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/henrydev-sudo/Thumbdesk/claude/compassionate-edison-3jiib4/scripts/setup-mac.sh -o /tmp/thumbdesk-setup.sh && bash /tmp/thumbdesk-setup.sh ~/THUMBDESK
+```
+
+After that:
+
+- **Open:** the ThumbDesk icon in Applications (drag it to the Dock), or http://localhost:5280.
+  The icon waits until the app answers, opens the browser, and opens a Claude Code window
+  for the agents when `.env` uses the MCP model bridge and none is answering.
+- **Runs in the background:** a launchd agent (`com.diginovate.thumbdesk`) starts ThumbDesk
+  at login and restarts it if it stops. No Terminal window to keep open. It starts Docker
+  Desktop when needed and waits for the install folder if that is on an external disk.
+- **Updates itself:** every 5 minutes a second agent fetches the installed branch. When there
+  are new commits it fast-forwards, installs libraries, builds, waits until no agent is
+  working (20 minutes at most), restarts the app and shows a notification. An open page shows
+  "ThumbDesk vừa được cập nhật" with a Reload button. It never updates over files changed by
+  hand in the install folder or over local commits; it tells you instead. If the build
+  fails, the old version keeps running.
+- **Version:** hover the ThumbDesk logo, or run `status` below.
+
+```bash
+bash ~/THUMBDESK/scripts/mac/thumbdesk.sh status      # version, service state, address
+bash ~/THUMBDESK/scripts/mac/thumbdesk.sh restart
+bash ~/THUMBDESK/scripts/mac/thumbdesk.sh uninstall   # removes the service and the icon, keeps the data
+```
+
+Logs are in `~/Library/Logs/ThumbDesk/` (`app.log`, `update.log`). The installed app runs
+the built web app (`vite preview`) and the API without file watching. To develop with live
+reload instead, run the setup script with `--foreground`, or follow "Run locally".
+
 ## Run locally
 
 Requires Node 22+, pnpm 10 (`corepack enable`), and PostgreSQL 16.

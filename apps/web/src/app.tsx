@@ -6,13 +6,35 @@ import { useProject, useRecentProjects } from '@/data/use-project';
 import { AppBar, Logo } from '@/components/app-bar';
 import { Button } from '@/components/ui/button';
 import { ErrorState, Skeleton } from '@/components/ui/feedback';
+import { UpdateNotice } from '@/components/update-notice';
 import { ResourcesPage } from '@/routes/resources/ResourcesPage';
 
+const RELOADED_KEY = 'thumbdesk:reloaded-for-update';
+
+/**
+ * A screen's code is fetched when the screen is first opened. After an update the files
+ * this page knows are gone, so the fetch fails: reload once to get the new page. The flag
+ * stops a reload loop when the failure has another cause.
+ */
+async function loadScreen<T>(load: () => Promise<T>): Promise<T> {
+  try {
+    const loaded = await load();
+    sessionStorage.removeItem(RELOADED_KEY);
+    return loaded;
+  } catch (error) {
+    if (!sessionStorage.getItem(RELOADED_KEY)) {
+      sessionStorage.setItem(RELOADED_KEY, '1');
+      window.location.reload();
+    }
+    throw error;
+  }
+}
+
 // The editor (Konva) and the export screen (PSD writer) are loaded when first opened.
-const DesignPage = lazy(() => import('@/routes/design/DesignPage').then((m) => ({ default: m.DesignPage })));
-const EvaluatePage = lazy(() => import('@/routes/evaluate/EvaluatePage').then((m) => ({ default: m.EvaluatePage })));
-const ExportPage = lazy(() => import('@/routes/export/ExportPage').then((m) => ({ default: m.ExportPage })));
-const StandardsPage = lazy(() => import('@/routes/standards/StandardsPage').then((m) => ({ default: m.StandardsPage })));
+const DesignPage = lazy(() => loadScreen(() => import('@/routes/design/DesignPage')).then((m) => ({ default: m.DesignPage })));
+const EvaluatePage = lazy(() => loadScreen(() => import('@/routes/evaluate/EvaluatePage')).then((m) => ({ default: m.EvaluatePage })));
+const ExportPage = lazy(() => loadScreen(() => import('@/routes/export/ExportPage')).then((m) => ({ default: m.ExportPage })));
+const StandardsPage = lazy(() => loadScreen(() => import('@/routes/standards/StandardsPage')).then((m) => ({ default: m.StandardsPage })));
 
 function ScreenSkeleton() {
   return (
@@ -101,6 +123,15 @@ function ProjectShell({ projectId, screen }: { projectId: string; screen: Screen
 }
 
 export function App() {
+  return (
+    <>
+      <Screens />
+      <UpdateNotice />
+    </>
+  );
+}
+
+function Screens() {
   const route = useRoute();
   if (route.name === 'home') return <Home />;
   if (route.name === 'standards') {

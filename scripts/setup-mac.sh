@@ -1,15 +1,27 @@
 #!/usr/bin/env bash
-# ThumbDesk: one-step setup and start on macOS.
+# ThumbDesk: one-step install on macOS.
 #
-#   bash setup-mac.sh [folder]
+#   bash setup-mac.sh [folder] [--foreground]
 #
 # Installs what is missing (Homebrew, Node 22, Git, Docker Desktop), downloads or updates
-# ThumbDesk in [folder] (default: ~/THUMBDESK), starts PostgreSQL in Docker, prepares the
-# database, starts the app and opens it in the browser. Safe to run again: it skips what is
-# already done. Stop the app with Ctrl+C; run the script again to start it next time.
+# ThumbDesk in [folder] (default: ~/THUMBDESK), starts PostgreSQL in Docker and prepares the
+# database. Then it installs ThumbDesk as an app (scripts/mac/thumbdesk.sh): a background
+# service that starts at login, an updater that follows this branch on GitHub, and a
+# ThumbDesk icon in Applications. Run once; safe to run again.
+#
+# --foreground keeps the developer way instead: the app runs in this Terminal window with
+# live reload until Ctrl+C, and nothing is installed.
 set -euo pipefail
 
-TARGET="${1:-$HOME/THUMBDESK}"
+TARGET=""
+FOREGROUND=0
+for arg in "$@"; do
+  case "$arg" in
+    --foreground) FOREGROUND=1 ;;
+    *) TARGET="$arg" ;;
+  esac
+done
+TARGET="${TARGET:-$HOME/THUMBDESK}"
 REPO_URL="https://github.com/henrydev-sudo/Thumbdesk.git"
 BRANCH="claude/compassionate-edison-3jiib4"
 export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
@@ -105,8 +117,14 @@ docker compose up -d --wait postgres
 "${PNPM[@]}" db:migrate
 "${PNPM[@]}" db:seed
 
-# 8. Start.
-step "8/8 Bật ThumbDesk"
+# 8. Install as an app, unless the developer way was asked for.
+if [ "$FOREGROUND" = "0" ]; then
+  step "8/8 Cài ThumbDesk thành ứng dụng"
+  exec /bin/bash "$TARGET/scripts/mac/thumbdesk.sh" install
+fi
+
+step "8/8 Bật ThumbDesk trong cửa sổ này"
+launchctl bootout "gui/$(id -u)/com.diginovate.thumbdesk" >/dev/null 2>&1 && echo "Đã tạm dừng dịch vụ ThumbDesk chạy nền. Bấm biểu tượng ThumbDesk để bật lại sau."
 port_busy "$WEB_PORT" && fail "Cổng $WEB_PORT đang bận. Đổi WEB_PORT trong $TARGET/.env rồi chạy lại script."
 port_busy "$API_PORT" && fail "Cổng $API_PORT đang bận. Đổi API_PORT trong $TARGET/.env (và THUMBDESK_API_URL trong .mcp.json) rồi chạy lại script."
 

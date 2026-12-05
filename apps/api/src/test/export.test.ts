@@ -137,6 +137,8 @@ test('a seeded project goes from resources to a verifiable export', async () => 
     patch: [{ op: 'updateLayer', layerId: text.id, changes: { transform: { ...text.transform, x: 90 } } }],
     summary: 'Moved the text',
   });
+  // The installed app's updater reads this: it restarts only while no agent is working.
+  assert.deepEqual((await call('GET', '/health')).json.data, { status: 'ok', version: 'dev', builtAt: null, isBusy: false });
   // Tools: a drawn shape and an area adjustment are the user's own layers, whatever the client claims.
   const base = { isVisible: true, isLocked: false, opacity: 1, transform: { x: 100, y: 80, scaleX: 1, scaleY: 1, rotation: 0 } };
   const drawn = await call<{ option: import('@thumbdesk/shared').DesignOption; event: { summary: string; actorType: string } }>('POST', `/design-options/${optionB.id}/patches`, {

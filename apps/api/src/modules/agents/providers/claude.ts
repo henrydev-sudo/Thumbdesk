@@ -7,7 +7,7 @@ import type { TextProvider, TextRequest } from './text-provider.js';
 function failureFor(error: unknown): Error {
   if (error instanceof AgentFailure) return error;
   if (error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.PermissionDeniedError) {
-    return new AgentFailure('Khoá API của Claude không dùng được. Báo người quản trị kiểm tra ANTHROPIC_API_KEY.');
+    return new AgentFailure('Khoá API của Claude không dùng được. Bạn báo người cài ThumbDesk kiểm tra khoá.');
   }
   if (error instanceof Anthropic.RateLimitError) return new AgentFailure('Claude đang giới hạn lượt gọi. Chờ một lát rồi chạy lại.');
   if (error instanceof Anthropic.BadRequestError) return new AgentFailure('Claude không nhận yêu cầu này. Chạy lại; nếu vẫn lỗi, báo người quản trị.');

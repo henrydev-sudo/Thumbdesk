@@ -1,5 +1,6 @@
 import { AGENT_META, type AgentId, type AgentRun } from '@thumbdesk/shared';
 import { Loader2, Play, RotateCcw } from 'lucide-react';
+import { StopAgentsButton } from './stop-agents-button';
 import { cn } from '@/lib/cn';
 import { Button } from './ui/button';
 import { StatusDot, type Tone } from './ui/status';
@@ -66,6 +67,7 @@ export function AgentCard({
             {status === 'working' ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : hasRun ? <RotateCcw className="h-3.5 w-3.5" aria-hidden /> : <Play className="h-3.5 w-3.5" aria-hidden />}
             {status === 'working' ? 'Working' : (runLabel ?? (hasRun ? 'Run again' : 'Run'))}
           </Button>
+          {status === 'working' && run?.status === 'running' && <StopAgentsButton projectId={run.projectId} />}
           {!canRun && disabledReason && status !== 'working' && !compact && <span className="truncate text-xs text-text-3">{disabledReason}</span>}
         </div>
       )}

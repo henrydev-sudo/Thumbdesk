@@ -29,7 +29,9 @@ async function readBody<T>(response: Response): Promise<T> {
   }
   if (!response.ok) {
     const error = (body as { error?: { code?: string; message?: string } } | null)?.error;
-    throw new ApiError((error?.code as ErrorCode | undefined) ?? 'UNKNOWN', error?.message ?? `Máy chủ trả lỗi ${response.status}.`, response.status);
+    // No error body on a 5xx: the web server could not reach the API (it is starting or restarting).
+    const fallback = response.status >= 500 ? 'ThumbDesk đang khởi động lại. Bạn chờ vài giây rồi thử lại.' : `Máy chủ trả lỗi ${response.status}.`;
+    throw new ApiError((error?.code as ErrorCode | undefined) ?? 'UNKNOWN', error?.message ?? fallback, response.status);
   }
   return (body as { data: T }).data;
 }

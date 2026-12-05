@@ -1,4 +1,4 @@
-import { ACCEPTED_IMAGE_TYPES, LAYER_KINDS, type LayerKind, type ProjectBundle, type SourceImage } from '@thumbdesk/shared';
+import { ACCEPTED_IMAGE_TYPES, CUTOUT_NOTES, LAYER_KINDS, type LayerKind, type ProjectBundle, type SourceImage } from '@thumbdesk/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { ImagePlus, Trash2, X } from 'lucide-react';
 import { useRef, useState, type DragEvent } from 'react';
@@ -100,7 +100,7 @@ function Zone({ kind, bundle, images, disabled }: { kind: LayerKind; bundle: Pro
             <li key={img.id} className="group relative aspect-[4/3] overflow-hidden rounded bg-surface-2" title={`${img.originalFileName} · ${formatBytes(img.byteSize)} · ${img.width}×${img.height}\nsha256 ${img.sha256}\nTải lên ${formatDateTime(img.uploadedAt)}`}>
               <img src={fileUrl(img.fileId)} alt={img.originalFileName} className="h-full w-full object-cover" loading="lazy" />
               <span className="absolute inset-x-0 bottom-0 truncate bg-black/60 px-1.5 py-0.5 text-[11px]">{img.originalFileName}</span>
-              {img.maskFileId && <span className="absolute left-1 top-1 rounded bg-black/70 px-1 text-[10px] text-text-2">Cut out</span>}
+              {img.maskFileId && <span className="absolute left-1 top-1 rounded bg-black/70 px-1 text-[10px] text-text-2">{CUTOUT_NOTES[img.cutoutMethod ?? 'simulated']}</span>}
               <button
                 type="button"
                 aria-label={`Remove ${img.originalFileName}`}

@@ -253,9 +253,29 @@ function canvasCanBlur(): boolean {
  */
 function blurredCopy(canvas: OffscreenCanvas, sigma: number): OffscreenCanvas {
   if (canvasCanBlur()) {
-    const out = workCanvas(canvas.width, canvas.height);
-    out.ctx.filter = `blur(${sigma}px)`;
-    out.ctx.drawImage(canvas, 0, 0);
+    // A canvas blur takes what lies outside the picture as transparent, so the edge would
+    // fade; sharp repeats the edge pixels outward. Do the same on a padded copy, then crop.
+    const pad = Math.ceil(sigma * 3) + 1;
+    const { width, height } = canvas;
+    const padded = workCanvas(width + pad * 2, height + pad * 2);
+    padded.ctx.imageSmoothingEnabled = false;
+    padded.ctx.drawImage(canvas, pad, pad);
+    const strips: Array<[number, number, number, number, number, number, number, number]> = [
+      [0, 0, width, 1, pad, 0, width, pad],
+      [0, height - 1, width, 1, pad, pad + height, width, pad],
+      [0, 0, 1, height, 0, pad, pad, height],
+      [width - 1, 0, 1, height, pad + width, pad, pad, height],
+      [0, 0, 1, 1, 0, 0, pad, pad],
+      [width - 1, 0, 1, 1, pad + width, 0, pad, pad],
+      [0, height - 1, 1, 1, 0, pad + height, pad, pad],
+      [width - 1, height - 1, 1, 1, pad + width, pad + height, pad, pad],
+    ];
+    for (const [sx, sy, sw, sh, dx, dy, dw, dh] of strips) padded.ctx.drawImage(canvas, sx, sy, sw, sh, dx, dy, dw, dh);
+    const soft = workCanvas(padded.canvas.width, padded.canvas.height);
+    soft.ctx.filter = `blur(${sigma}px)`;
+    soft.ctx.drawImage(padded.canvas, 0, 0);
+    const out = workCanvas(width, height);
+    out.ctx.drawImage(soft.canvas, -pad, -pad);
     return out.canvas;
   }
   const shrink = Math.max(1, sigma * 2);

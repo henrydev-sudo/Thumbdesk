@@ -145,7 +145,7 @@ export function TopicStandardCard({ bundle, onResearch, isResearching, canRun }:
       {isSimulated && (
         <p className="mb-2 flex items-center gap-1.5 text-xs text-text-2">
           <Dot tone="warning" />
-          Điểm giả lập. Bật research trong REAL_AGENTS để Research agent chấm bằng mô hình.
+          Điểm này là giả lập, chưa phải AI chấm thật. Bạn bấm Score again khi AI sẵn sàng; nếu điểm vẫn là giả lập, bạn báo người quản trị ThumbDesk.
         </p>
       )}
       {!standard ? (

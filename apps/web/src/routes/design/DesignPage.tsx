@@ -1,4 +1,4 @@
-import { applyPatch, clampRegion, penLine, provenanceLabel, simplifyPoints, uuidv7, type PenAnchor, type DesignDocument, type DocumentPatch, type Layer, type LayerChanges, type ProjectBundle, type Region, type SourceImage, type Transform } from '@thumbdesk/shared';
+import { applyPatch, clampRegion, penLine, provenanceLabel, simplifyPoints, uuidv7, type PenAnchor, type DesignDocument, type DocumentPatch, type Layer, type PatchOp, type LayerChanges, type ProjectBundle, type Region, type SourceImage, type Transform } from '@thumbdesk/shared';
 import { ArrowRight, Clock, Minus, Plus, Redo2, Trash2, Type, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { navigate, screenPath } from '@/lib/router';
@@ -175,36 +175,48 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
     [editor, isReadOnly],
   );
 
-  const commitTransform = (layerId: string, raw: Transform) => {
-    setLive(null);
-    const layer = doc?.layers.find((l) => l.id === layerId);
-    if (!layer) return;
+  /**
+   * What a move, resize or turn on the canvas changes on one layer. Konva reports a resize as
+   * a scale; shapes take it as a new width and height (the outline keeps its width) and text
+   * as a new font size (the PSD keeps an editable size). Null when nothing changed: Konva
+   * can report the same drag twice.
+   */
+  const transformChange = (layer: Layer, raw: Transform): { changes: LayerChanges; summary: string } | null => {
     const next: Transform = { x: round(raw.x, 1), y: round(raw.y, 1), scaleX: round(raw.scaleX, 4), scaleY: round(raw.scaleY, 4), rotation: round(raw.rotation, 1) };
     const t = layer.transform;
-    // Konva can report the same drag twice; a change that changes nothing is not a step.
-    if (next.x === round(t.x, 1) && next.y === round(t.y, 1) && next.scaleX === round(t.scaleX, 4) && next.scaleY === round(t.scaleY, 4) && next.rotation === round(t.rotation, 1)) return;
+    if (next.x === round(t.x, 1) && next.y === round(t.y, 1) && next.scaleX === round(t.scaleX, 4) && next.scaleY === round(t.scaleY, 4) && next.rotation === round(t.rotation, 1)) return null;
     if (layer.kind === 'shape' && (Math.abs(next.scaleX - t.scaleX) > 1e-4 || Math.abs(next.scaleY - t.scaleY) > 1e-4)) {
-      // Resizing a shape changes its width and height, so the outline keeps its width.
       const size = (v: number) => Math.min(4000, Math.max(1, round(v, 1)));
       const width = size((layer.width * next.scaleX) / t.scaleX);
       const height = size((layer.height * next.scaleY) / t.scaleY);
-      edit([{ op: 'updateLayer', layerId, changes: { width, height, transform: { ...next, scaleX: t.scaleX, scaleY: t.scaleY } } }], `Resized ${layer.name} to ${Math.round(width)} × ${Math.round(height)}`);
-      return;
+      return { changes: { width, height, transform: { ...next, scaleX: t.scaleX, scaleY: t.scaleY } }, summary: `Resized ${layer.name} to ${Math.round(width)} × ${Math.round(height)}` };
     }
-    if (layer.kind === 'text' && Math.abs(next.scaleY - layer.transform.scaleY) > 1e-4) {
-      // Resizing text changes the font size, so the PSD keeps an editable size instead of a scale.
-      const fontSize = Math.min(600, Math.max(4, Math.round((layer.fontSize * next.scaleY) / layer.transform.scaleY)));
-      edit([{ op: 'updateLayer', layerId, changes: { fontSize, transform: { ...next, scaleX: layer.transform.scaleX, scaleY: layer.transform.scaleY } } }], `Resized ${layer.name} to ${fontSize}px`);
-      return;
+    if (layer.kind === 'text' && Math.abs(next.scaleY - t.scaleY) > 1e-4) {
+      const fontSize = Math.min(600, Math.max(4, Math.round((layer.fontSize * next.scaleY) / t.scaleY)));
+      return { changes: { fontSize, transform: { ...next, scaleX: t.scaleX, scaleY: t.scaleY } }, summary: `Resized ${layer.name} to ${fontSize}px` };
     }
-    edit([{ op: 'updateLayer', layerId, changes: { transform: next } }], transformSummary(layer, next));
+    return { changes: { transform: next }, summary: transformSummary(layer, next) };
   };
 
-  /** A drag or a resize from the canvas. Several layers dragged together are one change. */
-  const commitMoves = (moves: LayerMove[]) => {
-    const only = moves.length === 1 ? moves[0] : undefined;
-    if (only) return commitTransform(only.layerId, only.transform);
+  /** A drag, a resize or a turn from the canvas. Several layers changed together are one step. */
+  const commitMoves = (moves: LayerMove[], kind: 'move' | 'transform') => {
     setLive(null);
+    if (kind === 'transform' || moves.length === 1) {
+      const steps = moves.flatMap((m) => {
+        const layer = doc?.layers.find((l) => l.id === m.layerId);
+        const change = layer ? transformChange(layer, m.transform) : null;
+        return layer && change ? [{ layer, ...change }] : [];
+      });
+      const first = steps[0];
+      if (!first) return;
+      const isTurn = steps.every((s) => s.changes.transform && Math.round(s.changes.transform.rotation) !== Math.round(s.layer.transform.rotation));
+      const summary = steps.length === 1 ? first.summary : isTurn ? `Rotated ${steps.length} layers` : `Resized ${steps.length} layers`;
+      edit(
+        steps.map((s): PatchOp => ({ op: 'updateLayer', layerId: s.layer.id, changes: s.changes })),
+        summary,
+      );
+      return;
+    }
     const patch = moves.flatMap((m): DocumentPatch => {
       const layer = doc?.layers.find((l) => l.id === m.layerId);
       if (!layer) return [];

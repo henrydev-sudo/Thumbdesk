@@ -276,7 +276,9 @@ Bố cục từ trái sang phải:
   - **Chọn nhiều layer:** giữ Shift rồi bấm trên ảnh, hoặc giữ Shift, Ctrl (Cmd) rồi bấm ở
     cột Layers; Ctrl+A chọn mọi layer di chuyển được. Khi chọn nhiều: kéo để dời cả nhóm,
     phím mũi tên, căn cả nhóm vào mép khung (các layer giữ khoảng cách với nhau), Duplicate,
-    ẩn hiện, khoá và xoá. Mỗi việc là một dòng lịch sử. Chưa có đổi cỡ và xoay cả nhóm.
+    ẩn hiện, khoá và xoá. Với công cụ Move, khung chọn bao cả nhóm: kéo góc để đổi cỡ cả nhóm
+    (giữ tỉ lệ, chữ đổi cỡ chữ, hình đổi rộng cao), kéo tay cầm phía trên để xoay cả nhóm
+    quanh tâm khung. Mỗi việc là một dòng lịch sử.
   - Kéo layer thì nó tự bắt dính vào mép khung và hai đường giữa, kèm đường dẫn màu nhấn;
     giữ Ctrl (hoặc Cmd) để kéo tự do.
   - Phím: mũi tên dịch 1 đơn vị, Shift + mũi tên dịch 10 (một loạt bấm liền nhau là một

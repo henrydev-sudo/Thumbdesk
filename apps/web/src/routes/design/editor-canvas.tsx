@@ -125,6 +125,7 @@ export function EditorCanvas({
   const container = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const transformer = useRef<Konva.Transformer>(null);
+  const grabbed = useRef<string | null>(null);
   const cropTransformer = useRef<Konva.Transformer>(null);
   const cropNode = useRef<Konva.Rect>(null);
   const stage = useRef<Konva.Stage>(null);
@@ -177,16 +178,20 @@ export function EditorCanvas({
   const selectedId = selectedIds.length === 1 ? (selectedIds[0] ?? null) : null;
   const selected = selectedId ? doc.layers.find((l) => l.id === selectedId) : undefined;
   const showFrame = Boolean(selected && !isPreview && tool !== 'crop' && selected.isVisible && selected.kind !== 'adjustment' && selected.kind !== 'group');
-  const canTransform = Boolean(showFrame && selected && !selected.isLocked && (tool === 'move' || (tool === 'text' && selected.kind === 'text')));
+  // Several selected layers resize and turn together, as one box, with the Move tool.
+  const groupIds = selectedIds.length > 1 && !isPreview && tool === 'move' ? doc.layers.filter((l) => selectedIds.includes(l.id) && isMovable(l)).map((l) => l.id) : [];
+  const isGroup = groupIds.length > 1;
+  const canTransform = isGroup || Boolean(showFrame && selected && !selected.isLocked && (tool === 'move' || (tool === 'text' && selected.kind === 'text')));
 
   useEffect(() => {
     const tr = transformer.current;
     if (!tr) return;
     // Matched by a function: layer ids are UUIDs that start with a digit, which a '#id' selector never matches.
-    const node = showFrame && selectedId ? stage.current?.findOne((n: Konva.Node) => n.id() === selectedId) : undefined;
-    tr.nodes(node ? [node] : []);
+    const ids = isGroup ? groupIds : showFrame && selectedId ? [selectedId] : [];
+    const nodes = ids.flatMap((id) => stage.current?.findOne((n: Konva.Node) => n.id() === id) ?? []);
+    tr.nodes(nodes);
     tr.getLayer()?.batchDraw();
-  }, [showFrame, selectedId, doc, width]);
+  }, [showFrame, selectedId, isGroup, groupIds.join(','), doc, width]);
 
   useEffect(() => {
     const tr = cropTransformer.current;
@@ -249,6 +254,17 @@ export function EditorCanvas({
   }, [tool]);
 
   const readTransform = (node: Konva.Node): Transform => ({ x: node.x(), y: node.y(), scaleX: node.scaleX(), scaleY: node.scaleY(), rotation: node.rotation() });
+
+  /** Puts the layers dragged along with the grabbed one exactly where the moves say, snapping included. */
+  const placeOthers = (moves: LayerMove[], grabbedId: string) => {
+    for (const move of moves) {
+      if (move.layerId === grabbedId) continue;
+      stage.current?.findOne((n: Konva.Node) => n.id() === move.layerId)?.position({ x: move.transform.x, y: move.transform.y });
+    }
+  };
+
+  /** Every layer in the transform box, where it is now. */
+  const transformedMoves = (): LayerMove[] => (transformer.current?.nodes() ?? []).map((node) => ({ layerId: node.id(), transform: readTransform(node) }));
 
   /** The dragged layer at its new place, and the other selected layers moved by the same amount. */
   const movesWith = (layerId: string, now: Transform): LayerMove[] => {
@@ -366,14 +382,18 @@ export function EditorCanvas({
                     draggable={interactive && selectedIds.includes(layer.id)}
                     onMouseDown={(e) => {
                       // A click on a layer that is already one of several selected keeps them all, so they can be dragged together.
+                      grabbed.current = layer.id;
                       if (e.evt.shiftKey) onSelect(layer.id, true);
                       else if (!selectedIds.includes(layer.id)) onSelect(layer.id, false);
                     }}
                     onDblClick={() => layer.kind === 'text' && onEditText(layer.id)}
+                    // With several layers in the transform box, Konva drags the others along; only the grabbed one reports.
                     onDragStart={() => {
+                      if (grabbed.current !== layer.id) return;
                       moveStart.current = new Map(doc.layers.filter((l) => selectedIds.includes(l.id) && isMovable(l)).map((l) => [l.id, l.transform]));
                     }}
                     onDragMove={(e) => {
+                      if (grabbed.current !== layer.id) return;
                       // The layer snaps to the canvas edges and centre lines; Ctrl or Cmd moves it freely.
                       if (e.evt.ctrlKey || e.evt.metaKey) {
                         setGuides(null);
@@ -382,21 +402,24 @@ export function EditorCanvas({
                         e.target.position({ x: snap.x, y: snap.y });
                         setGuides(snap.guideX === null && snap.guideY === null ? null : { x: snap.guideX, y: snap.guideY });
                       }
-                      onLive(movesWith(layer.id, readTransform(e.target)));
+                      const moves = movesWith(layer.id, readTransform(e.target));
+                      placeOthers(moves, layer.id);
+                      onLive(moves);
                     }}
                     onDragEnd={(e) => {
+                      if (grabbed.current !== layer.id) return;
                       setGuides(null);
-                      onCommit(movesWith(layer.id, readTransform(e.target)), 'move');
+                      const moves = movesWith(layer.id, readTransform(e.target));
+                      placeOthers(moves, layer.id);
+                      onCommit(moves, 'move');
                     }}
-                    onTransform={(e) => onLive([{ layerId: layer.id, transform: readTransform(e.target) }])}
-                    onTransformEnd={(e) => onCommit([{ layerId: layer.id, transform: readTransform(e.target) }], 'transform')}
                   />
                 );
               })}
               <Transformer
                 ref={transformer}
-                keepRatio={!isShape}
-                enabledAnchors={canTransform ? (isShape ? ALL_ANCHORS : CORNER_ANCHORS) : []}
+                keepRatio={isGroup || !isShape}
+                enabledAnchors={canTransform ? (isShape && !isGroup ? ALL_ANCHORS : CORNER_ANCHORS) : []}
                 rotateEnabled={canTransform}
                 borderStroke="#E040C8"
                 borderStrokeWidth={1.5}
@@ -408,6 +431,9 @@ export function EditorCanvas({
                 ignoreStroke
                 flipEnabled={false}
                 boundBoxFunc={(oldBox, newBox) => (Math.abs(newBox.width) < 8 || Math.abs(newBox.height) < 8 ? oldBox : newBox)}
+                // Every layer in the box is reported at once, so a group change is one history step.
+                onTransform={() => onLive(transformedMoves())}
+                onTransformEnd={() => onCommit(transformedMoves(), 'transform')}
               />
             </KonvaLayer>
             {selectedIds.length > 1 && !isPreview && tool !== 'crop' && (

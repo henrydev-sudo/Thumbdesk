@@ -1,0 +1,123 @@
+#!/bin/bash
+# Runs the real installer on a Mac and checks the result. Made for the macOS job in
+# .github/workflows/mac-install.yml: on a person's Mac it would replace their install.
+#
+#   test-install.sh <empty folder>
+#
+# Needs PostgreSQL on localhost:5432 with the role and database of .env.example, and a
+# `docker` on PATH. Runs with the bash 3.2 that macOS ships, like the installer.
+set -uo pipefail
+
+[ "${CI:-}" = "true" ] || { echo "This replaces the ThumbDesk installed on this Mac. It is for CI only." >&2; exit 1; }
+TARGET="${1:?folder to install into}"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SETUP="$HERE/../setup-mac.sh"
+OUT="${RUNNER_TEMP:-/tmp}"
+STATE="$HOME/.thumbdesk"
+LOGS="$HOME/Library/Logs/ThumbDesk"
+AGENTS="$HOME/Library/LaunchAgents"
+DOMAIN="gui/$(id -u)"
+LABEL="com.diginovate.thumbdesk"
+export PATH="$STATE/bin:$PATH"
+passed=0
+failed=0
+
+pass() { echo "PASS  $1"; passed=$((passed + 1)); }
+fail() { echo "FAIL  $1"; echo "::error title=Mac install::$1"; failed=$((failed + 1)); }
+check() { local name="$1"; shift; if "$@" >/dev/null 2>&1; then pass "$name"; else fail "$name"; fi; }
+wait_for() {
+  local seconds="$1" i=0; shift
+  until "$@" >/dev/null 2>&1; do
+    [ "$i" -ge "$seconds" ] && return 1
+    sleep 2; i=$((i + 2))
+  done
+}
+thumbdesk() { /bin/bash "$TARGET/scripts/mac/thumbdesk.sh" "$@"; }
+head_short() { git -C "$TARGET" rev-parse --short HEAD; }
+health_version() { curl -fs http://localhost:3001/api/health | sed -E 's/.*"version":"([^"]*)".*/\1/'; }
+runs_version() { [ "$(health_version)" = "$1" ]; }
+api_pid() { lsof -nP -t -iTCP:3001 -sTCP:LISTEN 2>/dev/null | head -1; }
+ports_free() { ! lsof -nP -iTCP:3001 -sTCP:LISTEN >/dev/null 2>&1 && ! lsof -nP -iTCP:5280 -sTCP:LISTEN >/dev/null 2>&1; }
+service_runs() { launchctl print "$DOMAIN/$LABEL" | grep -q 'state = running'; }
+dev_run_is_gone() { ! pgrep -f 'cli.mjs watch' >/dev/null 2>&1; }
+web_answers() { curl -fs http://localhost:5280 | grep -q 'id="root"'; }
+has_text() { grep -q "$1" "$2"; }
+
+echo "macOS $(sw_vers -productVersion) on $(uname -m), bash $BASH_VERSION, node $(node -v)"
+
+echo "::group::1. Install into an empty folder"
+/bin/bash "$SETUP" "$TARGET" 2>&1 | tee "$OUT/install-1.log"
+code="${PIPESTATUS[0]}"
+echo "::endgroup::"
+if [ "$code" = "0" ]; then pass "the install command finished"; else fail "the install command stopped with code $code"; fi
+HEAD_COMMIT="$(head_short)"
+check "the app answers with the installed version ($HEAD_COMMIT)" wait_for 60 runs_version "$HEAD_COMMIT"
+check "the web app answers on port 5280" web_answers
+check "the web app reaches the API" curl -fs http://localhost:5280/api/health
+check "launchd runs the service" service_runs
+check "launchd knows the updater" launchctl print "$DOMAIN/$LABEL.update"
+check "the service's launchd file is valid" plutil -lint "$AGENTS/$LABEL.plist"
+check "the updater's launchd file is valid" plutil -lint "$AGENTS/$LABEL.update.plist"
+APP="$(cat "$STATE/app-path" 2>/dev/null || true)"
+check "ThumbDesk.app exists ($APP)" test -x "$APP/Contents/MacOS/ThumbDesk"
+check "ThumbDesk.app has a valid Info.plist" plutil -lint "$APP/Contents/Info.plist"
+check "ThumbDesk.app has its icon" test -s "$APP/Contents/Resources/ThumbDesk.icns"
+check "opening ThumbDesk.app works" open "$APP"
+check "the install printed the version" has_text "Bản: *$HEAD_COMMIT" "$OUT/install-1.log"
+thumbdesk status
+
+echo "::group::2. The service comes back after its API stops"
+before="$(api_pid)"
+kill "$before"
+sleep 5
+check "the API answers again" wait_for 150 runs_version "$HEAD_COMMIT"
+after="$(api_pid)"
+if [ -n "$after" ] && [ "$after" != "$before" ]; then pass "it is a new process ($before -> $after)"; else fail "the API process did not change ($before -> $after)"; fi
+check "the web app answers again" wait_for 60 web_answers
+echo "::endgroup::"
+
+echo "::group::3. The updater installs a newer version"
+git -C "$TARGET" reset -q --hard HEAD~1
+echo "the folder is now at $(head_short), one version behind GitHub"
+before="$(api_pid)"
+: > "$LOGS/update.log"
+launchctl kickstart "$DOMAIN/$LABEL.update"
+check "the updater reports the new version" wait_for 420 has_text "installed $HEAD_COMMIT" "$LOGS/update.log"
+check "the folder is at the new version" test "$(head_short)" = "$HEAD_COMMIT"
+check "the app answers with the new version" wait_for 150 runs_version "$HEAD_COMMIT"
+after="$(api_pid)"
+if [ -n "$after" ] && [ "$after" != "$before" ]; then pass "the app was restarted ($before -> $after)"; else fail "the app was not restarted ($before -> $after)"; fi
+cat "$LOGS/update.log"
+echo "::endgroup::"
+
+echo "::group::4. Install again over an old version running in a Terminal window, with an edited file"
+thumbdesk uninstall
+check "the ports are free after uninstall" wait_for 60 ports_free
+git -C "$TARGET" reset -q --hard HEAD~1
+echo "# edited by hand" >> "$TARGET/README.md"
+(cd "$TARGET" && nohup pnpm dev > "$OUT/dev.log" 2>&1 &)
+check "the old version runs in the foreground" wait_for 180 curl -fs http://localhost:3001/api/health
+check "its web app answers" wait_for 60 curl -fs http://localhost:5280
+/bin/bash "$SETUP" "$TARGET" 2>&1 | tee "$OUT/install-2.log"
+code="${PIPESTATUS[0]}"
+if [ "$code" = "0" ]; then pass "the second install finished"; else fail "the second install stopped with code $code"; fi
+check "the edited file went into a stash" has_text "thumbdesk-setup" <(git -C "$TARGET" stash list)
+check "the install said it stopped the old version" has_text "Đã tắt bản ThumbDesk đang chạy" "$OUT/install-2.log"
+check "the folder is at the new version" test "$(head_short)" = "$HEAD_COMMIT"
+check "the old foreground run is gone" wait_for 30 dev_run_is_gone
+check "launchd runs the service" wait_for 60 service_runs
+check "the app answers with the new version" wait_for 150 runs_version "$HEAD_COMMIT"
+check "the web app answers" wait_for 60 web_answers
+echo "::endgroup::"
+
+echo "::group::Logs"
+thumbdesk status
+echo "--- app.log"; tail -n 80 "$LOGS/app.log" 2>/dev/null
+echo "--- update.log"; tail -n 40 "$LOGS/update.log" 2>/dev/null
+echo "--- dev.log"; tail -n 20 "$OUT/dev.log" 2>/dev/null
+echo "::endgroup::"
+thumbdesk uninstall
+
+echo "$passed checks passed, $failed failed"
+echo "::notice title=Mac install::$passed checks passed, $failed failed on macOS $(sw_vers -productVersion) ($(uname -m)), bash $BASH_VERSION"
+[ "$failed" = "0" ]

@@ -1,11 +1,11 @@
 import { z } from 'zod';
 
 /** Agents that have a real implementation, plus `chat` for the Design screen's chat router. */
-export const REAL_AGENT_CHOICES = ['brief', 'cutout', 'research', 'idea', 'layout', 'text', 'retouch', 'color', 'critic', 'chat'] as const;
+export const REAL_AGENT_CHOICES = ['brief', 'cutout', 'research', 'idea', 'layout', 'text', 'retouch', 'color', 'critic', 'coach', 'chat'] as const;
 export type RealAgentChoice = (typeof REAL_AGENT_CHOICES)[number];
 
 /** Real agents that call Claude through TEXT_PROVIDER (cutout calls fal.ai). */
-const CLAUDE_AGENTS: readonly RealAgentChoice[] = ['brief', 'research', 'idea', 'layout', 'text', 'retouch', 'color', 'critic', 'chat'];
+const CLAUDE_AGENTS: readonly RealAgentChoice[] = ['brief', 'research', 'idea', 'layout', 'text', 'retouch', 'color', 'critic', 'coach', 'chat'];
 
 /** An empty value in .env means "not set". */
 const optionalText = z.preprocess((v) => (v === '' ? undefined : v), z.string().min(1).optional());

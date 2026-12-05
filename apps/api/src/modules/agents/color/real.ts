@@ -64,7 +64,7 @@ export const colorAgent = defineAgent<z.infer<typeof inputSchema>, Record<string
       purpose: `color.${input.mode}`,
       system: `${SYSTEM_BASE}\nYou are the color agent. You change only the adjustment layer and text colours.`,
       images: [...images, ...benchmarks],
-      prompt: `${await describeProject(ctx)}\n\nLayers:\n${describeLayers(doc, ctx)}\n\n${task}
+      prompt: `${await describeProject(ctx, 'color')}\n\nLayers:\n${describeLayers(doc, ctx)}\n\n${task}
 The adjustment layer applies to everything under it. appliesTo: "background" puts it right above the background photo, so only the background changes and the person and props keep their light; "under_text" puts it under the text, so the whole picture changes. Brightness, contrast and saturation from -100 to 100, hue rotation from -180 to 180 degrees; null means do not touch it. Small values (under 30) usually look best. Text colours as #RRGGBB, null to keep. label: 2 to 5 English words. note: one sentence in Vietnamese.${criticNotes(input)}${userRequest(input)}`,
       schema: answerSchema,
       effort: 'medium',

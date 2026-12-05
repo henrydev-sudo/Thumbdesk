@@ -4,7 +4,7 @@ import { abTestResultsRequestSchema, startAbTestRequestSchema } from '@thumbdesk
 import { db } from '../../db/client.js';
 import { storage } from '../../deps.js';
 import { AppError, notFound } from '../../lib/app-error.js';
-import { startAgentRun } from '../agents/agents.service.js';
+import { startAgentRun, startCoachIfIdle } from '../agents/agents.service.js';
 import { findOption, type OptionRow } from '../design/design.queries.js';
 import { findFile } from '../files/files.queries.js';
 import { appendEvent } from '../history/history.service.js';
@@ -145,6 +145,8 @@ export async function saveAbTestResults(id: string, body: z.infer<typeof abTestR
       summary: `Entered the YouTube test results from YouTube Studio: watch time share ${shares.join(', ')}; ${body.winnerOptionId ? `option ${label(body.winnerOptionId)} won` : 'performed the same'}`,
     });
   });
+  // A real result is the strongest thing to learn from: the coach reads the project again.
+  await startCoachIfIdle(row.projectId, userId);
   return getAbTest(id);
 }
 

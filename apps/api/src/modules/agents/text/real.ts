@@ -48,7 +48,7 @@ export const textAgent = defineAgent<z.infer<typeof inputSchema>, Record<string,
       purpose: `text.${input.mode}`,
       system: `${SYSTEM_BASE}\nYou are the text agent. You change only text layers.`,
       images,
-      prompt: `${await describeProject(ctx)}\n\nLayers:\n${describeLayers(doc, ctx)}\n\n${task}
+      prompt: `${await describeProject(ctx, 'text')}\n\nLayers:\n${describeLayers(doc, ctx)}\n\n${task}
 Rules: change only unlocked text layers, by id; at most ${maxWords} words per layer; font size 40 to 300; colours as #RRGGBB; x and y are the layer's top-left corner; use null for anything you keep. Text is in the language of the video title. label: 2 to 5 English words saying what changed. note: one sentence in Vietnamese.${criticNotes(input)}${userRequest(input)}`,
       schema: answerSchema,
       effort: 'medium',

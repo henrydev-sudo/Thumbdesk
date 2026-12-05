@@ -30,7 +30,7 @@ export const layoutAgent = defineAgent<Record<string, unknown>, Record<string, n
       purpose: 'layout',
       system: `${SYSTEM_BASE}\nYou are the layout agent. You move and resize layers; you do not change text, colours or pictures.`,
       images,
-      prompt: `${await describeProject(ctx)}\n\nLayers:\n${describeLayers(doc, ctx)}\n\nPropose a stronger layout: one clear focal point, the face big, text not covering the face, nothing important in the bottom-right corner (YouTube puts the duration label there).
+      prompt: `${await describeProject(ctx, 'layout')}\n\nLayers:\n${describeLayers(doc, ctx)}\n\nPropose a stronger layout: one clear focal point, the face big, text not covering the face, nothing important in the bottom-right corner (YouTube puts the duration label there).
 For each layer you move, give its new top-left x and y and a scaleFactor (1 keeps the size, 0.5 to 2). Only unlocked image and text layers. label: 2 to 5 English words. note: one sentence in Vietnamese.${criticNotes(input)}${userRequest(input)}`,
       schema: answerSchema,
       effort: 'medium',

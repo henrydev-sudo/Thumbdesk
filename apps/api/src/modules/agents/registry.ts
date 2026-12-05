@@ -4,6 +4,8 @@ import { env, type RealAgentChoice } from '../../env.js';
 import type { AnyAgentHandler } from './agent-types.js';
 import { briefAgent as fakeBrief } from './brief/fake.js';
 import { briefAgent as realBrief } from './brief/real.js';
+import { coachAgent as fakeCoach } from './coach/fake.js';
+import { coachAgent as realCoach } from './coach/real.js';
 import { colorAgent as fakeColor } from './color/fake.js';
 import { colorAgent as realColor } from './color/real.js';
 import { criticAgent as fakeCritic } from './critic/fake.js';
@@ -42,6 +44,7 @@ const PAIRS: Record<ActiveAgentId, Pair> = {
   // Export and copyright do their work in code; they have no model behind them.
   export: { fake: exportAgent, real: exportAgent },
   copyright: { fake: copyrightAgent, real: copyrightAgent },
+  coach: { fake: fakeCoach, real: realCoach },
 };
 
 /** Real when REAL_AGENTS names the agent and a real implementation exists; otherwise the fake. */

@@ -6,11 +6,13 @@ import {
   type Benchmark,
   type DesignDocument,
   type Layer,
+  type LessonAgentId,
   type TextLayer,
 } from '@thumbdesk/shared';
 import { renderDocumentPng, resizePng } from '../../../lib/render/render-document.js';
 import { readFileBytes } from '../../files/files.service.js';
 import { findChannel } from '../../projects/projects.queries.js';
+import { lessonsForAgent } from '../../lessons/lessons.service.js';
 import { listIdeaReferences } from '../../projects/projects.service.js';
 import type { AgentContext } from '../agent-types.js';
 import type { ProviderImage } from '../providers/index.js';
@@ -72,8 +74,24 @@ export function describeLayers(doc: DesignDocument, ctx: AgentContext): string {
   return JSON.stringify(rows, null, 1);
 }
 
-/** Title, request, brief and channel, as the opening of every prompt. */
-export async function describeProject(ctx: AgentContext): Promise<string> {
+/**
+ * The lessons the user approved for this channel and topic, for one agent (docs/02 §8).
+ * Their ids are noted on the context so the run records which lessons shaped it.
+ */
+export async function describeLessons(ctx: AgentContext, agentId: LessonAgentId): Promise<string> {
+  const lessons = await lessonsForAgent(ctx.tx, ctx.project, agentId);
+  if (lessons.length === 0) return '';
+  for (const lesson of lessons) ctx.usedLessonIds.add(lesson.id);
+  return `Lessons from earlier thumbnails of this channel and topic, approved by the user. Follow them; only the user's request for this thumbnail outranks them:\n${lessons
+    .map((l) => `- ${l.text}`)
+    .join('\n')}`;
+}
+
+/**
+ * Title, request, brief and channel, as the opening of every prompt. With `forAgent`, the
+ * approved lessons for that agent follow; scoring agents call it without.
+ */
+export async function describeProject(ctx: AgentContext, forAgent?: LessonAgentId): Promise<string> {
   const channel = await findChannel(ctx.tx, ctx.project.channelId);
   const brief = ctx.project.brief;
   return [
@@ -87,7 +105,10 @@ export async function describeProject(ctx: AgentContext): Promise<string> {
     brief
       ? `Brief: emotion ${brief.emotion}; at most ${brief.maxWords} words of text; main colour ${brief.mainColor}; must show: ${brief.mustHave.join(', ') || 'nothing specific'}.`
       : 'Brief: not written yet.',
-  ].join('\n');
+    forAgent ? await describeLessons(ctx, forAgent) : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 /**

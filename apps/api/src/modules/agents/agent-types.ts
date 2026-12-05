@@ -20,6 +20,8 @@ export type AgentContext = {
    * proposals. Agents return a patch against it; they never write it.
    */
   document: DesignDocument | null;
+  /** Ids of the approved lessons put into this run's prompts; the service stores them on the run. */
+  usedLessonIds: Set<string>;
 };
 
 export type AgentOutcome<O> = {

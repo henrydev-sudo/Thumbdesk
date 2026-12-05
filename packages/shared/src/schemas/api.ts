@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CANVAS_HEIGHT, CANVAS_WIDTH, CRITERION_IDS, CUTOUT_METHODS, DEFAULT_YOUTUBE_OPTIONS, EXPORT_FILE_IDS, LAYER_KINDS, OPTION_LABELS, RUBRIC_TOTAL, TEAMS, TEMPLATE_STARTER_KEYS, TEXT_FONTS, YOUTUBE_IMAGE_FORMATS, YOUTUBE_IMAGE_SIZES, YOUTUBE_SIZE_TARGETS } from '../constants.js';
+import { CANVAS_HEIGHT, CANVAS_WIDTH, CRITERION_IDS, CUTOUT_METHODS, DEFAULT_YOUTUBE_OPTIONS, EXPORT_FILE_IDS, LAYER_KINDS, LESSON_AGENT_IDS, OPTION_LABELS, RUBRIC_TOTAL, TEAMS, TEMPLATE_STARTER_KEYS, TEXT_FONTS, YOUTUBE_IMAGE_FORMATS, YOUTUBE_IMAGE_SIZES, YOUTUBE_SIZE_TARGETS } from '../constants.js';
 import { activeAgentIdSchema, agentIdSchema, designDocumentSchema, documentPatchSchema } from './design-document.js';
 
 const id = z.string().min(1);
@@ -358,6 +358,53 @@ export const agentRunSchema = z.object({
   finishedAt: isoDate.nullable(),
 });
 export type AgentRun = z.infer<typeof agentRunSchema>;
+
+export const lessonScopeSchema = z.enum(['channel', 'topic']);
+export type LessonScope = z.infer<typeof lessonScopeSchema>;
+
+const lessonText = z.string().trim().min(8, 'Bài học quá ngắn. Bạn viết thành một câu rõ việc cần làm.').max(240);
+
+/**
+ * Something the AI team should do or avoid next time, for one channel or one topic. The
+ * coach agent proposes lessons from a finished thumbnail and the user keeps or discards
+ * each; the user can also write one. Kept lessons are added to the design agents' prompts.
+ */
+export const lessonSchema = z.object({
+  id,
+  scope: lessonScopeSchema,
+  /** The channel's or the topic's name, for display. */
+  scopeName: z.string(),
+  /** The agent the lesson is for; null means every design agent. */
+  agentId: z.enum(LESSON_AGENT_IDS).nullable(),
+  text: z.string(),
+  /** What it was learned from, in one sentence. Empty for a lesson the user wrote. */
+  evidence: z.string(),
+  /** Who wrote it. A lesson an agent proposed stays "agent" after the user keeps it. */
+  origin: z.enum(['agent', 'user']),
+  status: z.enum(['proposed', 'kept', 'discarded']),
+  sourceProjectId: z.string().nullable(),
+  /** Agent runs that had this lesson in their prompt, and how their proposals were decided. */
+  usedInRuns: z.number().int(),
+  keptProposals: z.number().int(),
+  discardedProposals: z.number().int(),
+  createdAt: isoDate,
+  decidedAt: isoDate.nullable(),
+});
+export type Lesson = z.infer<typeof lessonSchema>;
+
+/** The lessons that apply to a project: its channel's and its topic's. */
+export const projectLessonsSchema = z.object({
+  /** Kept and in use, newest first. */
+  inUse: z.array(lessonSchema),
+  /** Proposed by the coach and waiting for the user's decision. */
+  proposed: z.array(lessonSchema),
+  /** The scopes a new lesson can be written for; `topic` is missing when the project has no topic. */
+  scopes: z.array(z.object({ scope: lessonScopeSchema, name: z.string() })),
+});
+export type ProjectLessons = z.infer<typeof projectLessonsSchema>;
+
+export const createLessonRequestSchema = z.object({ scope: lessonScopeSchema, agentId: z.enum(LESSON_AGENT_IDS).nullable().default(null), text: lessonText });
+export const decideLessonRequestSchema = z.object({ decision: z.enum(['kept', 'discarded']) });
 
 export const teamIdSchema = z.enum(Object.keys(TEAMS) as [keyof typeof TEAMS, ...Array<keyof typeof TEAMS>]);
 

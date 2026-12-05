@@ -15,6 +15,7 @@ import type {
   ReferenceIdea,
   StandardCriterion,
   TemplateLayout,
+  LessonAgentId,
   YoutubeImageOptions,
 } from '@thumbdesk/shared';
 import { DEFAULT_YOUTUBE_OPTIONS, LAYER_KINDS, OPTION_LABELS } from '@thumbdesk/shared';
@@ -273,6 +274,8 @@ export const agentRuns = pgTable(
     decision: text('decision', { enum: ['kept', 'discarded'] }),
     decidedBy: uuid('decided_by').references(() => users.id),
     errorMessage: text('error_message'),
+    /** The approved lessons this run had in its prompt (docs/02 §8). */
+    lessonIds: jsonb('lesson_ids').$type<string[]>().notNull().default([]),
     startedAt: ts('started_at'),
     finishedAt: ts('finished_at'),
   },
@@ -280,6 +283,36 @@ export const agentRuns = pgTable(
     // One agent at a time per project (docs/02-ai-agents.md section 3).
     uniqueIndex('agent_runs_one_running').on(t.projectId).where(sql`${t.status} = 'running'`),
     index('agent_runs_project_idx').on(t.projectId, t.agentId),
+  ],
+);
+
+/**
+ * Lessons for the AI team, for one channel or one topic. The coach agent proposes them and
+ * the user decides (trust rule 4); `origin` is never changed (trust rule 3). A lesson is
+ * retired with `deleted_at`, never edited.
+ */
+export const agentLessons = pgTable(
+  'agent_lessons',
+  {
+    ...audit,
+    channelId: uuid('channel_id').references(() => channels.id),
+    standardId: uuid('standard_id').references(() => standards.id),
+    agentId: text('agent_id').$type<LessonAgentId>(),
+    text: text('text').notNull(),
+    evidence: text('evidence').notNull().default(''),
+    origin: text('origin', { enum: ['agent', 'user'] }).notNull(),
+    status: text('status', { enum: ['proposed', 'kept', 'discarded'] }).notNull(),
+    decidedBy: uuid('decided_by').references(() => users.id),
+    decidedAt: ts('decided_at'),
+    sourceProjectId: uuid('source_project_id').references(() => projects.id),
+    sourceRunId: uuid('source_run_id').references(() => agentRuns.id),
+    deletedAt: ts('deleted_at'),
+  },
+  (t) => [
+    // A lesson belongs to a channel or to a topic, never both and never neither.
+    check('agent_lessons_one_scope', sql`(${t.channelId} is null) <> (${t.standardId} is null)`),
+    index('agent_lessons_channel_idx').on(t.channelId),
+    index('agent_lessons_standard_idx').on(t.standardId),
   ],
 );
 

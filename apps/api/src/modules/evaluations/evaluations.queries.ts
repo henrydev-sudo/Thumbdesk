@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { DbOrTx } from '../../db/client.js';
 import { agentRuns, evaluations } from '../../db/schema.js';
 
@@ -7,6 +7,11 @@ export type EvaluationRow = typeof evaluations.$inferSelect;
 export async function findLatestEvaluation(db: DbOrTx, optionId: string): Promise<EvaluationRow | undefined> {
   const [row] = await db.select().from(evaluations).where(eq(evaluations.optionId, optionId)).orderBy(desc(evaluations.createdAt)).limit(1);
   return row;
+}
+
+/** Every score of an option, oldest first. */
+export async function findOptionEvaluations(db: DbOrTx, optionId: string): Promise<EvaluationRow[]> {
+  return db.select().from(evaluations).where(eq(evaluations.optionId, optionId)).orderBy(asc(evaluations.createdAt));
 }
 
 export async function findLatestEvaluationForVersion(db: DbOrTx, optionId: string, documentVersion: number): Promise<EvaluationRow | undefined> {

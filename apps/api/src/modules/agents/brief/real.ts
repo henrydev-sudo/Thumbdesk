@@ -25,7 +25,7 @@ export const briefAgent = defineAgent<Record<string, unknown>, Brief, Brief>({
     const answer = await getTextProvider().generate({
       purpose: 'brief',
       system: `${SYSTEM_BASE}\nYou are the brief agent. You turn the user's free-text request into a short design brief.`,
-      prompt: `${await describeProject(ctx)}\n\nWrite the brief:
+      prompt: `${await describeProject(ctx, 'brief')}\n\nWrite the brief:
 - emotion: one English word for the feeling the thumbnail must show (e.g. surprised, curious, scared, happy).
 - maxWords: the most words of text on the thumbnail, 1 to 10; use what the user asked for in the request, else the limit of the channel design identity when one is saved, else 3.
 - mainColor: one English colour name.

@@ -67,7 +67,8 @@ type DesignDocument = { width: 1280; height: 720; layers: Layer[] }; // layers[0
 | `idea_references` | `project_id`, `file_id`, `learn_note` (có thể trống), `youtube_video_id`, `title`, `channel_title`, `idea` (jsonb: bảng ý tưởng Idea agent đọc) | Mẫu ý tưởng. Điểm theo 8 tiêu chí nằm ở `benchmarks` (`source = 'idea'`, `idea_reference_id`) |
 | `design_options` | `project_id`, `label` (`A` \| `B` \| `C`), `document` (jsonb), `document_version` | Ba phương án |
 | `design_events` | `option_id`, `seq`, `actor_type` (`user` \| `agent`), `actor_user_id`, `agent_id`, `action`, `summary`, `patch` (jsonb), `approved_by`, `prev_hash`, `hash` | Chỉ thêm, không sửa, không xoá |
-| `agent_runs` | `project_id`, `agent_id`, `status` (`idle` \| `running` \| `done` \| `failed`), `input` (jsonb), `output` (jsonb), `proposal` (jsonb), `decision` (`kept` \| `discarded`), `decided_by`, `error_message`, `started_at`, `finished_at` | Mỗi lần agent chạy |
+| `agent_runs` | `project_id`, `agent_id`, `status` (`idle` \| `running` \| `done` \| `failed`), `input` (jsonb), `output` (jsonb), `proposal` (jsonb), `decision` (`kept` \| `discarded`), `decided_by`, `error_message`, `started_at`, `finished_at`, `lesson_ids` (jsonb: các bài học có trong prompt của lần chạy) | Mỗi lần agent chạy |
+| `agent_lessons` | `channel_id` hoặc `standard_id` (đúng một trong hai, có ràng buộc trong cơ sở dữ liệu), `agent_id` (null là mọi agent thiết kế), `text`, `evidence`, `origin` (`agent` \| `user`), `status` (`proposed` \| `kept` \| `discarded`), `decided_by`, `decided_at`, `source_project_id`, `source_run_id`, `deleted_at` | Bài học của vòng học (`docs/02`, mục 8). Chỉ bài `kept` chưa cho nghỉ mới vào prompt. Không sửa nội dung; cho nghỉ bằng xoá mềm |
 | `evaluations` | `option_id`, `document_version`, `rubric_version`, `standard_version_id`, `criteria` (jsonb), `total` | Mỗi lần chấm là một dòng mới. Điểm chỉ còn hiệu lực khi `document_version` và `standard_version_id` khớp với hiện tại |
 | `ab_tests` | `project_id`, `method` (`take_turns` \| `youtube_test`), `option_a_id`, `option_b_id`, `option_c_id`, `duration_days`, `status`, `is_simulated`, `started_at`, `finished_at`, `winner_option_id`, `results_entered_at` | |
 | `ab_test_arms` | `ab_test_id`, `option_id`, `image_file_id`, `watch_time_share_bp`, `impressions`, `ctr_bp` | YouTube test: ảnh cho từng phương án và kết quả người dùng nhập |
@@ -128,6 +129,17 @@ qua Zod. Tiền tố `/api`.
 | GET | `/agent-runs/:id` | Trạng thái và kết quả |
 | POST | `/agent-runs/:id/decision` | `{ decision: 'kept' \| 'discarded' }`; `kept` áp patch và ghi lịch sử |
 | POST | `/projects/:id/chat` | `{ message }` → chọn agent, tạo một lần chạy |
+
+**Bài học**
+
+| Phương thức | Đường dẫn | Việc |
+|---|---|---|
+| GET | `/projects/:id/lessons` | Bài học của kênh và chủ đề của dự án: `inUse`, `proposed`, và `scopes` (nơi có thể thêm bài học). Mỗi bài kèm số lần dùng, số đề xuất được giữ và bị bỏ |
+| POST | `/projects/:id/lessons` | Người dùng tự viết: `{ scope: 'channel' \| 'topic', agentId?, text }` (8–240 ký tự); dùng ngay; đủ 30 bài trả 409 |
+| POST | `/lessons/:id/decision` | `{ decision: 'kept' \| 'discarded' }` cho bài coach đề xuất; đã quyết rồi trả 409 `PROPOSAL_ALREADY_DECIDED` |
+| DELETE | `/lessons/:id` | Cho một bài học nghỉ (xoá mềm) |
+
+Coach agent chạy qua `POST /projects/:id/agent-runs` với `{ agentId: 'coach' }`.
 
 **Thiết kế**
 

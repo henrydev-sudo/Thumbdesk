@@ -330,6 +330,24 @@ kèm tên file zip. Ảnh cho YouTube tải riêng được từng file ở th�
 Bỏ chọn PSD thì hiện cảnh báo vàng: thiếu file này thì không chứng minh được quá trình
 thiết kế theo layer. Đổi lựa chọn sau khi xuất thì phải xuất lại.
 
+**Lessons for next time** (anh Henry yêu cầu vòng học cho agent, 12/2026; đây là bảng
+duyệt bài học, không phải màn cấu hình agent mà `CLAUDE.md` cấm): sau khi xuất, Coach agent
+đọc lại hồ sơ của thumbnail và đề xuất bài học cho kênh hoặc chủ đề. Bảng nằm trên danh
+sách file khi đã có bản xuất, và ở cuối trang khi chưa có; cũng có ở cột AI team của màn
+Resources để người dùng thấy AI đang làm theo bài học nào trước khi tạo.
+
+- **Waiting for you:** bài học coach đề xuất, kèm lý do, dành cho agent nào, của kênh hay
+  chủ đề; nút Keep lesson và Discard.
+- **In use:** bài học đang được đưa cho agent, ghi ai viết (You, hoặc AI · Coach agent,
+  approved by you), đã dùng trong bao nhiêu lần chạy, bao nhiêu đề xuất được giữ, bị bỏ;
+  nút cho nghỉ.
+- **Write a lesson:** người dùng tự viết một câu, chọn kênh hay chủ đề và agent.
+- Nút "Learn from this thumbnail" chạy lại Coach agent.
+- Trạng thái: đang tải (khung xương), trống (một câu và ô viết bài học), lỗi (lý do và
+  Retry), coach giả lập hoặc chưa có gì để học (nói rõ lý do).
+
+Cách vòng học hoạt động: `docs/02-ai-agents.md`, mục 8.
+
 **Nghiệm thu:** xem `docs/04-psd-export.md`, mục 7.
 
 ## 7. Dữ liệu mẫu trong bản thử

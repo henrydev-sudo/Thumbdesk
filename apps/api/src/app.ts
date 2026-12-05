@@ -10,6 +10,7 @@ import { evaluationsRoutes } from './modules/evaluations/evaluations.routes.js';
 import { exportsRoutes } from './modules/exports/exports.routes.js';
 import { filesRoutes } from './modules/files/files.routes.js';
 import { aiGatewayRoutes, mcpEndpoint } from './modules/ai-gateway/ai-gateway.routes.js';
+import { lessonsRoutes } from './modules/lessons/lessons.routes.js';
 import { projectsRoutes } from './modules/projects/projects.routes.js';
 import { resourcesRoutes } from './modules/resources/resources.routes.js';
 import { standardsRoutes } from './modules/standards/standards.routes.js';
@@ -49,6 +50,7 @@ export async function buildApp(options: { logger?: boolean } = {}): Promise<Fast
       await api.register(evaluationsRoutes);
       await api.register(abTestsRoutes);
       await api.register(exportsRoutes);
+      await api.register(lessonsRoutes);
       await api.register(aiGatewayRoutes);
     },
     { prefix: '/api' },

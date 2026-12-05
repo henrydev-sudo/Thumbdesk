@@ -9,6 +9,7 @@ import { latestRun, useAgentState } from '@/data/use-agent-state';
 import { useEvaluations } from '@/data/use-evaluations';
 import { useProjectEvents } from '@/data/use-project-actions';
 import { AgentCard, agentStatus } from '@/components/agent-card';
+import { LessonsPanel } from '@/components/lessons-panel';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Banner, Skeleton } from '@/components/ui/feedback';
@@ -121,6 +122,7 @@ export function ExportPage({ bundle }: { bundle: ProjectBundle }) {
 
   const state = agentState.data;
   const exportTeam = state?.activeTeamRun?.team === 'export' ? state.activeTeamRun : null;
+  const hasExport = exp?.status === 'active';
   const primaryLabel = isExporting ? (step ?? 'Exporting…') : isExported ? `Export again · ${sizeLabel}` : `Export ${selected.size} files · ${sizeLabel}`;
 
   return (
@@ -182,6 +184,9 @@ export function ExportPage({ bundle }: { bundle: ProjectBundle }) {
         )}
         {exp?.status === 'active' && isExportCurrent && !isSameChoice && <Banner tone="info">Lựa chọn đã đổi sau lần xuất trước. Bạn bấm xuất lại để có bộ file mới.</Banner>}
       </div>
+
+      {/* Once the files are out, the lessons are the next thing to look at; before that they wait at the bottom. */}
+      {hasExport && <LessonsPanel projectId={projectId} state={state} isBusy={isBusy} withCoach className="mx-6 mt-3" />}
 
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,340px)_minmax(0,1fr)_minmax(0,1fr)] gap-4 p-6">
         <div className="space-y-4">
@@ -287,6 +292,7 @@ export function ExportPage({ bundle }: { bundle: ProjectBundle }) {
 
         <InsidePsd plan={plan} options={psdOptions} onOptions={setPsdOptions} isDisabled={isBusy || !selected.has('psd')} />
       </div>
+      {!hasExport && <LessonsPanel projectId={projectId} state={state} isBusy={isBusy} withCoach className="mx-6 mb-6" />}
     </div>
   );
 }

@@ -75,7 +75,7 @@ export const ideaAgent = defineAgent<Record<string, unknown>, { optionIds?: stri
   async prepare(input, ctx) {
     const ideaReferenceId = readReferenceId(input);
     if (ideaReferenceId) return { step: 'learn', ideaReferenceId, idea: await readIdeaWithModel(ctx, await requireReference(ctx, ideaReferenceId)) };
-    const project = await describeProject(ctx);
+    const project = await describeProject(ctx, 'idea');
     const notes = await describeIdeaNotes(ctx);
     const benchmarks = await benchmarkImages(ctx);
     const identity = (await findChannel(ctx.tx, ctx.project.channelId))?.identity ?? null;

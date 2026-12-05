@@ -12,6 +12,7 @@ export const ACTIVE_AGENT_IDS = [
   'test',
   'export',
   'copyright',
+  'coach',
 ] as const;
 
 /**
@@ -47,6 +48,7 @@ export const AGENT_META: Record<AgentId, { label: string; job: string }> = {
   test: { label: 'Test agent', job: 'Chuẩn bị ảnh cho YouTube test. Take turns đang là mô phỏng.' },
   export: { label: 'Export agent', job: 'Đóng gói file, dựng PSD theo layer, kiểm tra kích thước.' },
   copyright: { label: 'Copyright agent', job: 'Lập hồ sơ: lịch sử, nguồn từng layer, tuyên bố sở hữu.' },
+  coach: { label: 'Coach agent', job: 'Rút bài học từ thumbnail vừa làm: đề xuất nào bạn giữ, bỏ, điểm nào yếu. Bạn duyệt từng bài học.' },
   upload: { label: 'Upload agent', job: 'Đã gỡ khỏi phần mềm. Chỉ còn trong lịch sử cũ.' },
 };
 
@@ -59,6 +61,22 @@ export const TEAMS = {
 } as const satisfies Record<string, readonly ActiveAgentId[]>;
 
 export type TeamId = keyof typeof TEAMS;
+
+/**
+ * Agents that read the lessons the user approved (docs/02 §8): the ones whose model decides
+ * something about the design. Scoring agents (critic, research) never read lessons: what a
+ * score means is set by the topic standard and its versions, so a score stays comparable.
+ * Retouch is not here because its model only finds the face; code does the rest.
+ */
+export const LESSON_AGENT_IDS = ['brief', 'idea', 'layout', 'text', 'color'] as const satisfies readonly ActiveAgentId[];
+export type LessonAgentId = (typeof LESSON_AGENT_IDS)[number];
+
+/** Most lessons one prompt carries, newest first, so prompts stay short. */
+export const MAX_LESSONS_IN_PROMPT = 12;
+/** Most lessons the coach proposes from one thumbnail. */
+export const MAX_LESSONS_PER_RUN = 5;
+/** Most lessons in use for one channel or one topic; the user retires old ones to add more. */
+export const MAX_LESSONS_PER_SCOPE = 30;
 
 /**
  * The zones a source picture is uploaded into. `graphic` is a ready-made piece (a logo, a

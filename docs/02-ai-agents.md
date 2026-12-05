@@ -18,6 +18,7 @@ Mười ba agent, mỗi agent một việc. Người dùng chỉ đưa yêu cầ
 | `test` | 3 | Chạy A/B test: chuẩn bị ảnh cho YouTube test, hoặc chạy Take turns | 2–3 phương án, cách test | ảnh JPG cho YouTube Studio, hoặc kết quả theo ngày | Nhập kết quả, chọn bản thắng |
 | `export` | 4 | Dựng ảnh cho YouTube (nén vừa mức dung lượng), PNG, PSD, đóng zip | thiết kế đã duyệt, tuỳ chọn | bộ file + sha256 | Bấm Export |
 | `copyright` | 4 | Lập hồ sơ | lịch sử, nguồn layer, mẫu ý tưởng | PDF lịch sử, tuyên bố sở hữu, ghi chú tham khảo, `manifest.json` | Không |
+| `coach` | 1, 4 | Rút bài học từ thumbnail vừa làm (mục 8) | hồ sơ của dự án: đề xuất được giữ hay bỏ, chỗ người dùng tự sửa, điểm thật, kết quả A/B thật | tối đa 5 bài học đề xuất cho kênh hoặc chủ đề | Keep lesson / Discard |
 
 ## 2. Hai loại agent
 
@@ -36,7 +37,7 @@ type Proposal = {
 Giao diện hiện xem trước, người dùng Keep hoặc Discard. Cả hai quyết định đều ghi vào
 `design_events`.
 
-**Agent thực thi** (`brief`, `cutout`, `research`, `test`, `export`, `copyright`): làm
+**Agent thực thi** (`brief`, `cutout`, `research`, `test`, `export`, `copyright`, `coach`): làm
 việc rồi trả kết quả. Không đụng vào thiết kế. Việc có tác động ra ngoài (`test` đổi
 thumbnail trên kênh) chỉ chạy khi người dùng bấm nút.
 
@@ -64,7 +65,7 @@ idle → running → done
 | Create with AI (bước 1) | brief → cutout → research → idea | 3 phương án |
 | Run the whole team (bước 2) | text → retouch → color → critic | 1 đề xuất gộp, duyệt một lần |
 | Fix everything with AI (bước 3) | layout → retouch → text → color, chỉ agent nào có tiêu chí chưa đạt | 1 đề xuất gộp; giữ thì chấm lại |
-| Export (bước 4) | export → copyright | file zip |
+| Export (bước 4) | export → copyright, rồi coach chạy riêng | file zip; bài học đề xuất chờ duyệt |
 
 Tiêu chí nào thuộc agent nào: One clear focal point → layout; Face and emotion → retouch;
 Readable at phone size và Makes you curious → text; Contrast và Different from competitors →
@@ -140,3 +141,64 @@ giả bằng agent thật mà không đổi giao diện.
   lỗi, điểm ảnh tham chiếu cũ giữ nguyên và đội vẫn làm tiếp các bước sau. Dự án chưa chọn
   chủ đề hoặc chủ đề chưa có ảnh thì research xong ngay và nói rõ lý do.
 - Mọi thứ agent tạo ra mang `provenance.origin = 'agent'` và `agentId`. Không đổi được.
+
+## 8. Vòng học: agent học và cập nhật thế nào
+
+**Agent không được huấn luyện.** Không có bước fine-tune nào, mô hình không đổi sau mỗi
+thumbnail. Mỗi agent là một bản hướng dẫn cố định trong code (`<agent>/real.ts`) cộng với
+dữ liệu của dự án đưa vào lúc chạy; code kiểm tra từng giá trị mô hình trả về, rồi người
+dùng giữ hoặc bỏ. Vì vậy agent chỉ "giỏi lên" qua những gì phần mềm lưu lại và đưa vào lần
+sau. Có năm nguồn, mỗi nguồn đều do người dùng quyết định:
+
+| Nguồn | Lưu ở đâu | Agent nào đọc | Ai cập nhật |
+|---|---|---|---|
+| Tiêu chuẩn của chủ đề (8 tiêu chí, điểm tối đa, khi nào đủ điểm, khi nào điểm thấp) | `standard_versions`, có phiên bản | critic, research; các agent sửa nhận điểm và lý do | Người dùng, ở trang Standards |
+| Ảnh tham chiếu kèm kết quả thật | `standard_references`, `benchmarks` | research chấm; critic dùng làm mốc | Người dùng |
+| Nhận diện của kênh | `channels.identity` | mọi agent thiết kế | Người dùng |
+| Mẫu thiết kế, mẫu ý tưởng | `standard_templates`, `idea_references` | idea (và layout, text, color dưới dạng chữ) | Người dùng |
+| **Bài học** | `agent_lessons` | brief, idea, layout, text, color | Coach agent đề xuất, người dùng duyệt; hoặc người dùng tự viết |
+
+**Vòng lặp:**
+
+1. Làm thumbnail như thường lệ. Mọi quyết định đã nằm sẵn trong dữ liệu: đề xuất nào được
+   giữ hay bỏ (`agent_runs.decision`), người dùng tự sửa gì (`design_events`), điểm của
+   critic, kết quả A/B.
+2. Coach agent đọc hồ sơ đó (`coach/project-record.ts`) và đề xuất tối đa 5 bài học
+   (`MAX_LESSONS_PER_RUN`). Coach chạy tự động sau khi đội Export xong và sau khi người
+   dùng nhập kết quả YouTube test thật; chạy tay bằng nút "Learn from this thumbnail".
+   Hồ sơ chỉ gồm tín hiệu thật: điểm giả lập và A/B giả lập bị bỏ ra. Không có tín hiệu
+   nào thì coach dừng với lời giải thích và không gọi mô hình.
+3. Mỗi bài học là một câu, thuộc **đúng một** kênh hoặc một chủ đề, dành cho một agent
+   hoặc cho mọi agent thiết kế, kèm bằng chứng ("Vì: …"). Bài học ở trạng thái `proposed`
+   chưa được agent nào đọc.
+4. Người dùng bấm **Keep lesson** hoặc **Discard** ở bảng Lessons (màn Export và cột AI
+   team của màn Resources). Cả hai quyết định đều ghi vào lịch sử của dự án
+   (`lesson_decided`). Người dùng cũng tự viết được bài học (`origin = 'user'`).
+5. Từ lần chạy sau, bài học đã giữ của kênh và chủ đề được nối vào prompt của agent đó
+   (`describeLessons`, tối đa 12 bài mới nhất, `MAX_LESSONS_IN_PROMPT`). Yêu cầu của người
+   dùng cho thumbnail đang làm luôn đứng trên bài học.
+6. Mỗi lần chạy ghi lại bài học nào đã có trong prompt (`agent_runs.lesson_ids`). Bảng
+   Lessons đếm cho từng bài: dùng trong bao nhiêu lần chạy, bao nhiêu đề xuất được giữ, bao
+   nhiêu bị bỏ. Coach thấy đề xuất nào có bài học nào trong prompt và được giữ hay bỏ, cùng
+   các bài học đang dùng, đang chờ và đã bị từ chối, để không đề xuất lại. Bài học không còn đúng thì người dùng cho nghỉ (xoá mềm).
+
+**Ràng buộc của vòng học:**
+
+- Agent đề xuất, người quyết định: coach không bao giờ tự bật một bài học.
+- Nguồn gốc không đổi: bài học của coach luôn là `origin = 'agent'`; giữ rồi thì hiện
+  "AI · Coach agent, approved by you". Bài học không sửa được, chỉ cho nghỉ rồi viết bài mới.
+- Agent chấm điểm (`critic`, `research`) không đọc bài học, để điểm của các thumbnail so
+  được với nhau. Muốn đổi cách chấm thì sửa tiêu chuẩn của chủ đề, có phiên bản.
+- `retouch` không đọc bài học vì mô hình của nó chỉ tìm khuôn mặt, phần còn lại do code làm.
+- Mỗi kênh hoặc chủ đề giữ tối đa 30 bài học (`MAX_LESSONS_PER_SCOPE`); đầy thì trả 409.
+- Coach giả không đề xuất gì và nói rõ là cần mô hình thật.
+
+**Agent chưa có** (chưa xây, cần anh Henry duyệt trước khi làm):
+
+| Agent | Việc | Hiện nay |
+|---|---|---|
+| Analytics | Lấy CTR và lượt hiển thị thật sau khi đăng, đưa vào vòng học | Người dùng nhập tay kết quả YouTube test |
+| Generate | Sinh nền hoặc chi tiết còn thiếu | Chỉ dùng ảnh người dùng tải lên |
+| Compliance | Soát chính sách YouTube, logo và thương hiệu trong ảnh | Người dùng tự soát |
+| Variation | Từ bản đã duyệt, làm 2–3 biến thể để test | Người dùng chọn trong các phương án có sẵn |
+| Localization | Chữ trên thumbnail cho ngôn ngữ khác | Chưa có |

@@ -245,6 +245,12 @@ test('a seeded project goes from resources to a verifiable export', async () => 
   assert.equal(started.status, 202);
   await waitIdle(pid);
   const exp = (await call<import('@thumbdesk/shared').Export>('GET', `/exports/${started.json.data.export.id}`)).json.data;
+  // The learning loop starts by itself once the files are ready (docs/02 §8). Without a real
+  // model the coach proposes nothing and says so; it never invents a lesson.
+  const coach = (await call<import('@thumbdesk/shared').AgentState>('GET', `/projects/${pid}/agent-state`)).json.data.latest.find((r) => r.agentId === 'coach');
+  assert.equal(coach?.status, 'done', 'the coach ran after the export');
+  assert.match(coach?.resultNote ?? '', /chưa nối AI thật/);
+  assert.deepEqual((await call<import('@thumbdesk/shared').ProjectLessons>('GET', `/projects/${pid}/lessons`)).json.data.proposed, []);
   assert.equal(exp.status, 'active', exp.errorMessage ?? '');
   const zipRes = await app.inject({ method: 'GET', url: `/api/exports/${exp.id}/download` });
   const entries = readZip(zipRes.rawPayload);

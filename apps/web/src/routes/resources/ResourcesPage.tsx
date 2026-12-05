@@ -5,6 +5,7 @@ import { errorMessage } from '@/lib/api';
 import { navigate, screenPath } from '@/lib/router';
 import { latestRun, useAgentState, useRunAgent, useRunTeam } from '@/data/use-agent-state';
 import { AgentCard, agentStatus } from '@/components/agent-card';
+import { LessonsPanel } from '@/components/lessons-panel';
 import { Button } from '@/components/ui/button';
 import { Banner, SkeletonRows } from '@/components/ui/feedback';
 import { DescribeCard, draftChanges, savedDraft, type DescribeDraft } from './describe-card';
@@ -139,6 +140,7 @@ export function ResourcesPage({ bundle }: { bundle: ProjectBundle }) {
             );
           })
         )}
+        <LessonsPanel projectId={projectId} state={state} isBusy={isBusy} className="p-3" />
         <p className="text-xs text-text-2">
           {failedTeamAgent ? `Dừng ở ${AGENT_META[failedTeamAgent].label}. Bạn sửa rồi chạy lại.` : hasOptions && doneCount === STEP_AGENTS.length && !isBusy ? 'Cả đội đã xong. Bạn chỉ cần mở 3 phương án và chọn.' : `${doneCount} of ${STEP_AGENTS.length} agents done`}
         </p>

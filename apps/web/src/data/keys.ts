@@ -14,4 +14,5 @@ export const keys = {
   latestExport: (projectId: string) => ['p', projectId, 'export'] as const,
   humanWork: (projectId: string) => ['p', projectId, 'human-work'] as const,
   projectEvents: (projectId: string) => ['p', projectId, 'events'] as const,
+  lessons: (projectId: string) => ['p', projectId, 'lessons'] as const,
 };

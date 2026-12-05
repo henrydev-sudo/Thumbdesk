@@ -99,7 +99,7 @@ function isProposalAgent(agentId: AgentId): boolean {
   return (PROPOSAL_AGENT_IDS as readonly AgentId[]).includes(agentId);
 }
 
-async function buildContext(tx: DbOrTx, run: AgentRunRow, userId: string, document: DesignDocument | undefined): Promise<AgentContext> {
+async function buildContext(tx: DbOrTx, run: AgentRunRow, userId: string, document: DesignDocument | undefined, usedLessonIds: Set<string>): Promise<AgentContext> {
   const project = await requireProject(tx, run.projectId);
   const option = run.optionId ? ((await findOption(tx, run.optionId)) ?? null) : null;
   const [sourceImages, benchmarks] = await Promise.all([listSourceImages(tx, run.projectId), listBenchmarks(tx, run.projectId)]);
@@ -115,6 +115,7 @@ async function buildContext(tx: DbOrTx, run: AgentRunRow, userId: string, docume
     benchmarks,
     option,
     document: doc ? (structuredClone(doc) as DesignDocument) : null,
+    usedLessonIds,
   };
 }
 
@@ -129,8 +130,10 @@ async function executeRun(runId: string, userId: string, document?: DesignDocume
     const input = handler.inputSchema.parse(started.input);
     let prepared: unknown;
     let preparedVersion: number | undefined;
+    // Filled while the prompts are built, in prepare or in run.
+    const usedLessonIds = new Set<string>();
     if (handler.prepare) {
-      const readCtx = await buildContext(db, started, userId, document);
+      const readCtx = await buildContext(db, started, userId, document, usedLessonIds);
       if (handler.needsOption && (!readCtx.option || !readCtx.document)) throw new AgentFailure('Chưa chọn phương án để làm việc.');
       preparedVersion = readCtx.option?.documentVersion;
       // The scope tags the model requests this run makes, so stopping the run can drop them.
@@ -140,7 +143,7 @@ async function executeRun(runId: string, userId: string, document?: DesignDocume
     return await db.transaction(async (tx) => {
       const run = await findAgentRun(tx, runId);
       if (!run) throw new Error('Run disappeared');
-      const ctx = await buildContext(tx, run, userId, document);
+      const ctx = await buildContext(tx, run, userId, document, usedLessonIds);
       if (handler.needsOption && (!ctx.option || !ctx.document)) throw new AgentFailure('Chưa chọn phương án để làm việc.');
       // Outside work was done on the document as it was then; refuse if it changed meanwhile.
       if (preparedVersion !== undefined && ctx.option?.documentVersion !== preparedVersion) {
@@ -177,6 +180,7 @@ async function executeRun(runId: string, userId: string, document?: DesignDocume
         output: outcome.output ?? null,
         resultNote: outcome.resultNote,
         proposal,
+        lessonIds: [...usedLessonIds],
         finishedAt: new Date(),
         updatedBy: 'system',
       });
@@ -335,7 +339,21 @@ async function executeTeam(teamRunId: string, steps: TeamStep[], optionId: strin
       patch: patches.length > 0 ? patches : null,
     };
   }
+  // The learning loop (docs/02 §8): once a thumbnail is exported, the coach reads its record
+  // and proposes lessons. Its run is opened before the team closes, so the project is never
+  // seen idle in between; the files are ready and do not wait for it.
+  const coach = team.team === 'export' ? await insertRunningRun({ projectId: team.projectId, agentId: 'coach', optionId: null, input: {}, teamRunId: null, userId }).catch(() => null) : null;
   await updateTeamRun(db, teamRunId, { status: 'done', currentAgentId: null, proposal, finishedAt: new Date(), updatedBy: 'system' });
+  if (coach) void executeRun(coach.id, userId).catch((error: unknown) => console.error(`agent run ${coach.id} crashed`, error));
+}
+
+/** Runs the coach when no other agent is working; a busy project is left alone. */
+export async function startCoachIfIdle(projectId: string, userId: string): Promise<void> {
+  try {
+    await startAgentRun({ projectId, agentId: 'coach', userId });
+  } catch (error) {
+    if (!(error instanceof AppError && error.code === 'AGENT_BUSY')) throw error;
+  }
 }
 
 async function insertRunningTeam(projectId: string, team: TeamId, optionId: string | null, userId: string): Promise<TeamRunRow> {

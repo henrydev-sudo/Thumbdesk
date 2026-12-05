@@ -94,6 +94,7 @@ pnpm build
 | brief, idea, layout, text, retouch, color, critic, chat router | Claude (text and vision) | `ANTHROPIC_API_KEY`, `CLAUDE_MODEL` |
 | cutout | fal.ai background removal (`FAL_CUTOUT_MODEL`); step-by-step setup in `docs/guide-fal-cutout.md`, check the key with `pnpm check:fal` | `FAL_KEY` |
 | research | Claude (vision) scores the topic standard's reference pictures, and one idea reference at a time with a note per criterion, on the same criteria | `ANTHROPIC_API_KEY`, `CLAUDE_MODEL` |
+| coach | Claude reads the project's record after an export (what you kept, discarded and edited, real scores, real A/B results) and proposes lessons; nothing is used until you keep it (`docs/02-ai-agents.md` §8) | `ANTHROPIC_API_KEY`, `CLAUDE_MODEL` |
 | test | YouTube test: real, run by you in YouTube Studio. Take turns: not yet, waits for the Google OAuth decision | — |
 
 Turn them on in `.env`, e.g. `REAL_AGENTS=brief,critic,chat` or `REAL_AGENTS=all`. The API
@@ -115,6 +116,13 @@ How a real agent works (`apps/api/src/modules/agents/<agent>/real.ts`):
   project's rubric with a note per criterion. The agents that make the design get the user's
   note and that reading as words only, never the picture; only the critic sees the picture,
   as the bar the user chose.
+
+Agents are not trained or fine-tuned. They improve only through what the app stores and
+feeds back in: the topic standard (versioned), the channel identity, templates, idea
+references, and lessons. A lesson is one sentence for one channel or one topic, proposed by
+the Coach agent or written by the user; once kept it is appended to the prompts of the
+design agents (brief, idea, layout, text, color). Scoring agents never read lessons, so
+scores stay comparable.
 
 Tests use stub providers (`src/test/real-agents.test.ts`); no test calls a model.
 

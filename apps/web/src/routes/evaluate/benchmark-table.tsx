@@ -5,6 +5,7 @@ import { DocumentView } from '@/canvas/document-view';
 import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/feedback';
 import { Button } from '@/components/ui/button';
+import { StatusDot } from '@/components/ui/status';
 
 function RealResult({ b }: { b: Benchmark }) {
   const result = realResult(b);
@@ -21,6 +22,7 @@ export function BenchmarkTable({
   yours,
   yoursLabel,
   yourScore,
+  isYourScoreSimulated,
   benchmarks,
   standard,
   onRefresh,
@@ -29,6 +31,7 @@ export function BenchmarkTable({
   yours: DesignDocument | null;
   yoursLabel: string;
   yourScore: number | null;
+  isYourScoreSimulated: boolean;
   benchmarks: Benchmark[];
   standard: Standard | null;
   onRefresh: () => void;
@@ -41,7 +44,8 @@ export function BenchmarkTable({
       <h2 className="text-lg font-semibold">Compare with references</h2>
       <p className="mb-2 text-xs text-text-2">
         {standard ? `Ảnh tham chiếu của chủ đề ${standard.name}, chấm bằng cùng bộ tiêu chí version ${standard.version} với thiết kế.` : 'Chưa chọn chủ đề nên không có ảnh tham chiếu mới.'} Real result là CTR hoặc lượt xem bạn nhập ở trang Standards; trống nếu chưa nhập.
-        {benchmarks.some((b) => b.isSimulated) && ' Điểm ghi simulated là điểm giả lập.'}
+        {scored.length > 0 && (isYourScoreSimulated || scored.some((b) => b.isSimulated)) &&
+          ' Điểm có nhãn Simulated score là điểm giả lập, không phải điểm chấm từ ảnh, nên thứ hạng chỉ để xem thử. Người cài ThumbDesk cho bạn có thể bật agent thật.'}
       </p>
       {scored.length === 0 ? (
         <EmptyState
@@ -76,7 +80,7 @@ export function BenchmarkTable({
                     <DocumentView document={yours} width={56} />
                     <div>
                       <p className="text-text">{yoursLabel}</p>
-                      <p className="text-[11px] text-text-2">Not published yet</p>
+                      {isYourScoreSimulated ? <StatusDot tone="warning" label="Simulated score" className="text-[11px] text-text-2" /> : <p className="text-[11px] text-text-2">Not published yet</p>}
                     </div>
                   </div>
                 </td>
@@ -92,7 +96,11 @@ export function BenchmarkTable({
                         <p className="truncate text-text" title={b.label}>
                           {b.label}
                         </p>
-                        <p className="truncate text-[11px] text-text-2">{benchmarkSource(b)}</p>
+                        {b.isSimulated ? (
+                          <StatusDot tone="warning" label="Simulated score" className="text-[11px] text-text-2" />
+                        ) : (
+                          <p className="truncate text-[11px] text-text-2">{benchmarkSource(b)}</p>
+                        )}
                       </div>
                     </div>
                   </td>

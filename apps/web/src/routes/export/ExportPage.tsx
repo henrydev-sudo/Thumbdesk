@@ -199,7 +199,11 @@ export function ExportPage({ bundle }: { bundle: ProjectBundle }) {
                 {score ? (
                   <span className="flex items-center gap-2">
                     <span className="num text-xs">{score.total}</span>
-                    <StatusDot tone={score.total >= APPROVAL_THRESHOLD ? 'success' : 'danger'} label={score.total >= APPROVAL_THRESHOLD ? 'pass' : 'below 75'} />
+                    {score.isSimulated ? (
+                      <StatusDot tone="warning" label="Simulated score" />
+                    ) : (
+                      <StatusDot tone={score.total >= APPROVAL_THRESHOLD ? 'success' : 'danger'} label={score.total >= APPROVAL_THRESHOLD ? 'pass' : 'below 75'} />
+                    )}
                   </span>
                 ) : (
                   '—'

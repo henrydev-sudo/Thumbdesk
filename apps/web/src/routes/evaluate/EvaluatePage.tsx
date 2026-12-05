@@ -12,6 +12,7 @@ import { AgentCard, agentStatus } from '@/components/agent-card';
 import { ProposalCard } from '@/components/proposal-card';
 import { Button } from '@/components/ui/button';
 import { Banner, EmptyState } from '@/components/ui/feedback';
+import { StatusDot } from '@/components/ui/status';
 import { useSelectOption } from '@/data/use-project-actions';
 import { AbTestCard } from './ab-test-card';
 import { BenchmarkTable } from './benchmark-table';
@@ -57,23 +58,21 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
   const evaluation = current?.evaluation ?? null;
   const isCurrent = Boolean(current?.isCurrent);
   const total = isCurrent ? (evaluation?.total ?? null) : null;
-  const isPass = total !== null && total >= APPROVAL_THRESHOLD;
+  // A simulated score is shown but never opens the gate; the API refuses it too.
+  const isSimulated = Boolean(isCurrent && evaluation?.isSimulated);
+  const isPass = total !== null && total >= APPROVAL_THRESHOLD && !isSimulated;
   const isApproved = Boolean(option && bundle.project.approvedOptionId === option.id && bundle.project.approvedDocumentVersion === option.documentVersion && bundle.project.approvedAt);
   const fixable = evaluation && isCurrent ? evaluation.criteria.filter((c) => c.fixAgent && !isCriterionGood(c)) : [];
 
-  // Score each option once when it has no score for its current version: the selected one first,
-  // then the others, so the option buttons and the A/B test can compare scores.
+  // Score the open option once when it has no score for its current version. The other options
+  // wait for their "Score" button: with a real critic every score is a slow model call.
   useEffect(() => {
     if (!option || !evaluations.data || isBusy || pending) return;
-    const queue = [option, ...bundle.options.filter((o) => o.id !== option.id)];
-    const next = queue.find((o) => {
-      const key = `${o.id}:${o.documentVersion}`;
-      return !evaluations.data.find((e) => e.optionId === o.id)?.isCurrent && !autoScored.current.has(key);
-    });
-    if (!next) return;
-    autoScored.current.add(`${next.id}:${next.documentVersion}`);
-    score.mutate(next.id);
-  }, [option, bundle.options, evaluations.data, isBusy, pending, score]);
+    const key = `${option.id}:${option.documentVersion}`;
+    if (evaluations.data.find((e) => e.optionId === option.id)?.isCurrent || autoScored.current.has(key)) return;
+    autoScored.current.add(key);
+    score.mutate(option.id);
+  }, [option, evaluations.data, isBusy, pending, score]);
 
   if (!option) {
     return (
@@ -91,10 +90,13 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
     );
   }
 
-  const scoreOf = (id: string) => {
+  /** The option's score for its current version, or null when it has none. */
+  const currentScore = (id: string) => {
     const e = evaluations.data?.find((x) => x.optionId === id);
-    return e?.isCurrent ? (e.evaluation?.total ?? null) : null;
+    return e?.isCurrent ? e.evaluation : null;
   };
+  const scoreOf = (id: string) => currentScore(id)?.total ?? null;
+  const isScoreSimulated = (id: string) => Boolean(currentScore(id)?.isSimulated);
   const fixingAgent = state?.runningAgentId === 'text' || state?.runningAgentId === 'color' ? state.runningAgentId : null;
   const isScoring = state?.runningAgentId === 'critic' || score.isPending;
   const startError = score.error ?? runAgent.error ?? runTeam.error ?? select.error;
@@ -116,9 +118,9 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
       size="lg"
       disabled={!isPass || !canAct || approve.isPending}
       onClick={() => approve.mutate(undefined, { onSuccess: () => navigate(screenPath(projectId, 'export')) })}
-      title={!isPass ? `Cần từ ${APPROVAL_THRESHOLD} điểm` : undefined}
+      title={isSimulated ? 'Điểm giả lập không dùng để duyệt. Cần điểm thật.' : !isPass ? `Cần từ ${APPROVAL_THRESHOLD} điểm` : undefined}
     >
-      {isPass ? 'Approve and export' : `Approve · needs ${APPROVAL_THRESHOLD}`}
+      {isPass ? 'Approve and export' : isSimulated ? 'Approve · needs a real score' : `Approve · needs ${APPROVAL_THRESHOLD}`}
       {isPass && <ArrowRight className="h-4 w-4" aria-hidden />}
     </Button>
   );
@@ -185,23 +187,38 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
         <div className="space-y-4">
           <section className="rounded-card border border-border bg-surface p-4">
             <DocumentView document={option.document} width={346} ariaLabel={`Option ${option.label}`} />
-            <div className="mt-3 grid grid-cols-3 gap-2" role="radiogroup" aria-label="Options">
+            <div className="mt-3 space-y-1.5" role="radiogroup" aria-label="Options">
               {bundle.options.map((o) => {
-                const s = scoreOf(o.id);
+                const s = currentScore(o.id);
                 const isSelected = o.id === option.id;
+                const isScoringThis = isScoring && score.variables === o.id;
+                const hasOldScore = Boolean(evaluations.data?.find((e) => e.optionId === o.id)?.evaluation);
                 return (
-                  <button
-                    key={o.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={isSelected}
-                    disabled={!canAct && !isSelected}
-                    onClick={() => !isSelected && select.mutate(o.id)}
-                    className={cn('flex h-9 items-center justify-between rounded border px-2.5 text-sm', isSelected ? 'border-accent bg-accent-soft text-text' : 'border-border-strong text-text-2 hover:text-text')}
-                  >
-                    <span>Option {o.label}</span>
-                    <span className={cn('num text-xs', s !== null && s < APPROVAL_THRESHOLD && 'text-danger')}>{s ?? '—'}</span>
-                  </button>
+                  <div key={o.id} className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={isSelected}
+                      disabled={!canAct && !isSelected}
+                      onClick={() => !isSelected && select.mutate(o.id)}
+                      className={cn('flex h-9 min-w-0 flex-1 items-center justify-between gap-2 rounded border px-2.5 text-sm', isSelected ? 'border-accent bg-accent-soft text-text' : 'border-border-strong text-text-2 hover:text-text')}
+                    >
+                      <span className="shrink-0">Option {o.label}</span>
+                      {s ? (
+                        <span className="flex min-w-0 items-center gap-2">
+                          {s.isSimulated && <StatusDot tone="warning" label="Simulated score" className="text-[11px]" />}
+                          <span className={cn('num text-xs', s.total < APPROVAL_THRESHOLD && 'text-danger')}>{s.total}</span>
+                        </span>
+                      ) : (
+                        <span className="truncate text-xs text-text-3">{isScoringThis ? 'Scoring…' : hasOldScore ? 'Score out of date' : 'Not scored yet'}</span>
+                      )}
+                    </button>
+                    {!s && !isSelected && (
+                      <Button size="sm" variant="outline" onClick={() => score.mutate(o.id)} disabled={!canAct} aria-label={`Score option ${o.label}`}>
+                        Score
+                      </Button>
+                    )}
+                  </div>
                 );
               })}
             </div>
@@ -226,12 +243,13 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
             yours={option.document}
             yoursLabel={`Yours · option ${option.label}`}
             yourScore={total}
+            isYourScoreSimulated={isSimulated}
             benchmarks={comparable}
             standard={bundle.standard}
             onRefresh={() => runAgent.mutate({ agentId: 'research' })}
             canRefresh={canAct}
           />
-          <AbTestCard projectId={projectId} options={bundle.options} scoreOf={scoreOf} currentOptionId={option.id} canStart={canAct} testRun={latestRun(state, 'test')} onUseOption={(id) => select.mutate(id)} />
+          <AbTestCard projectId={projectId} options={bundle.options} scoreOf={scoreOf} isScoreSimulated={isScoreSimulated} currentOptionId={option.id} canStart={canAct} testRun={latestRun(state, 'test')} onUseOption={(id) => select.mutate(id)} />
         </div>
       </div>
     </div>

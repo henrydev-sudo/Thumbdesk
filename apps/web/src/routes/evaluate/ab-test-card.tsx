@@ -23,9 +23,10 @@ function armStats(test: AbTest, optionId: string) {
 }
 
 /** Why an option cannot go into a YouTube test, or null when it can. */
-function gateReason(score: number | null): string | null {
+function gateReason(score: number | null, isSimulated: boolean): string | null {
   if (score === null) return 'Chưa chấm bản hiện tại';
-  return score < APPROVAL_THRESHOLD ? `${score} điểm, dưới ${APPROVAL_THRESHOLD}` : null;
+  if (score < APPROVAL_THRESHOLD) return `${score} điểm, dưới ${APPROVAL_THRESHOLD}`;
+  return isSimulated ? `${score} điểm giả lập, cần điểm thật` : null;
 }
 
 /** The simulated Take turns run: day by day numbers from the simulated runner. */
@@ -72,6 +73,7 @@ export function AbTestCard({
   projectId,
   options,
   scoreOf,
+  isScoreSimulated,
   currentOptionId,
   canStart,
   testRun,
@@ -81,6 +83,8 @@ export function AbTestCard({
   options: DesignOption[];
   /** Score of the option's current version, null when not scored. */
   scoreOf: (optionId: string) => number | null;
+  /** True when that score came from the simulated critic; it cannot go on the live video. */
+  isScoreSimulated: (optionId: string) => boolean;
   currentOptionId: string;
   canStart: boolean;
   /** The latest Test agent run, to show why a start failed. */
@@ -99,7 +103,7 @@ export function AbTestCard({
   const isActive = data?.status === 'active' || data?.status === 'pending';
   const winner = data?.winnerOptionId;
 
-  const isAllowed = (o: DesignOption) => method === 'take_turns' || gateReason(scoreOf(o.id)) === null;
+  const isAllowed = (o: DesignOption) => method === 'take_turns' || gateReason(scoreOf(o.id), isScoreSimulated(o.id)) === null;
   // Default choice: the open option first, then the best-scored others that may take part.
   const defaultChoice = () =>
     [...options]
@@ -150,7 +154,7 @@ export function AbTestCard({
           </p>
           <div className="space-y-2">
             {options.map((o) => {
-              const reason = method === 'youtube_test' ? gateReason(scoreOf(o.id)) : null;
+              const reason = method === 'youtube_test' ? gateReason(scoreOf(o.id), isScoreSimulated(o.id)) : null;
               const score = scoreOf(o.id);
               return (
                 <Checkbox
@@ -159,12 +163,12 @@ export function AbTestCard({
                   disabled={reason !== null || start.isPending || (!chosen.includes(o.id) && chosen.length >= MAX_OPTIONS[method])}
                   onChange={() => toggle(o.id)}
                   label={`Option ${o.label}${o.id === currentOptionId ? ' · open now' : ''}`}
-                  description={reason ?? (score === null ? 'Chưa chấm' : `${score} điểm`)}
+                  description={reason ?? (score === null ? 'Chưa chấm' : `${score} điểm${isScoreSimulated(o.id) ? ' giả lập' : ''}`)}
                 />
               );
             })}
           </div>
-          {picked.length < 2 && <p className="text-xs text-text-2">Chọn ít nhất hai phương án{method === 'youtube_test' ? ` đạt từ ${APPROVAL_THRESHOLD} điểm. Bạn chấm hoặc sửa phương án còn thiếu điểm trước` : ''}.</p>}
+          {picked.length < 2 && <p className="text-xs text-text-2">Chọn ít nhất hai phương án{method === 'youtube_test' ? ` có điểm thật từ ${APPROVAL_THRESHOLD}. Bạn chấm hoặc sửa phương án còn thiếu điểm trước` : ''}.</p>}
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="outline" onClick={submit} disabled={!canSubmit}>
               {start.isPending

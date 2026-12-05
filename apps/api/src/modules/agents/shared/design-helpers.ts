@@ -13,6 +13,7 @@ import {
   type Layer,
   type OptionLabel,
   type SourceImage,
+  type TemplateLayout,
   type TextLayer,
 } from '@thumbdesk/shared';
 
@@ -114,7 +115,7 @@ export function inChannelIdentity(plan: OptionPlan, identity: ChannelIdentity | 
 }
 
 /** Builds one option document from the uploaded photos (Idea agent, step 1). */
-export function buildOptionDocument(label: OptionLabel, sources: SourceImage[], maxWords: number, identity?: ChannelIdentity | null): DesignDocument {
+export function buildOptionDocument(label: OptionLabel, sources: SourceImage[], maxWords: number, identity?: ChannelIdentity | null, template?: PlanTemplate | null): DesignDocument {
   const slot = optionSlot(label);
   const style = OPTION_STYLE[slot];
   const backgrounds = sources.filter((s) => s.layerKind === 'background');
@@ -125,24 +126,54 @@ export function buildOptionDocument(label: OptionLabel, sources: SourceImage[], 
   const text = word.split(' ').slice(0, Math.max(1, maxWords)).join(' ');
   // With a saved identity the three options alternate between its two colours instead of the seed colours.
   const fill = identity ? (slot === 'B' ? identity.accentColor : identity.textFill) : style.fill;
-  return buildDocumentFromPlan(inChannelIdentity({ text, fill, strokeColor: '#000000', isFlipped: style.isFlipped, backgroundId: bg?.id }, identity), sources);
+  return buildDocumentFromPlan(inChannelIdentity({ text, fill, strokeColor: '#000000', isFlipped: style.isFlipped, backgroundId: bg?.id }, identity), sources, template);
 }
 
-/** Lays out a plan with fixed positions; ids that are not this project's photos are ignored. */
-export function buildDocumentFromPlan(plan: OptionPlan, sources: SourceImage[]): DesignDocument {
+/** A topic's design template as the builder needs it. */
+export type PlanTemplate = { name: string; layout: TemplateLayout };
+
+function photoLayer(source: SourceImage, name: string, transform: ReturnType<typeof T>): Layer {
+  return {
+    id: uuidv7(),
+    kind: 'image',
+    name: `${name} · ${stem(source.originalFileName)}`,
+    isVisible: true,
+    isLocked: false,
+    opacity: 1,
+    transform,
+    provenance: { origin: 'user_photo', sourceImageId: source.id, agentId: 'cutout', note: cutoutNote(source) },
+    fileId: source.fileId,
+    ...(source.maskFileId ? { maskFileId: source.maskFileId } : {}),
+  };
+}
+
+/** The photo as large as its slot allows, centred, standing on the slot's bottom edge. */
+function inSlot(source: SourceImage, slot: { x: number; y: number; width: number; height: number }): ReturnType<typeof T> {
+  const scale = Math.min(slot.width / Math.max(1, source.width), slot.height / Math.max(1, source.height));
+  return T(Math.round(slot.x + (slot.width - source.width * scale) / 2), Math.round(slot.y + slot.height - source.height * scale), scale);
+}
+
+/**
+ * Lays out a plan. Without a template: the fixed layout options always had. With one: the
+ * template's slots, its colour band, and its text style when it has its own. Ids that are
+ * not this project's photos are ignored.
+ */
+export function buildDocumentFromPlan(plan: OptionPlan, sources: SourceImage[], template?: PlanTemplate | null): DesignDocument {
   // Null means the plan wants no photo of that kind, so no layer is made for it.
   const pick = (kind: SourceImage['layerKind'], id: string | null | undefined) =>
     id === null ? undefined : (sources.find((s) => s.layerKind === kind && s.id === id) ?? sources.find((s) => s.layerKind === kind));
   const bg = pick('background', plan.backgroundId);
   const layers: Layer[] = [];
+  const layout = template?.layout ?? null;
   const text = plan.text;
-  const style = plan;
-  // Long words shrink until they fit; text on the right is right-aligned to the margin.
-  const usable = CANVAS_WIDTH - 2 * TEXT_MARGIN;
-  const fontFamily = plan.fontFamily ?? 'Anton';
+  const style = { ...plan, ...(layout?.textStyle ?? {}) };
+  const fontFamily = style.fontFamily ?? 'Anton';
   const measure = (size: number) => textWidth({ text, fontFamily, fontSize: size, strokeWidth: 8, transform: T(0, 0, 1) });
-  const fontSize = Math.max(48, Math.min(BASE_TEXT_SIZE, Math.floor((BASE_TEXT_SIZE * usable) / measure(BASE_TEXT_SIZE))));
-  const textX = style.isFlipped ? Math.max(TEXT_MARGIN, Math.round(CANVAS_WIDTH - TEXT_MARGIN - measure(fontSize))) : TEXT_MARGIN;
+  // Long words shrink until they fit.
+  const slot = layout?.text ?? { x: TEXT_MARGIN, y: 40, width: CANVAS_WIDTH - 2 * TEXT_MARGIN, align: style.isFlipped ? ('right' as const) : ('left' as const), fontSize: BASE_TEXT_SIZE };
+  const fontSize = Math.max(48, Math.min(slot.fontSize, Math.floor((slot.fontSize * slot.width) / measure(slot.fontSize))));
+  const spare = Math.max(0, slot.width - measure(fontSize));
+  const textX = Math.round(slot.x + (slot.align === 'right' ? spare : slot.align === 'center' ? spare / 2 : 0));
 
   layers.push({
     id: uuidv7(),
@@ -151,7 +182,7 @@ export function buildDocumentFromPlan(plan: OptionPlan, sources: SourceImage[]):
     isVisible: true,
     isLocked: false,
     opacity: 1,
-    transform: T(textX, 40, 1),
+    transform: T(textX, slot.y, 1),
     provenance: { origin: 'agent', agentId: 'idea' },
     text,
     fontFamily,
@@ -162,39 +193,39 @@ export function buildDocumentFromPlan(plan: OptionPlan, sources: SourceImage[]):
     shadow: { color: 'rgba(0,0,0,0.55)', blur: 0, x: 0, y: 8 },
   });
 
-  const character = pick('character', plan.characterId);
-  if (character) {
-    const scale = 560 / character.height;
-    const width = character.width * scale;
+  if (layout?.band) {
     layers.push({
       id: uuidv7(),
-      kind: 'image',
-      name: `Character · ${stem(character.originalFileName)}`,
+      kind: 'shape',
+      name: 'Band',
       isVisible: true,
       isLocked: false,
-      opacity: 1,
-      transform: T(style.isFlipped ? CANVAS_WIDTH - width - 40 : 40, CANVAS_HEIGHT - 560, scale),
-      provenance: { origin: 'user_photo', sourceImageId: character.id, agentId: 'cutout', note: cutoutNote(character) },
-      fileId: character.fileId,
-      ...(character.maskFileId ? { maskFileId: character.maskFileId } : {}),
+      opacity: layout.band.opacity,
+      transform: T(layout.band.x, layout.band.y, 1),
+      provenance: { origin: 'agent', agentId: 'idea', note: 'From the topic template' },
+      shape: 'rectangle',
+      width: layout.band.width,
+      height: layout.band.height,
+      isFilled: true,
+      fill: layout.band.fill,
+      strokeColor: '#000000',
+      strokeWidth: 0,
     });
   }
 
-  const prop = pick('prop', plan.propId);
+  // A template without a slot for a kind of photo places none of that kind.
+  const character = layout && !layout.character ? undefined : pick('character', plan.characterId);
+  if (character) {
+    const scale = 560 / character.height;
+    const classic = T(style.isFlipped ? CANVAS_WIDTH - character.width * scale - 40 : 40, CANVAS_HEIGHT - 560, scale);
+    layers.push(photoLayer(character, 'Character', layout?.character ? inSlot(character, layout.character) : classic));
+  }
+
+  const prop = layout && !layout.prop ? undefined : pick('prop', plan.propId);
   if (prop) {
     const scale = 620 / prop.width;
-    layers.push({
-      id: uuidv7(),
-      kind: 'image',
-      name: `Props · ${stem(prop.originalFileName)}`,
-      isVisible: true,
-      isLocked: false,
-      opacity: 1,
-      transform: T(style.isFlipped ? 20 : CANVAS_WIDTH - 640, CANVAS_HEIGHT - prop.height * scale + 40, scale),
-      provenance: { origin: 'user_photo', sourceImageId: prop.id, agentId: 'cutout', note: cutoutNote(prop) },
-      fileId: prop.fileId,
-      ...(prop.maskFileId ? { maskFileId: prop.maskFileId } : {}),
-    });
+    const classic = T(style.isFlipped ? 20 : CANVAS_WIDTH - 640, CANVAS_HEIGHT - prop.height * scale + 40, scale);
+    layers.push(photoLayer(prop, 'Props', layout?.prop ? inSlot(prop, layout.prop) : classic));
   }
 
   if (bg) {

@@ -13,6 +13,7 @@ import { EmptyState, ErrorState, Skeleton, SkeletonRows } from '@/components/ui/
 import { Input, Label, Textarea } from '@/components/ui/field';
 import { CriteriaEditor } from './criteria-editor';
 import { ReferencesGrid } from './references-grid';
+import { TemplatesGrid } from './templates-grid';
 import { useCreateStandard, useRemoveStandard, useStandard, useStandardList, useUpdateStandard } from '@/data/use-standards';
 
 function confirmRemove(name: string): boolean {
@@ -96,7 +97,7 @@ function StandardEditor({ standardId, from }: { standardId: string; from: string
         <div className="min-w-0 flex-1">
           {isRenaming ? <RenameForm standardId={s.id} name={s.name} onDone={() => setIsRenaming(false)} className="max-w-xl" /> : <h1 className="truncate text-xl font-semibold">{s.name}</h1>}
           <p className="mt-1 text-xs text-text-2">
-            Version <span className="num">{s.version}</span> · <span className="num">{s.references.length}</span> reference pictures · updated {formatDateTime(s.updatedAt)}
+            Version <span className="num">{s.version}</span> · <span className="num">{s.templates.length}</span> design templates · <span className="num">{s.references.length}</span> reference pictures · updated {formatDateTime(s.updatedAt)}
           </p>
         </div>
         {!s.isDeleted && (
@@ -125,6 +126,7 @@ function StandardEditor({ standardId, from }: { standardId: string; from: string
       {s.isDeleted && <p className="text-xs text-warning">Chủ đề này đã bị xoá khỏi danh sách. Dự án không chọn được nữa.</p>}
       <Description standard={s} />
       <CriteriaEditor key={`${s.id}-${s.version}`} standard={s} />
+      <TemplatesGrid standard={s} />
       <ReferencesGrid standard={s} />
     </div>
   );
@@ -140,7 +142,7 @@ function TopicRow({ topic, isOpen, from }: { topic: StandardSummary; isOpen: boo
       <Link href={standardsPath(topic.id, from)} aria-current={isOpen ? 'page' : undefined} className={cn('min-w-0 flex-1 px-2 py-1.5 text-sm', isOpen && 'text-accent')}>
         <span className="block truncate">{topic.name}</span>
         <span className="num block text-[11px] text-text-2">
-          v{topic.version} · {topic.referenceCount} pictures
+          v{topic.version} · {topic.referenceCount} pictures · {topic.templateCount} templates
         </span>
       </Link>
       <button type="button" aria-label={`Rename ${topic.name}`} title="Rename" className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-text-3 hover:bg-surface hover:text-text" onClick={() => setIsRenaming(true)}>

@@ -59,6 +59,10 @@ Bốn thẻ, xếp lưới 2 × 2, cột phải là đội agent của bước n
    agent chấm, kênh, lượt xem, CTR nếu đã nhập. Nút "Score references" / "Score again" chạy
    Research agent. Không chọn chủ đề thì chấm bằng bộ tiêu chí mặc định v1, không có ảnh
    tham chiếu. Đổi chủ đề thì điểm cũ hết hiệu lực; dự án đã duyệt phải chấm và duyệt lại.
+   Khi chủ đề có mẫu thiết kế (mục 3a), thẻ có hàng "Design template": ô "AI picks" (Idea
+   agent chọn mẫu hợp cho từng phương án) và mỗi mẫu một ô có hình bố cục. Mẫu đã chọn
+   dùng cho các phương án tạo sau đó; phương án đã có không đổi. Đổi chủ đề thì lựa chọn
+   mẫu quay về "AI picks". Việc chọn mẫu được ghi vào lịch sử.
 4. **Idea references.** Thumbnail mẫu để học ý tưởng, tối đa 12 mẫu. Thêm mẫu bằng một
    trong hai cách: dán link video YouTube (ThumbDesk tự lấy thumbnail, tên video và tên
    kênh) hoặc tải ảnh thumbnail lên. Dòng "học điều gì" không bắt buộc. Chọn một mẫu thì
@@ -120,6 +124,17 @@ Anh Henry duyệt thêm trang này ngoài phạm vi bốn màn của `CLAUDE.md`
 - **Reference pictures:** tối đa 24 thumbnail tốt của chủ đề do người dùng tải lên. Mỗi ảnh
   có tên, và kênh, lượt xem, CTR không bắt buộc. Không nhập thì cột Real result ở màn
   Evaluate để trống.
+- **Design templates:** anh Henry duyệt thêm mẫu thiết kế theo chủ đề (12/2026), dù
+  `CLAUDE.md` ghi không làm thư viện template. Một mẫu là một bố cục: chữ nằm đâu và cỡ
+  nào, người và đồ vật nằm trong khung nào, có dải màu sau chữ hay không, và kiểu chữ
+  riêng nếu có. Mẫu không chứa ảnh hay nội dung chữ. Tối đa 12 mẫu mỗi chủ đề. Thêm mẫu
+  bằng hai cách: "Add template" chọn một trong sáu bố cục có sẵn (người trái đồ vật phải,
+  mặt lớn, đồ vật ở giữa, chữ trên dải đáy, hai nửa, chỉ có chữ), hoặc "Save as template"
+  ở màn Design lấy bố cục và kiểu chữ của thiết kế đang mở. Mỗi mẫu sửa được tên, dòng
+  "When to use it" (Idea agent đọc khi chọn mẫu), đổi bên trái phải ("Mirror"), và chọn
+  kiểu chữ: theo nhận diện của kênh, hoặc font và màu riêng của mẫu. Thêm, sửa hay xoá
+  mẫu không tạo phiên bản tiêu chí mới, nên điểm đã chấm vẫn còn hiệu lực. Xoá mẫu không
+  đổi thiết kế đã dựng trên nó.
 - Xoá một chủ đề: nó rời khỏi danh sách; dự án đã chọn chủ đề đó vẫn đọc được, nhưng không
   chọn mới được nữa.
 

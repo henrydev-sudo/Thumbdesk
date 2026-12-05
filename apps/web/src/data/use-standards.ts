@@ -1,4 +1,4 @@
-import type { Standard, StandardCriterion, StandardReference, StandardSummary } from '@thumbdesk/shared';
+import type { Standard, StandardCriterion, StandardReference, StandardSummary, StandardTemplate, TemplateLayout, TemplateStarterKey } from '@thumbdesk/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, uploadBinary } from '@/lib/api';
 import { keys } from '@/data/keys';
@@ -79,4 +79,26 @@ export function useUpdateReference() {
 export function useRemoveReference() {
   const refresh = useRefresh();
   return useMutation({ mutationFn: (id: string) => api.delete<void>(`/standard-references/${id}`), onSettled: refresh });
+}
+
+export type NewTemplate = { from: 'starter'; starter: TemplateStarterKey } | { from: 'design'; optionId: string; name: string };
+
+export function useAddTemplate(standardId: string) {
+  const refresh = useRefresh();
+  return useMutation({ mutationFn: (input: NewTemplate) => api.post<StandardTemplate>(`/standards/${standardId}/templates`, input), onSuccess: refresh });
+}
+
+export type TemplateChanges = { name?: string; note?: string; layout?: TemplateLayout };
+
+export function useUpdateTemplate() {
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: ({ id, changes }: { id: string; changes: TemplateChanges }) => api.patch<StandardTemplate>(`/standard-templates/${id}`, changes),
+    onSuccess: refresh,
+  });
+}
+
+export function useRemoveTemplate() {
+  const refresh = useRefresh();
+  return useMutation({ mutationFn: (id: string) => api.delete<void>(`/standard-templates/${id}`), onSuccess: refresh });
 }

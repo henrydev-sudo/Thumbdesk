@@ -4,7 +4,7 @@ import { api, uploadBinary } from '@/lib/api';
 import { keys } from '@/data/keys';
 
 /** `channelId` moves the project to one of the saved channels. */
-export type ProjectFields = Partial<Pick<Project, 'description' | 'videoTitle' | 'fileName' | 'standardId' | 'channelId'>>;
+export type ProjectFields = Partial<Pick<Project, 'description' | 'videoTitle' | 'fileName' | 'standardId' | 'channelId' | 'templateId'>>;
 
 export function useUpdateProject(projectId: string) {
   const queryClient = useQueryClient();

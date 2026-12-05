@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import * as z4 from 'zod/v4';
-import type { DesignDocument, DocumentPatch, LayerChanges, SourceImage } from '@thumbdesk/shared';
+import { describeLayout, type DesignDocument, type DocumentPatch, type LayerChanges, type SourceImage } from '@thumbdesk/shared';
 import { AgentFailure, defineAgent } from '../agent-types.js';
 import { getTextProvider } from '../providers/index.js';
 import {
@@ -16,7 +16,7 @@ import {
 import { buildDocumentFromPlan, inChannelIdentity, mainText } from '../shared/design-helpers.js';
 import { findChannel } from '../../projects/projects.queries.js';
 import { editableLayer, hexOrUndefined, limitWords } from '../shared/patch-guards.js';
-import { insertOptionRound, nextOptionRound } from './create-options.js';
+import { insertOptionRound, nextOptionRound, projectTemplates } from './create-options.js';
 import { readIdeaWithModel, readReferenceId, requireReference, storeIdea, type ReadIdea } from './read-reference.js';
 
 /** The model always plans one round as A, B and C; the app gives the options their real labels. */
@@ -35,6 +35,8 @@ const planSchema = z4.object({
 });
 
 const createAnswer = z4.object({ options: z4.array(planSchema), recommended: z4.enum(PLAN_SLOTS) });
+/** Asked only when the topic has design templates and the user left the choice to the agent. */
+const createAnswerWithTemplates = z4.object({ options: z4.array(planSchema.extend({ templateId: z4.string().nullable() })), recommended: z4.enum(PLAN_SLOTS) });
 
 const directionAnswer = z4.object({
   text: z4.string().nullable(),
@@ -45,7 +47,7 @@ const directionAnswer = z4.object({
 
 type Prepared =
   | { step: 'learn'; ideaReferenceId: string; idea: ReadIdea }
-  | { step: 'create'; documents: DesignDocument[]; recommendedIndex: number; why: string }
+  | { step: 'create'; documents: DesignDocument[]; recommendedIndex: number; why: string; templateNames: Array<string | null> }
   | { step: 'direction'; patch: DocumentPatch | null; note: string };
 
 function describePhotos(sources: SourceImage[]): string {
@@ -78,18 +80,29 @@ export const ideaAgent = defineAgent<Record<string, unknown>, { optionIds?: stri
       // Fails here, before the model is asked, when the project cannot take another round.
       const round = await nextOptionRound(ctx);
       const earlier = round.existing.length > 0 ? `\n\nOptions made earlier use these texts: ${round.existingTexts.filter(Boolean).map((t) => `"${t.replace(/\n/g, ' ')}"`).join(', ')}. The user asked for new options: make them clearly different from the earlier ones, in wording and in mood.` : '';
-      const answer = await getTextProvider().generate({
+      const templates = await projectTemplates(ctx);
+      const picks = !templates.chosen && templates.all.length > 0;
+      const templateNote = templates.chosen
+        ? `\n\nThe user chose the design template "${templates.chosen.name}" (${describeLayout(templates.chosen.layout)}). The app lays out all three options on it, so "textOnRight" has no effect${templates.chosen.layout.textStyle ? ', and it sets the text font and colours' : ''}.${templates.chosen.layout.character ? '' : ' It has no place for a person.'}${templates.chosen.layout.prop ? '' : ' It has no place for an object.'}`
+        : picks
+          ? `\n\nThis topic has design templates. Give each option a "templateId": the template that suits it best, or null for the default layout (text at the top, person on the left, object on the right). Use different templates for the three options when more than one fits. With a template, "textOnRight" has no effect.\n${templates.all.map((t) => `- templateId ${t.id}: "${t.name}", ${describeLayout(t.layout)}${t.note ? `. When to use: ${t.note}` : ''}`).join('\n')}`
+          : '';
+      const answer = await getTextProvider().generate<z4.infer<typeof createAnswerWithTemplates> | z4.infer<typeof createAnswer>>({
         purpose: 'idea.create',
         system: `${SYSTEM_BASE}\nYou are the idea agent. You plan three clearly different thumbnail options; the app lays them out.`,
         images: benchmarks,
-        prompt: `${project}\n\n${notes}\n\nThe user's photos:\n${describePhotos(ctx.sourceImages)}\n\nPlan options A, B and C. Each option: the thumbnail text (at most ${maxWords} words, in the language of the video title, making people curious together with the title without repeating it), text fill and outline colours as #RRGGBB, whether the text sits on the right (the character then stands on the right edge), and which photo ids to use for background, character and prop (null for none, ids from the list only). An option always has a background. Make the three options differ in wording and mood.${identity ? ` The channel has a saved design identity: the app sets its font, outline and letter case on every option, and the text fill must be ${identity.textFill} or ${identity.accentColor}; vary the fill between the options within those two.` : ''} "why": one sentence in Vietnamese. recommended: the option you would pick.${earlier}`,
-        schema: createAnswer,
+        prompt: `${project}\n\n${notes}\n\nThe user's photos:\n${describePhotos(ctx.sourceImages)}\n\nPlan options A, B and C. Each option: the thumbnail text (at most ${maxWords} words, in the language of the video title, making people curious together with the title without repeating it), text fill and outline colours as #RRGGBB, whether the text sits on the right (the character then stands on the right edge), and which photo ids to use for background, character and prop (null for none, ids from the list only). An option always has a background. Make the three options differ in wording and mood.${identity ? ` The channel has a saved design identity: the app sets its font, outline and letter case on every option, and the text fill must be ${identity.textFill} or ${identity.accentColor}; vary the fill between the options within those two.` : ''} "why": one sentence in Vietnamese. recommended: the option you would pick.${templateNote}${earlier}`,
+        schema: picks ? createAnswerWithTemplates : createAnswer,
         effort: 'medium',
       });
       const documents: DesignDocument[] = [];
+      const templateNames: Array<string | null> = [];
       for (const slot of PLAN_SLOTS) {
         const plan = answer.options.find((o) => o.label === slot);
         if (!plan) throw new AgentFailure('Idea agent không trả đủ 3 phương án. Chạy lại.');
+        // An id that is not one of the topic's templates means the default layout.
+        const template = templates.chosen ?? ('templateId' in plan ? templates.all.find((t) => t.id === plan.templateId) : undefined) ?? null;
+        templateNames.push(template?.name ?? null);
         documents.push(
           buildDocumentFromPlan(
             inChannelIdentity({
@@ -103,11 +116,12 @@ export const ideaAgent = defineAgent<Record<string, unknown>, { optionIds?: stri
               propId: plan.propId,
             }, identity),
             ctx.sourceImages,
+            template,
           ),
         );
       }
       const why = answer.options.find((o) => o.label === answer.recommended)?.why ?? '';
-      return { step: 'create', documents, recommendedIndex: PLAN_SLOTS.indexOf(answer.recommended), why };
+      return { step: 'create', documents, recommendedIndex: PLAN_SLOTS.indexOf(answer.recommended), why, templateNames };
     }
     const doc = ctx.document;
     const { images } = await designImages(doc, ctx);
@@ -144,7 +158,7 @@ export const ideaAgent = defineAgent<Record<string, unknown>, { optionIds?: stri
       // The labels are taken here, inside the transaction that stores the options.
       const round = await nextOptionRound(ctx);
       const recommended = round.labels[prepared.recommendedIndex] ?? round.labels[0];
-      const outcome = await insertOptionRound(ctx, round, prepared.documents, prepared.recommendedIndex, `; recommended ${recommended}`);
+      const outcome = await insertOptionRound(ctx, round, prepared.documents, prepared.recommendedIndex, `; recommended ${recommended}`, prepared.templateNames);
       const kept = round.existing.length > 0 ? ' Các phương án trước vẫn được giữ.' : '';
       return { ...outcome, resultNote: `${round.labels.length} phương án ${round.existing.length > 0 ? `mới (${round.labels.join(', ')}) ` : ''}đã sẵn sàng. Gợi ý ${recommended}: ${prepared.why}`.trim() + kept };
     }

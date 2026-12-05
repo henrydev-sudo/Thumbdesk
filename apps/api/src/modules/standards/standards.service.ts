@@ -3,38 +3,52 @@ import {
   ACCEPTED_IMAGE_TYPES,
   defaultStandardCriteria,
   MAX_REFERENCES_PER_STANDARD,
+  MAX_TEMPLATES_PER_STANDARD,
+  TEMPLATE_STARTERS,
   uuidv7,
   type RubricCriterion,
   type Standard,
   type StandardCriterion,
   type StandardReference,
   type StandardSummary,
+  type StandardTemplate,
 } from '@thumbdesk/shared';
 import type { z } from 'zod';
 import type {
   addStandardReferenceRequestSchema,
+  addStandardTemplateRequestSchema,
+  updateStandardTemplateRequestSchema,
   createStandardRequestSchema,
   updateStandardReferenceRequestSchema,
   updateStandardRequestSchema,
 } from '@thumbdesk/shared';
 import { db, type DbOrTx } from '../../db/client.js';
 import { AppError, notFound } from '../../lib/app-error.js';
+import { findOption } from '../design/design.queries.js';
 import { findFile } from '../files/files.queries.js';
+import { findSourceImagesWithFiles } from '../projects/projects.queries.js';
+import { layoutFromDocument } from './template-layout.js';
 import {
   countReferences,
+  countTemplates,
   findLatestVersion,
   findReference,
   findReferences,
   findStandard,
   findStandards,
+  findTemplate,
+  findTemplates,
   findVersion,
   insertReference,
   insertStandard,
+  insertTemplate,
   insertVersion,
   updateReferenceRow,
   updateStandardRow,
+  updateTemplateRow,
   type StandardReferenceRow,
   type StandardRow,
+  type StandardTemplateRow,
   type StandardVersionRow,
 } from './standards.queries.js';
 
@@ -51,7 +65,11 @@ export function toReferenceDto(row: StandardReferenceRow): StandardReference {
   };
 }
 
-function toStandardDto(row: StandardRow, version: StandardVersionRow, references: StandardReferenceRow[]): Standard {
+export function toTemplateDto(row: StandardTemplateRow): StandardTemplate {
+  return { id: row.id, standardId: row.standardId, name: row.name, note: row.note, layout: row.layout, createdAt: row.createdAt.toISOString() };
+}
+
+function toStandardDto(row: StandardRow, version: StandardVersionRow, references: StandardReferenceRow[], templates: StandardTemplateRow[]): Standard {
   return {
     id: row.id,
     name: row.name,
@@ -60,6 +78,7 @@ function toStandardDto(row: StandardRow, version: StandardVersionRow, references
     version: version.version,
     criteria: buildRubric(version.criteria),
     references: references.map(toReferenceDto),
+    templates: templates.map(toTemplateDto),
     isDeleted: row.deletedAt !== null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -76,8 +95,8 @@ async function requireLatestVersion(dbx: DbOrTx, standardId: string): Promise<St
 export async function loadStandard(dbx: DbOrTx, standardId: string): Promise<Standard | null> {
   const row = await findStandard(dbx, standardId);
   if (!row) return null;
-  const [version, references] = await Promise.all([requireLatestVersion(dbx, standardId), findReferences(dbx, standardId)]);
-  return toStandardDto(row, version, references);
+  const [version, references, templates] = await Promise.all([requireLatestVersion(dbx, standardId), findReferences(dbx, standardId), findTemplates(dbx, standardId)]);
+  return toStandardDto(row, version, references, templates);
 }
 
 async function requireActiveStandard(dbx: DbOrTx, standardId: string): Promise<StandardRow> {
@@ -96,8 +115,8 @@ export async function listStandards(): Promise<StandardSummary[]> {
   const rows = await findStandards(db);
   return Promise.all(
     rows.map(async (row) => {
-      const [version, referenceCount] = await Promise.all([requireLatestVersion(db, row.id), countReferences(db, row.id)]);
-      return { id: row.id, name: row.name, version: version.version, referenceCount, updatedAt: row.updatedAt.toISOString() };
+      const [version, referenceCount, templateCount] = await Promise.all([requireLatestVersion(db, row.id), countReferences(db, row.id), countTemplates(db, row.id)]);
+      return { id: row.id, name: row.name, version: version.version, referenceCount, templateCount, updatedAt: row.updatedAt.toISOString() };
     }),
   );
 }
@@ -179,6 +198,48 @@ export async function removeReference(referenceId: string, userId: string): Prom
   const existing = await findReference(db, referenceId);
   if (!existing) throw notFound('Reference');
   await updateReferenceRow(db, referenceId, { deletedAt: new Date(), updatedBy: userId });
+}
+
+/**
+ * Adds a design template to the topic: from a built-in starter layout, or from the layout of
+ * a design option (positions and text style only; no photo and no wording is copied).
+ */
+export async function addTemplate(standardId: string, userId: string, input: z.infer<typeof addStandardTemplateRequestSchema>): Promise<StandardTemplate> {
+  await requireActiveStandard(db, standardId);
+  let values: { name: string; note: string; layout: StandardTemplateRow['layout'] };
+  if (input.from === 'starter') {
+    values = TEMPLATE_STARTERS[input.starter];
+  } else {
+    const option = await findOption(db, input.optionId);
+    if (!option) throw notFound('Design option');
+    const photos = (await findSourceImagesWithFiles(db, option.projectId)).map(({ image, file }) => ({ fileId: image.fileId, layerKind: image.layerKind, width: file.width ?? 0, height: file.height ?? 0 }));
+    values = { name: input.name, note: '', layout: layoutFromDocument(option.document, photos) };
+  }
+  const row = await db.transaction(async (tx) => {
+    if ((await countTemplates(tx, standardId)) >= MAX_TEMPLATES_PER_STANDARD) {
+      throw new AppError('ZONE_FULL', `Chủ đề này đã đủ ${MAX_TEMPLATES_PER_STANDARD} mẫu thiết kế. Bạn xoá bớt mẫu không dùng.`);
+    }
+    const inserted = await insertTemplate(tx, { id: uuidv7(), standardId, ...values, updatedBy: userId });
+    await updateStandardRow(tx, standardId, { updatedBy: userId });
+    return inserted;
+  });
+  return toTemplateDto(row);
+}
+
+export async function updateTemplate(templateId: string, userId: string, changes: z.infer<typeof updateStandardTemplateRequestSchema>): Promise<StandardTemplate> {
+  const existing = await findTemplate(db, templateId);
+  if (!existing) throw notFound('Template');
+  await requireActiveStandard(db, existing.standardId);
+  const row = await updateTemplateRow(db, templateId, { ...changes, updatedBy: userId });
+  if (!row) throw notFound('Template');
+  return toTemplateDto(row);
+}
+
+/** Takes the template off the topic. Designs already built on it are not changed; projects that chose it go back to the idea agent's pick. */
+export async function removeTemplate(templateId: string, userId: string): Promise<void> {
+  const existing = await findTemplate(db, templateId);
+  if (!existing) throw notFound('Template');
+  await updateTemplateRow(db, templateId, { deletedAt: new Date(), updatedBy: userId });
 }
 
 export type ProjectRubric = {

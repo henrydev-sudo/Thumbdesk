@@ -105,6 +105,14 @@ giả bằng agent thật mà không đổi giao diện.
   (`describeProject`). Idea agent không được tự chọn font, viền hay kiểu viết hoa khi kênh
   có nhận diện: code đặt các giá trị đó (`inChannelIdentity`), và màu chữ ngoài hai màu
   của nhận diện bị đổi về màu chữ của kênh.
+- Mẫu thiết kế của chủ đề (`standard_templates`): khi dự án đã chọn một mẫu
+  (`projects.template_id`), Idea agent được báo tên và bố cục của mẫu, và code dựng cả ba
+  phương án trên mẫu đó. Khi để ngỏ và chủ đề có mẫu, Idea agent trả thêm `templateId`
+  cho từng phương án, chọn từ danh sách mẫu kèm dòng "khi nào dùng"; id không thuộc chủ đề
+  hoặc `null` nghĩa là bố cục mặc định. Agent chỉ chọn mẫu; vị trí và kích thước do code
+  đặt từ mẫu (`buildDocumentFromPlan`). Kiểu chữ riêng của mẫu thắng nhận diện của kênh.
+  Dải màu của mẫu là layer của agent (`origin: 'agent'`, ghi chú "From the topic
+  template"). Dòng lịch sử của phương án ghi tên mẫu đã dùng.
 - Mẫu ý tưởng đến các agent dựng thiết kế (`idea`, `layout`, `text`, `color`) chỉ dưới
   dạng chữ: ghi chú "học điều gì" của người dùng và bảng ý tưởng Idea agent đã đọc. Hình
   ảnh của mẫu không được ghép vào thiết kế. Hai chỗ duy nhất một mô hình nhìn ảnh mẫu:

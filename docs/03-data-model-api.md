@@ -56,10 +56,11 @@ type DesignDocument = { width: 1280; height: 720; layers: Layer[] }; // layers[0
 | Bảng | Cột chính | Ghi chú |
 |---|---|---|
 | `channels` | `name`, `youtube_channel_id`, `style_notes`, `identity` (jsonb: `{ fontFamily, textFill, textStroke, accentColor, maxWords, textCase, notes }`, null khi không lưu), `default_standard_id` | Kênh đang làm thumbnail, nhận diện thiết kế đã lưu và chủ đề dùng lần gần nhất |
-| `projects` | `channel_id`, `file_name`, `description`, `video_title`, `youtube_video_id`, `standard_id`, `brief` (jsonb), `selected_option_id`, `approved_at`, `approved_by` | Một dự án là một thumbnail. `standard_id` null nghĩa là bộ tiêu chí mặc định v1 |
+| `projects` | `channel_id`, `file_name`, `description`, `video_title`, `youtube_video_id`, `standard_id`, `template_id`, `brief` (jsonb), `selected_option_id`, `approved_at`, `approved_by` | Một dự án là một thumbnail. `standard_id` null nghĩa là bộ tiêu chí mặc định v1. `template_id` null nghĩa là Idea agent chọn mẫu cho từng phương án |
 | `standards` | `name`, `description`, `deleted_at` | Bộ tiêu chuẩn của một chủ đề |
 | `standard_versions` | `standard_id`, `version`, `criteria` (jsonb: 8 × `{ id, max, guidance, high, low }`, tổng `max` = 100; `high` và `low` là hai đầu thang điểm, trống ở phiên bản cũ) | Không sửa, không xoá (trigger chặn). Lưu tiêu chí mới là thêm một phiên bản |
 | `standard_references` | `standard_id`, `file_id`, `label`, `channel_title`, `view_count`, `ctr_bp`, `deleted_at` | Ảnh tham chiếu người dùng tải lên; kênh, lượt xem, CTR không bắt buộc |
+| `standard_templates` | `standard_id`, `name`, `note`, `layout` (jsonb: `{ text: { x, y, width, align, fontSize }, character, prop, band, textStyle }`; khung ảnh là `{ x, y, width, height }` hoặc null), `deleted_at` | Mẫu thiết kế của chủ đề, tối đa 12. Chỉ có bố cục và kiểu chữ, không có ảnh hay nội dung chữ. Không theo phiên bản tiêu chí |
 | `files` | `storage_key`, `mime_type`, `byte_size`, `sha256`, `width`, `height` | Mọi file nhị phân. Không sửa, không ghi đè |
 | `source_images` | `project_id`, `file_id`, `layer_kind` (`character` \| `background` \| `prop`), `original_file_name`, `cutout_file_id`, `mask_file_id` | Ảnh gốc và kết quả tách nền |
 | `benchmarks` | `project_id`, `source` (`standard`; `tubeiq` \| `own_channel` là dòng cũ), `label`, `thumbnail_file_id`, `metric_kind` (`views_multiple` \| `ctr`, null khi chưa nhập), `metric_value_bp`, `score_total`, `criteria` (jsonb: điểm từng tiêu chí), `standard_version_id`, `standard_reference_id`, `channel_title`, `view_count`, `is_simulated` | Ảnh tham chiếu của chủ đề đã được chấm cho dự án. Chỉ số lưu dạng số nguyên phần vạn. `is_simulated` đánh dấu điểm của agent giả |
@@ -91,7 +92,7 @@ qua Zod. Tiền tố `/api`.
 |---|---|---|
 | POST | `/projects` | Tạo dự án |
 | GET | `/projects/:id` | Lấy dự án kèm tài nguyên |
-| PATCH | `/projects/:id` | Sửa mô tả, tiêu đề, video, `channelId` (chọn kênh đã lưu), `standardId` (đổi chủ đề: xoá điểm ảnh tham chiếu cũ, bỏ duyệt nếu đã duyệt, ghi lịch sử; kênh nhớ chủ đề này) |
+| PATCH | `/projects/:id` | Sửa mô tả, tiêu đề, video, `channelId` (chọn kênh đã lưu), `standardId` (đổi chủ đề: xoá điểm ảnh tham chiếu cũ, bỏ duyệt nếu đã duyệt, ghi lịch sử; kênh nhớ chủ đề này), `templateId` (mẫu của chủ đề dự án đang dùng, hoặc `null` để Idea agent chọn; mẫu của chủ đề khác trả 404; ghi lịch sử `template_chosen`) |
 | GET | `/channels` | Các kênh để chọn: kênh đang có dự án và kênh đã lưu nhận diện |
 | POST | `/channels` | Thêm kênh: `{ name, identity }`, `identity: null` là không lưu nhận diện; trùng tên trả 409 |
 | PATCH | `/channels/:id` | Sửa tên, lưu, đổi hoặc bỏ (`null`) nhận diện |
@@ -106,11 +107,14 @@ qua Zod. Tiền tố `/api`.
 |---|---|---|
 | GET | `/standards` | Danh sách chủ đề (phiên bản mới nhất, số ảnh) |
 | POST | `/standards` | `{ name, description? }`; tạo phiên bản 1 từ điểm mặc định |
-| GET | `/standards/:id` | Chủ đề ở phiên bản mới nhất, kèm ảnh tham chiếu |
+| GET | `/standards/:id` | Chủ đề ở phiên bản mới nhất, kèm ảnh tham chiếu và mẫu thiết kế |
 | PATCH | `/standards/:id` | Đổi tên, mô tả |
 | DELETE | `/standards/:id` | Bỏ khỏi danh sách (xoá mềm) |
 | POST | `/standards/:id/versions` | `{ criteria }`: 8 tiêu chí, tổng 100; thêm một phiên bản |
 | POST | `/standards/:id/references` | `{ fileId, label, channelTitle?, viewCount?, ctrBp? }`; ảnh tải trước qua `POST /files` |
+| POST | `/standards/:id/templates` | `{ from: 'starter', starter }` (một trong sáu bố cục có sẵn) hoặc `{ from: 'design', optionId, name }` (bố cục và kiểu chữ của một phương án); quá 12 mẫu trả 409 |
+| PATCH | `/standard-templates/:id` | Sửa `name`, `note`, `layout` |
+| DELETE | `/standard-templates/:id` | Bỏ mẫu khỏi chủ đề (xoá mềm) |
 | PATCH | `/standard-references/:id` | Sửa tên, kênh, lượt xem, CTR |
 | DELETE | `/standard-references/:id` | Bỏ ảnh khỏi chủ đề (file vẫn giữ) |
 

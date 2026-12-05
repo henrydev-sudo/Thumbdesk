@@ -1,9 +1,11 @@
-import type { Benchmark, ProjectBundle, StandardReference } from '@thumbdesk/shared';
-import { RefreshCw, Settings2 } from 'lucide-react';
+import type { Benchmark, ProjectBundle, Standard, StandardReference } from '@thumbdesk/shared';
+import { RefreshCw, Settings2, Sparkles } from 'lucide-react';
 import { errorMessage, fileUrl } from '@/lib/api';
+import { cn } from '@/lib/cn';
 import { benchmarkSource, formatCount, realResult } from '@/lib/format';
 import { Link, standardsPath } from '@/lib/router';
 import { useStandardList } from '@/data/use-standards';
+import { TemplatePreview } from '@/components/template-preview';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Banner, EmptyState, ErrorState, Skeleton } from '@/components/ui/feedback';
@@ -57,6 +59,48 @@ function EarlierBenchmarks({ list }: { list: Benchmark[] }) {
           );
         })}
       </ul>
+    </div>
+  );
+}
+
+/** The template new options are built on: one of the topic's, or the idea agent's pick per option. */
+function TemplatePicker({ bundle, standard, disabled }: { bundle: ProjectBundle; standard: Standard; disabled: boolean }) {
+  const update = useUpdateProject(bundle.project.id);
+  const chosen = standard.templates.find((t) => t.id === bundle.project.templateId) ?? null;
+  const identity = bundle.channel.identity;
+  const look = identity ? { fontFamily: identity.fontFamily, fill: identity.textFill, strokeColor: identity.textStroke } : null;
+  const tile = (isOn: boolean) => cn('w-32 shrink-0 rounded border p-1.5 text-left disabled:opacity-60', isOn ? 'border-accent bg-accent-soft' : 'border-border hover:border-border-strong');
+  if (standard.templates.length === 0) {
+    return (
+      <p className="mb-3 text-xs text-text-2">
+        Chủ đề này chưa có mẫu thiết kế, nên AI dùng bố cục mặc định. Bạn thêm mẫu ở{' '}
+        <Link href={standardsPath(standard.id, bundle.project.id)} className="text-accent hover:underline">
+          Manage standards
+        </Link>
+        .
+      </p>
+    );
+  }
+  return (
+    <div className="mb-3">
+      <p className="mb-1 text-xs font-medium text-text-2">
+        Design template <span className="font-normal text-text-3">· dùng cho các phương án tạo sau khi chọn</span>
+      </p>
+      <div className="scrollbar-thin flex gap-2 overflow-x-auto pb-1" role="radiogroup" aria-label="Design template">
+        <button type="button" role="radio" aria-checked={!chosen} disabled={disabled || update.isPending} className={tile(!chosen)} onClick={() => chosen && update.mutate({ templateId: null })}>
+          <span className="flex aspect-video items-center justify-center rounded bg-surface-2 text-text-2">
+            <Sparkles className="h-5 w-5" aria-hidden />
+          </span>
+          <span className="mt-1 block truncate text-xs">AI picks</span>
+        </button>
+        {standard.templates.map((t) => (
+          <button key={t.id} type="button" role="radio" aria-checked={chosen?.id === t.id} disabled={disabled || update.isPending} className={tile(chosen?.id === t.id)} title={t.note || t.name} onClick={() => chosen?.id !== t.id && update.mutate({ templateId: t.id })}>
+            <TemplatePreview layout={t.layout} fallbackLook={look} />
+            <span className="mt-1 block truncate text-xs">{t.name}</span>
+          </button>
+        ))}
+      </div>
+      {update.isError && <p className="mt-1 text-xs text-danger">{errorMessage(update.error)}</p>}
     </div>
   );
 }
@@ -135,6 +179,7 @@ export function TopicStandardCard({ bundle, onResearch, isResearching, canRun }:
           {errorMessage(update.error)}
         </Banner>
       )}
+      {standard && <TemplatePicker bundle={bundle} standard={standard} disabled={!canRun} />}
       {standard && references.length > 0 && unscored > 0 && !isResearching && (
         <p className="mb-2 flex items-center gap-1.5 text-xs text-text-2">
           <Dot tone="warning" />

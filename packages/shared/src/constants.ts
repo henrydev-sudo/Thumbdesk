@@ -138,6 +138,12 @@ export const CRITERION_IDS = RUBRIC_V1.map((c) => c.id) as [CriterionId, ...Crit
 /** Every rubric and every topic standard adds up to this. */
 export const RUBRIC_TOTAL = 100;
 
+/** Built-in layouts a topic's design template can start from (lib/templates.ts). */
+export const TEMPLATE_STARTER_KEYS = ['classic', 'big_face', 'object_hero', 'text_band', 'split', 'text_only'] as const;
+
+/** Design templates one topic standard holds. */
+export const MAX_TEMPLATES_PER_STANDARD = 12;
+
 /** Reference pictures one topic standard holds. */
 export const MAX_REFERENCES_PER_STANDARD = 24;
 

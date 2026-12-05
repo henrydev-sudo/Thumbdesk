@@ -1,10 +1,11 @@
 import { and, asc, count, desc, eq, isNull } from 'drizzle-orm';
 import type { DbOrTx } from '../../db/client.js';
-import { standardReferences, standards, standardVersions } from '../../db/schema.js';
+import { standardReferences, standards, standardTemplates, standardVersions } from '../../db/schema.js';
 
 export type StandardRow = typeof standards.$inferSelect;
 export type StandardVersionRow = typeof standardVersions.$inferSelect;
 export type StandardReferenceRow = typeof standardReferences.$inferSelect;
+export type StandardTemplateRow = typeof standardTemplates.$inferSelect;
 
 export async function findStandards(db: DbOrTx): Promise<StandardRow[]> {
   return db.select().from(standards).where(isNull(standards.deletedAt)).orderBy(asc(standards.name), asc(standards.id));
@@ -82,6 +83,45 @@ export async function updateReferenceRow(db: DbOrTx, id: string, changes: Partia
     .update(standardReferences)
     .set({ ...changes, updatedAt: new Date() })
     .where(eq(standardReferences.id, id))
+    .returning();
+  return row;
+}
+
+export async function findTemplates(db: DbOrTx, standardId: string): Promise<StandardTemplateRow[]> {
+  return db
+    .select()
+    .from(standardTemplates)
+    .where(and(eq(standardTemplates.standardId, standardId), isNull(standardTemplates.deletedAt)))
+    .orderBy(asc(standardTemplates.createdAt), asc(standardTemplates.id));
+}
+
+export async function countTemplates(db: DbOrTx, standardId: string): Promise<number> {
+  const [row] = await db
+    .select({ n: count() })
+    .from(standardTemplates)
+    .where(and(eq(standardTemplates.standardId, standardId), isNull(standardTemplates.deletedAt)));
+  return row?.n ?? 0;
+}
+
+export async function findTemplate(db: DbOrTx, id: string): Promise<StandardTemplateRow | undefined> {
+  const [row] = await db
+    .select()
+    .from(standardTemplates)
+    .where(and(eq(standardTemplates.id, id), isNull(standardTemplates.deletedAt)));
+  return row;
+}
+
+export async function insertTemplate(db: DbOrTx, row: typeof standardTemplates.$inferInsert): Promise<StandardTemplateRow> {
+  const [inserted] = await db.insert(standardTemplates).values(row).returning();
+  if (!inserted) throw new Error('Template insert failed');
+  return inserted;
+}
+
+export async function updateTemplateRow(db: DbOrTx, id: string, changes: Partial<typeof standardTemplates.$inferInsert>): Promise<StandardTemplateRow | undefined> {
+  const [row] = await db
+    .update(standardTemplates)
+    .set({ ...changes, updatedAt: new Date() })
+    .where(eq(standardTemplates.id, id))
     .returning();
   return row;
 }

@@ -20,6 +20,7 @@ import { env } from '../../env.js';
 import { AppError, notFound } from '../../lib/app-error.js';
 import { softDeleteBenchmarks } from '../agents/agents.queries.js';
 import { appendEvent } from '../history/history.service.js';
+import { findTemplate } from '../standards/standards.queries.js';
 import { loadStandard } from '../standards/standards.service.js';
 import {
   findBenchmarks,
@@ -54,6 +55,7 @@ export function toProjectDto(row: ProjectRow): Project {
     videoTitle: row.videoTitle,
     youtubeVideoId: row.youtubeVideoId,
     standardId: row.standardId,
+    templateId: row.templateId,
     brief: row.brief ?? null,
     selectedOptionId: row.selectedOptionId,
     approvedAt: iso(row.approvedAt),
@@ -173,8 +175,8 @@ export async function updateProject(
   changes: z.infer<typeof updateProjectRequestSchema>,
 ): Promise<Project> {
   const project = await requireProject(db, projectId);
-  const { standardId: askedStandardId, channelName, channelId, ...fields } = changes;
-  if (askedStandardId === undefined && channelName === undefined && channelId === undefined) {
+  const { standardId: askedStandardId, channelName, channelId, templateId, ...fields } = changes;
+  if (askedStandardId === undefined && channelName === undefined && channelId === undefined && templateId === undefined) {
     const row = await updateProjectRow(db, projectId, { ...fields, updatedBy: userId });
     return toProjectDto(row);
   }
@@ -188,10 +190,16 @@ export async function updateProject(
     const standard = isStandardChange && standardId ? await loadStandard(tx, standardId) : null;
     if (isStandardChange && standardId && (!standard || standard.isDeleted)) throw notFound('Standard');
     const wasApproved = isStandardChange && project.approvedAt !== null;
+    // A template belongs to one topic: it must be one of the topic the project ends up on.
+    const template = templateId ? await findTemplate(tx, templateId) : null;
+    const topicAfter = isStandardChange ? (standardId ?? null) : project.standardId;
+    if (templateId && (!template || template.standardId !== topicAfter)) throw notFound('Template');
+    const isTemplateChange = templateId !== undefined && templateId !== project.templateId;
     const updated = await updateProjectRow(tx, projectId, {
       ...fields,
       ...(newChannel ? { channelId: newChannel.id } : {}),
-      ...(isStandardChange ? { standardId } : {}),
+      // Another topic has other templates, so the choice goes back to the idea agent's pick.
+      ...(isStandardChange ? { standardId, templateId: templateId ?? null } : isTemplateChange ? { templateId } : {}),
       // Scores on another standard no longer count, so neither does an approval made with them.
       ...(wasApproved ? { approvedAt: null, approvedBy: null, approvedOptionId: null, approvedDocumentVersion: null } : {}),
       updatedBy: userId,
@@ -206,6 +214,15 @@ export async function updateProject(
         actorUserId: userId,
         action: 'channel_chosen',
         summary: `Set the channel to "${newChannel.name}"`,
+      });
+    }
+    if (isTemplateChange) {
+      await appendEvent(tx, {
+        projectId,
+        actorType: 'user',
+        actorUserId: userId,
+        action: 'template_chosen',
+        summary: template ? `Chose design template "${template.name}" for new options` : 'Left the design template to the idea agent',
       });
     }
     if (isStandardChange) {

@@ -3,7 +3,7 @@ import { optionSlot, type DocumentPatch } from '@thumbdesk/shared';
 import { AgentFailure, defineAgent } from '../agent-types.js';
 import { findChannel } from '../../projects/projects.queries.js';
 import { buildOptionDocument, mainText, OPTION_STYLE } from '../shared/design-helpers.js';
-import { insertOptionRound, nextOptionRound } from './create-options.js';
+import { insertOptionRound, nextOptionRound, projectTemplates } from './create-options.js';
 import { readReferenceId, simulatedIdea, storeIdea } from './read-reference.js';
 
 /**
@@ -28,8 +28,11 @@ export const ideaAgent = defineAgent({
       const identity = (await findChannel(ctx.tx, ctx.project.channelId))?.identity ?? null;
       const maxWords = ctx.project.brief?.maxWords ?? identity?.maxWords ?? 3;
       const round = await nextOptionRound(ctx);
-      const documents = round.labels.map((label) => buildOptionDocument(label, ctx.sourceImages, maxWords, identity));
-      return insertOptionRound(ctx, round, documents, 1);
+      // The user's template for all three; else the topic's templates in turn; else the default layout.
+      const templates = await projectTemplates(ctx);
+      const used = round.labels.map((_, i) => templates.chosen ?? templates.all[i % Math.max(1, templates.all.length)] ?? null);
+      const documents = round.labels.map((label, i) => buildOptionDocument(label, ctx.sourceImages, maxWords, identity, used[i]));
+      return insertOptionRound(ctx, round, documents, 1, '', used.map((t) => t?.name ?? null));
     }
     const doc = ctx.document;
     const text = mainText(doc);

@@ -14,6 +14,7 @@ import type {
   PsdOptions,
   ReferenceIdea,
   StandardCriterion,
+  TemplateLayout,
   YoutubeImageOptions,
 } from '@thumbdesk/shared';
 import { DEFAULT_YOUTUBE_OPTIONS, OPTION_LABELS } from '@thumbdesk/shared';
@@ -84,6 +85,20 @@ export const standardReferences = pgTable(
   (t) => [index('standard_references_standard_idx').on(t.standardId)],
 );
 
+/** Design templates of a topic standard: layouts the idea agent builds options on. */
+export const standardTemplates = pgTable(
+  'standard_templates',
+  {
+    ...audit,
+    standardId: uuid('standard_id').notNull().references(() => standards.id),
+    name: text('name').notNull(),
+    note: text('note').notNull().default(''),
+    layout: jsonb('layout').$type<TemplateLayout>().notNull(),
+    deletedAt: ts('deleted_at'),
+  },
+  (t) => [index('standard_templates_standard_idx').on(t.standardId)],
+);
+
 export const projects = pgTable('projects', {
   ...audit,
   channelId: uuid('channel_id').notNull().references(() => channels.id),
@@ -92,6 +107,8 @@ export const projects = pgTable('projects', {
   videoTitle: text('video_title').notNull().default(''),
   youtubeVideoId: text('youtube_video_id'),
   standardId: uuid('standard_id').references(() => standards.id),
+  /** The topic's template the options are built on; null lets the idea agent pick. */
+  templateId: uuid('template_id').references(() => standardTemplates.id),
   brief: jsonb('brief').$type<Brief>(),
   selectedOptionId: uuid('selected_option_id'),
   approvedAt: ts('approved_at'),

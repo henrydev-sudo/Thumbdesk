@@ -18,6 +18,7 @@ import { OptionsStrip } from './options-strip';
 import { pendingProposal } from '@/data/pending-proposal';
 import { PhotoPicker } from './photo-picker';
 import { PropertiesPanel } from './properties-panel';
+import { SaveAsTemplate } from './save-as-template';
 import { buildAreaAdjustment, buildShape, DEFAULT_SHAPE_COLOR, dragArea, SHAPE_VARIANTS, type DragLine, type ShapeVariant } from './shape-presets';
 import { ToolBar } from './tool-bar';
 import { toolById, type ToolId } from './tools';
@@ -394,6 +395,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
         <Button size="icon-sm" variant="ghost" aria-label="Redo" title="Redo · Ctrl+Shift+Z" onClick={editor.redo} disabled={!editor.canRedo || isReadOnly}>
           <Redo2 className="h-3.5 w-3.5" aria-hidden />
         </Button>
+        {option && <SaveAsTemplate bundle={bundle} optionId={option.id} optionLabel={option.label} disabled={isReadOnly || editor.pendingCount > 0} />}
         <Button variant="primary" size="md" onClick={() => navigate(screenPath(projectId, 'evaluate'))} disabled={editor.pendingCount > 0}>
           Evaluate
           <ArrowRight className="h-4 w-4" aria-hidden />

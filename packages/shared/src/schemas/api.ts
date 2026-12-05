@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CRITERION_IDS, CUTOUT_METHODS, DEFAULT_YOUTUBE_OPTIONS, EXPORT_FILE_IDS, LAYER_KINDS, OPTION_LABELS, RUBRIC_TOTAL, TEAMS, TEXT_FONTS, YOUTUBE_IMAGE_FORMATS, YOUTUBE_IMAGE_SIZES, YOUTUBE_SIZE_TARGETS } from '../constants.js';
+import { CANVAS_HEIGHT, CANVAS_WIDTH, CRITERION_IDS, CUTOUT_METHODS, DEFAULT_YOUTUBE_OPTIONS, EXPORT_FILE_IDS, LAYER_KINDS, OPTION_LABELS, RUBRIC_TOTAL, TEAMS, TEMPLATE_STARTER_KEYS, TEXT_FONTS, YOUTUBE_IMAGE_FORMATS, YOUTUBE_IMAGE_SIZES, YOUTUBE_SIZE_TARGETS } from '../constants.js';
 import { activeAgentIdSchema, agentIdSchema, designDocumentSchema, documentPatchSchema } from './design-document.js';
 
 const id = z.string().min(1);
@@ -87,6 +87,8 @@ export const projectSchema = z.object({
   youtubeVideoId: z.string().nullable(),
   /** The topic standard the project is scored on; null means the built-in rubric v1. */
   standardId: z.string().nullable(),
+  /** The topic's design template the options are built on; null lets the idea agent pick one per option. */
+  templateId: z.string().nullable(),
   brief: briefSchema.nullable(),
   selectedOptionId: z.string().nullable(),
   approvedAt: isoDate.nullable(),
@@ -193,7 +195,49 @@ export const standardReferenceSchema = z.object({
 });
 export type StandardReference = z.infer<typeof standardReferenceSchema>;
 
-/** A topic standard at its latest version, with its reference pictures. */
+const slotBox = z.object({
+  x: z.number().min(-CANVAS_WIDTH).max(CANVAS_WIDTH * 2),
+  y: z.number().min(-CANVAS_HEIGHT).max(CANVAS_HEIGHT * 2),
+  width: z.number().min(40).max(CANVAS_WIDTH * 2),
+  height: z.number().min(40).max(CANVAS_HEIGHT * 2),
+});
+
+/**
+ * Where a design template puts things on the 1280 × 720 canvas. The background photo always
+ * covers the canvas. A photo is fitted inside its slot, standing on the slot's bottom edge.
+ * The text is sized down from `fontSize` until it fits `width`, and aligned inside it.
+ */
+export const templateLayoutSchema = z.object({
+  text: z.object({
+    x: z.number().min(0).max(CANVAS_WIDTH),
+    y: z.number().min(0).max(CANVAS_HEIGHT),
+    width: z.number().min(120).max(CANVAS_WIDTH),
+    align: z.enum(['left', 'center', 'right']),
+    fontSize: z.number().min(48).max(240),
+  }),
+  /** Null: the template has no slot for that kind of photo, so none is placed. */
+  character: slotBox.nullable(),
+  prop: slotBox.nullable(),
+  /** A colour block behind the text. */
+  band: slotBox.extend({ fill: hexColorSchema, opacity: z.number().min(0.05).max(1) }).nullable(),
+  /** The template's own text style. Null: the channel identity's, or the idea agent's choice. */
+  textStyle: z.object({ fontFamily: z.enum(TEXT_FONTS), fill: hexColorSchema, strokeColor: hexColorSchema }).nullable(),
+});
+export type TemplateLayout = z.infer<typeof templateLayoutSchema>;
+
+/** A design template of a topic standard: a layout the idea agent builds options on. */
+export const standardTemplateSchema = z.object({
+  id,
+  standardId: id,
+  name: z.string(),
+  /** When to use it, in the user's words; the idea agent reads it when it picks a template. */
+  note: z.string(),
+  layout: templateLayoutSchema,
+  createdAt: isoDate,
+});
+export type StandardTemplate = z.infer<typeof standardTemplateSchema>;
+
+/** A topic standard at its latest version, with its reference pictures and design templates. */
 export const standardSchema = z.object({
   id,
   name: z.string(),
@@ -202,13 +246,14 @@ export const standardSchema = z.object({
   version: z.number().int(),
   criteria: z.array(rubricCriterionSchema),
   references: z.array(standardReferenceSchema),
+  templates: z.array(standardTemplateSchema),
   isDeleted: z.boolean(),
   createdAt: isoDate,
   updatedAt: isoDate,
 });
 export type Standard = z.infer<typeof standardSchema>;
 
-export const standardSummarySchema = z.object({ id, name: z.string(), version: z.number().int(), referenceCount: z.number().int(), updatedAt: isoDate });
+export const standardSummarySchema = z.object({ id, name: z.string(), version: z.number().int(), referenceCount: z.number().int(), templateCount: z.number().int(), updatedAt: isoDate });
 export type StandardSummary = z.infer<typeof standardSummarySchema>;
 
 /**
@@ -503,6 +548,8 @@ export const updateProjectRequestSchema = z
     channelId: z.string().uuid(),
     /** Choosing another topic standard makes earlier scores out of date. */
     standardId: z.string().uuid().nullable(),
+    /** One of the project's topic's design templates, or null for the idea agent's pick. */
+    templateId: z.string().uuid().nullable(),
   })
   .partial();
 
@@ -540,6 +587,16 @@ export const addStandardReferenceRequestSchema = z.object({
 });
 
 export const updateStandardReferenceRequestSchema = z.object(referenceFields).partial();
+
+const templateName = z.string().trim().min(1, 'Đặt tên mẫu').max(60);
+
+/** A template starts from a built-in layout, or from the layout of a design option. */
+export const addStandardTemplateRequestSchema = z.discriminatedUnion('from', [
+  z.object({ from: z.literal('starter'), starter: z.enum(TEMPLATE_STARTER_KEYS) }),
+  z.object({ from: z.literal('design'), optionId: z.string().uuid(), name: templateName }),
+]);
+
+export const updateStandardTemplateRequestSchema = z.object({ name: templateName, note: z.string().trim().max(300), layout: templateLayoutSchema }).partial();
 
 /** One of `fileId` (an uploaded thumbnail) or `url` (a YouTube link; the server fetches its thumbnail). */
 export const createIdeaReferenceRequestSchema = z

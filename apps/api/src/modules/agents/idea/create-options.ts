@@ -4,6 +4,7 @@ import { mainText } from '../shared/design-helpers.js';
 import { insertOptions } from '../../design/design.queries.js';
 import { appendEvent } from '../../history/history.service.js';
 import { findOptions, updateProjectRow } from '../../projects/projects.queries.js';
+import { findTemplates, type StandardTemplateRow } from '../../standards/standards.queries.js';
 
 /** What a new round of options is added to: the options the project already has. */
 export type OptionRound = {
@@ -43,6 +44,8 @@ export async function insertOptionRound(
   documents: DesignDocument[],
   selectedIndex: number,
   recommendedNote = '',
+  /** The design template each document was built on, in the same order; null for the default layout. */
+  templateNames: Array<string | null> = [],
 ): Promise<AgentOutcome<{ optionIds?: string[] }>> {
   const rows = await insertOptions(
     ctx.tx,
@@ -53,13 +56,14 @@ export async function insertOptionRound(
     }),
   );
   for (const row of rows) {
+    const templateName = templateNames[round.labels.indexOf(row.label)] ?? null;
     await appendEvent(ctx.tx, {
       projectId: ctx.project.id,
       optionId: row.id,
       actorType: 'agent',
       agentId: 'idea',
       action: 'options_created',
-      summary: `Proposed option ${row.label}: "${mainText(row.document)?.text ?? ''}"`,
+      summary: `Proposed option ${row.label}: "${mainText(row.document)?.text ?? ''}"${templateName ? `, on design template "${templateName}"` : ''}`,
       documentAfter: row.document,
       documentVersion: row.documentVersion,
     });
@@ -79,4 +83,10 @@ export async function insertOptionRound(
         : `Proposed ${count} more options (${list(round.labels)}) from your photos and brief${recommendedNote}; earlier options ${list(round.existing)} are kept`,
     },
   };
+}
+
+/** The topic's design templates the project can use, and the one the user chose (null: the agent picks). */
+export async function projectTemplates(ctx: AgentContext): Promise<{ all: StandardTemplateRow[]; chosen: StandardTemplateRow | null }> {
+  const all = ctx.project.standardId ? await findTemplates(ctx.tx, ctx.project.standardId) : [];
+  return { all, chosen: all.find((t) => t.id === ctx.project.templateId) ?? null };
 }

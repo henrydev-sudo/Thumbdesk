@@ -2,6 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
   addStandardReferenceRequestSchema,
+  addStandardTemplateRequestSchema,
+  updateStandardTemplateRequestSchema,
   createStandardRequestSchema,
   createStandardVersionRequestSchema,
   updateStandardReferenceRequestSchema,
@@ -10,6 +12,9 @@ import {
 import { ok, parse } from '../../lib/http.js';
 import {
   addReference,
+  addTemplate,
+  removeTemplate,
+  updateTemplate,
   createStandard,
   getStandard,
   listStandards,
@@ -57,6 +62,24 @@ export async function standardsRoutes(app: FastifyInstance): Promise<void> {
     const { id } = parse(idParams, request.params);
     const body = parse(addStandardReferenceRequestSchema, request.body);
     return reply.status(201).send(ok(await addReference(id, request.userId, body)));
+  });
+
+  app.post('/standards/:id/templates', async (request, reply) => {
+    const { id } = parse(idParams, request.params);
+    const body = parse(addStandardTemplateRequestSchema, request.body);
+    return reply.status(201).send(ok(await addTemplate(id, request.userId, body)));
+  });
+
+  app.patch('/standard-templates/:id', async (request) => {
+    const { id } = parse(idParams, request.params);
+    const body = parse(updateStandardTemplateRequestSchema, request.body);
+    return ok(await updateTemplate(id, request.userId, body));
+  });
+
+  app.delete('/standard-templates/:id', async (request, reply) => {
+    const { id } = parse(idParams, request.params);
+    await removeTemplate(id, request.userId);
+    return reply.status(204).send();
   });
 
   app.patch('/standard-references/:id', async (request) => {

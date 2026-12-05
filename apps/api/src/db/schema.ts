@@ -17,7 +17,7 @@ import type {
   TemplateLayout,
   YoutubeImageOptions,
 } from '@thumbdesk/shared';
-import { DEFAULT_YOUTUBE_OPTIONS, OPTION_LABELS } from '@thumbdesk/shared';
+import { DEFAULT_YOUTUBE_OPTIONS, LAYER_KINDS, OPTION_LABELS } from '@thumbdesk/shared';
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 
@@ -139,7 +139,7 @@ export const sourceImages = pgTable(
     ...audit,
     projectId: uuid('project_id').notNull().references(() => projects.id),
     fileId: uuid('file_id').notNull().references(() => files.id),
-    layerKind: text('layer_kind', { enum: ['character', 'background', 'prop'] }).notNull(),
+    layerKind: text('layer_kind', { enum: LAYER_KINDS }).notNull(),
     originalFileName: text('original_file_name').notNull(),
     cutoutFileId: uuid('cutout_file_id').references(() => files.id),
     maskFileId: uuid('mask_file_id').references(() => files.id),

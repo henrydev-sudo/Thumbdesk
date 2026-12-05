@@ -103,6 +103,9 @@ export type Project = z.infer<typeof projectSchema>;
 
 export const layerKindSchema = z.enum(LAYER_KINDS);
 
+/** Moves a source picture to another zone. The stored original does not change. */
+export const updateSourceImageRequestSchema = z.object({ layerKind: layerKindSchema });
+
 export const sourceImageSchema = z.object({
   id,
   projectId: id,

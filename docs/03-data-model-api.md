@@ -62,7 +62,7 @@ type DesignDocument = { width: 1280; height: 720; layers: Layer[] }; // layers[0
 | `standard_references` | `standard_id`, `file_id`, `label`, `channel_title`, `view_count`, `ctr_bp`, `deleted_at` | Ảnh tham chiếu người dùng tải lên; kênh, lượt xem, CTR không bắt buộc |
 | `standard_templates` | `standard_id`, `name`, `note`, `layout` (jsonb: `{ text: { x, y, width, align, fontSize }, character, prop, band, textStyle }`; khung ảnh là `{ x, y, width, height }` hoặc null), `deleted_at` | Mẫu thiết kế của chủ đề, tối đa 12. Chỉ có bố cục và kiểu chữ, không có ảnh hay nội dung chữ. Không theo phiên bản tiêu chí |
 | `files` | `storage_key`, `mime_type`, `byte_size`, `sha256`, `width`, `height` | Mọi file nhị phân. Không sửa, không ghi đè |
-| `source_images` | `project_id`, `file_id`, `layer_kind` (`character` \| `background` \| `prop`), `original_file_name`, `cutout_file_id`, `mask_file_id` | Ảnh gốc và kết quả tách nền |
+| `source_images` | `project_id`, `file_id`, `layer_kind` (`character` \| `background` \| `prop` \| `graphic`; graphic không bao giờ bị cắt nền), `original_file_name`, `cutout_file_id`, `mask_file_id` | Ảnh gốc và kết quả tách nền |
 | `benchmarks` | `project_id`, `source` (`standard`; `tubeiq` \| `own_channel` là dòng cũ), `label`, `thumbnail_file_id`, `metric_kind` (`views_multiple` \| `ctr`, null khi chưa nhập), `metric_value_bp`, `score_total`, `criteria` (jsonb: điểm từng tiêu chí), `standard_version_id`, `standard_reference_id`, `channel_title`, `view_count`, `is_simulated` | Ảnh tham chiếu của chủ đề đã được chấm cho dự án. Chỉ số lưu dạng số nguyên phần vạn. `is_simulated` đánh dấu điểm của agent giả |
 | `idea_references` | `project_id`, `file_id`, `learn_note` (có thể trống), `youtube_video_id`, `title`, `channel_title`, `idea` (jsonb: bảng ý tưởng Idea agent đọc) | Mẫu ý tưởng. Điểm theo 8 tiêu chí nằm ở `benchmarks` (`source = 'idea'`, `idea_reference_id`) |
 | `design_options` | `project_id`, `label` (`A` \| `B` \| `C`), `document` (jsonb), `document_version` | Ba phương án |
@@ -97,6 +97,7 @@ qua Zod. Tiền tố `/api`.
 | POST | `/channels` | Thêm kênh: `{ name, identity }`, `identity: null` là không lưu nhận diện; trùng tên trả 409 |
 | PATCH | `/channels/:id` | Sửa tên, lưu, đổi hoặc bỏ (`null`) nhận diện |
 | POST | `/projects/:id/source-images` | Tải ảnh gốc (multipart), tham số `layerKind` |
+| PATCH | `/source-images/:id` | `{ layerKind }`: chuyển ảnh sang vùng khác; file gốc không đổi, vùng đầy trả 409, ghi lịch sử `source_image_moved` |
 | DELETE | `/source-images/:id` | Gỡ ảnh khỏi dự án (xoá mềm, file gốc vẫn giữ) |
 | POST | `/projects/:id/idea-references` | Thêm mẫu ý tưởng: `{ fileId }` (ảnh đã tải lên) hoặc `{ url }` (link YouTube, máy chủ tự lấy thumbnail), `learnNote` không bắt buộc |
 | GET | `/projects/:id/benchmarks` | Ảnh tham chiếu đã chấm của dự án |

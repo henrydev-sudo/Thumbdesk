@@ -50,9 +50,19 @@ Bốn thẻ, xếp lưới 2 × 2, cột phải là đội agent của bước n
    - Kênh nhớ chủ đề (topic standard) đã dùng. Dự án mới bắt đầu ở kênh của dự án gần nhất
      và ở chủ đề kênh đó dùng lần trước; đổi dự án chưa có chủ đề sang kênh khác thì nhận
      chủ đề của kênh đó. Cả hai đều ghi vào lịch sử.
-2. **Source images, by layer.** Ba vùng thả ảnh: Character, Background, Props. Mỗi vùng
+2. **Source images, by layer.** Bốn vùng thả ảnh: Character, Background, Props, Graphics. Mỗi vùng
    tối đa 4 ảnh ở bản thử; bản thật đề xuất giới hạn 12 ảnh mỗi vùng, mỗi ảnh tối đa 25 MB (con số tạm, chỉnh được),
    nhận JPG, PNG, WebP. Ảnh gốc được lưu nguyên vẹn (xem luật "Originals are immutable").
+   - **Graphics** là thứ đã làm sẵn: logo kênh, sticker, biểu tượng, huy hiệu. Ảnh ở vùng
+     này được dùng nguyên như tải lên, Cutout agent không cắt nền. AI không tự đặt chúng
+     vào phương án; người dùng thêm ở màn Design bằng công cụ thêm ảnh.
+   - Thêm ảnh bằng ba cách: kéo thả, bấm chọn file, hoặc trỏ chuột vào một vùng rồi dán
+     ảnh đã copy (Cmd+V). Ảnh dán được đặt tên `pasted-<giờ>`.
+   - Ảnh thả nhầm vùng thì chuyển sang vùng khác bằng nút mũi tên trên ảnh. Chỉ nhãn vùng
+     đổi; file gốc, sha256 và thời điểm tải giữ nguyên, và việc chuyển được ghi lịch sử.
+   - Ảnh nhỏ hơn mức nên dùng có nhãn "Low resolution" (chấm vàng kèm chữ): ảnh nền dưới
+     1280×720, ảnh người cao dưới 500 px, đồ vật có cạnh dài dưới 400 px, graphic dưới
+     120 px. Ảnh vẫn được nhận; nhãn chỉ báo trước là lên thumbnail dễ bị mờ.
 3. **Topic standard.** Người dùng chọn chủ đề của thumbnail từ danh sách bộ tiêu chuẩn
    (trang Standards, mục 3a). Chủ đề quyết định điểm tối đa và hướng dẫn chấm của 8 tiêu
    chí, và mang theo ảnh tham chiếu của chủ đề. Thẻ hiện ảnh tham chiếu kèm điểm Research

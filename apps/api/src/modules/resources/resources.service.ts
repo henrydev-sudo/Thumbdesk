@@ -1,4 +1,4 @@
-import { ideaReferenceLabel, parseYoutubeVideoId, uuidv7, youtubeWatchUrl, type IdeaReference, type LayerKind, type SourceImage } from '@thumbdesk/shared';
+import { ideaReferenceLabel, LAYER_KIND_LABELS as ZONE_LABEL, parseYoutubeVideoId, uuidv7, youtubeWatchUrl, type IdeaReference, type LayerKind, type SourceImage } from '@thumbdesk/shared';
 import { db } from '../../db/client.js';
 import { storage } from '../../deps.js';
 import { env } from '../../env.js';
@@ -19,11 +19,10 @@ import {
   insertSourceImage,
   softDeleteIdeaReference,
   softDeleteSourceImage,
+  updateSourceImageKind,
 } from './resources.queries.js';
 
 const MAX_IDEA_REFERENCES = 12;
-
-const ZONE_LABEL: Record<LayerKind, string> = { character: 'Character', background: 'Background', prop: 'Props' };
 
 /** Stores an original exactly as uploaded, with its sha256 and upload time (trust rule 1). */
 export async function addSourceImage(input: {
@@ -64,6 +63,33 @@ export async function addSourceImage(input: {
   const created = all.find((s) => s.id === id);
   if (!created) throw notFound('Source image');
   return created;
+}
+
+/**
+ * Moves a picture to another zone, for one dropped in the wrong place. Only the label
+ * changes: the stored original, its sha256 and any cut-out made of it stay as they are.
+ */
+export async function moveSourceImage(sourceImageId: string, userId: string, layerKind: LayerKind): Promise<SourceImage> {
+  const row = await findSourceImage(db, sourceImageId);
+  if (!row) throw notFound('Source image');
+  if (row.layerKind !== layerKind) {
+    await db.transaction(async (tx) => {
+      if ((await countZoneImages(tx, row.projectId, layerKind)) >= env.MAX_IMAGES_PER_ZONE) {
+        throw new AppError('ZONE_FULL', `Vùng ${ZONE_LABEL[layerKind]} đã đủ ${env.MAX_IMAGES_PER_ZONE} ảnh`);
+      }
+      await updateSourceImageKind(tx, sourceImageId, layerKind, userId);
+      await appendEvent(tx, {
+        projectId: row.projectId,
+        actorType: 'user',
+        actorUserId: userId,
+        action: 'source_image_moved',
+        summary: `Moved photo ${row.originalFileName} from ${ZONE_LABEL[row.layerKind]} to ${ZONE_LABEL[layerKind]}`,
+      });
+    });
+  }
+  const moved = (await listSourceImages(db, row.projectId)).find((s) => s.id === sourceImageId);
+  if (!moved) throw notFound('Source image');
+  return moved;
 }
 
 /** Removes the image from the project. The stored original stays (soft delete). */

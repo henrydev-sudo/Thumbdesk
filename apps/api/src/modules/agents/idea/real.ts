@@ -51,7 +51,12 @@ type Prepared =
   | { step: 'direction'; patch: DocumentPatch | null; note: string };
 
 function describePhotos(sources: SourceImage[]): string {
-  return sources.map((s) => `- id ${s.id}: ${s.layerKind}, "${s.originalFileName}", ${s.width}×${s.height}${s.maskFileId ? ', cut out' : ''}`).join('\n');
+  // Graphics (logo, sticker) are placed by the user on the Design screen, so a plan cannot pick them.
+  const photos = sources.filter((s) => s.layerKind !== 'graphic');
+  const graphics = sources.length - photos.length;
+  const lines = photos.map((s) => `- id ${s.id}: ${s.layerKind}, "${s.originalFileName}", ${s.width}×${s.height}${s.maskFileId ? ', cut out' : ''}`);
+  if (graphics > 0) lines.push(`(The user also has ${graphics} ready-made graphics such as a logo or sticker. They add those by hand; leave a calm corner free for one.)`);
+  return lines.join('\n');
 }
 
 /**

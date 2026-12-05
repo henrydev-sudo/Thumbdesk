@@ -25,6 +25,10 @@ export async function findSourceImage(db: DbOrTx, id: string): Promise<SourceIma
   return row;
 }
 
+export async function updateSourceImageKind(db: DbOrTx, id: string, layerKind: SourceImageRow['layerKind'], userId: string): Promise<void> {
+  await db.update(sourceImages).set({ layerKind, updatedAt: new Date(), updatedBy: userId }).where(eq(sourceImages.id, id));
+}
+
 export async function softDeleteSourceImage(db: DbOrTx, id: string, userId: string): Promise<void> {
   await db.update(sourceImages).set({ deletedAt: new Date(), updatedAt: new Date(), updatedBy: userId }).where(eq(sourceImages.id, id));
 }

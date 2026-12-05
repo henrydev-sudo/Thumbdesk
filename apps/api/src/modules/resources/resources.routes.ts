@@ -1,12 +1,12 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { createIdeaReferenceRequestSchema, layerKindSchema } from '@thumbdesk/shared';
+import { createIdeaReferenceRequestSchema, layerKindSchema, updateSourceImageRequestSchema } from '@thumbdesk/shared';
 import { db } from '../../db/client.js';
 import { env } from '../../env.js';
 import { AppError } from '../../lib/app-error.js';
 import { ok, parse } from '../../lib/http.js';
 import { listBenchmarks, requireProject } from '../projects/projects.service.js';
-import { addIdeaReference, addSourceImage, removeIdeaReference, removeSourceImage } from './resources.service.js';
+import { addIdeaReference, addSourceImage, moveSourceImage, removeIdeaReference, removeSourceImage } from './resources.service.js';
 
 const idParams = z.object({ id: z.string().uuid() });
 
@@ -23,6 +23,12 @@ export async function resourcesRoutes(app: FastifyInstance): Promise<void> {
     }
     const image = await addSourceImage({ projectId: id, userId: request.userId, layerKind: query.layerKind, fileName: query.fileName, data: request.body });
     return reply.status(201).send(ok(image));
+  });
+
+  app.patch('/source-images/:id', async (request) => {
+    const { id } = parse(idParams, request.params);
+    const body = parse(updateSourceImageRequestSchema, request.body);
+    return ok(await moveSourceImage(id, request.userId, body.layerKind));
   });
 
   app.delete('/source-images/:id', async (request, reply) => {

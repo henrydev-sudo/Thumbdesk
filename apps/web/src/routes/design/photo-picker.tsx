@@ -1,11 +1,11 @@
-import { LAYER_KINDS, type LayerKind, type SourceImage } from '@thumbdesk/shared';
+import { LAYER_KIND_LABELS, LAYER_KINDS, type SourceImage } from '@thumbdesk/shared';
 import { X } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/feedback';
 import { fileUrl } from '@/lib/api';
 
-const KIND_LABEL: Record<LayerKind, string> = { character: 'Character', background: 'Background', prop: 'Props' };
+const KIND_LABEL = LAYER_KIND_LABELS;
 
 function PhotoButton({ source, isDisabled, onPick }: { source: SourceImage; isDisabled: boolean; onPick: (source: SourceImage) => void }) {
   const [isBroken, setIsBroken] = useState(false);

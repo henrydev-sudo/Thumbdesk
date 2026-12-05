@@ -1,3 +1,4 @@
+import { isCutKind } from '@thumbdesk/shared';
 import { z } from 'zod';
 import { AgentFailure, defineAgent } from '../agent-types.js';
 import { setCutout } from '../agents.queries.js';
@@ -21,8 +22,8 @@ export const cutoutAgent = defineAgent({
     let cutCount = 0;
     let providedCount = 0;
     for (const image of ctx.sourceImages) {
-      // Backgrounds are never cut; a real cut-out (by a model, or the user's own) is kept.
-      if (image.layerKind === 'background' || image.cutoutMethod === 'model' || image.cutoutMethod === 'user') continue;
+      // Backgrounds and graphics are never cut; a real cut-out (by a model, or the user's own) is kept.
+      if (!isCutKind(image.layerKind) || image.cutoutMethod === 'model' || image.cutoutMethod === 'user') continue;
       const { data } = await readFileBytes(ctx.tx, ctx.storage, image.fileId);
       const own = await ownTransparency(data);
       if (own) {
@@ -42,7 +43,7 @@ export const cutoutAgent = defineAgent({
     }
     const total = ctx.sourceImages.length;
     // Photos whose mask is a placeholder after this run, whenever it was drawn.
-    const simulatedCount = ctx.sourceImages.filter((s) => s.layerKind !== 'background' && s.cutoutMethod !== 'model' && s.cutoutMethod !== 'user').length - providedCount;
+    const simulatedCount = ctx.sourceImages.filter((s) => isCutKind(s.layerKind) && s.cutoutMethod !== 'model' && s.cutoutMethod !== 'user').length - providedCount;
     const notes = [
       providedCount > 0 ? `Dùng nguyên ${providedCount} ảnh nền trong suốt bạn tải lên.` : '',
       simulatedCount > 0

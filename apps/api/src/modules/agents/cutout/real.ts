@@ -1,3 +1,4 @@
+import { isCutKind, type LayerKind } from '@thumbdesk/shared';
 import sharp from 'sharp';
 import { z } from 'zod';
 import { AgentFailure, defineAgent } from '../agent-types.js';
@@ -11,9 +12,9 @@ import { ownTransparency } from './own-transparency.js';
 /** `image` is null for a photo uploaded with a transparent background: it is used as it is. */
 type CutResult = { sourceImageId: string; image: Buffer | null; mask: Buffer; width: number; height: number; method: 'model' | 'simulated' | 'user' };
 
-/** Photos still to cut: never backgrounds; a simulated mask is replaced by a real one. */
-function needsCut(source: { layerKind: string; maskFileId: string | null; cutoutMethod: string | null }): boolean {
-  return source.layerKind !== 'background' && (!source.maskFileId || source.cutoutMethod === 'simulated');
+/** Photos still to cut: never backgrounds or graphics; a simulated mask is replaced by a real one. */
+function needsCut(source: { layerKind: LayerKind; maskFileId: string | null; cutoutMethod: string | null }): boolean {
+  return isCutKind(source.layerKind) && (!source.maskFileId || source.cutoutMethod === 'simulated');
 }
 
 /**

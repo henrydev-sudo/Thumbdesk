@@ -1,4 +1,4 @@
-import { CANVAS_HEIGHT, CANVAS_WIDTH, CLASSIC_LAYOUT, TEXT_FONTS, type DesignDocument, type ImageLayer, type TemplateLayout } from '@thumbdesk/shared';
+import { CANVAS_HEIGHT, CANVAS_WIDTH, CLASSIC_LAYOUT, TEXT_FONTS, type DesignDocument, type ImageLayer, type LayerKind, type TemplateLayout } from '@thumbdesk/shared';
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
@@ -6,7 +6,7 @@ const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(mi
 /** Rough average glyph width per font, as a share of the font size (the same estimate the idea agent lays text out with). */
 const GLYPH_WIDTH: Record<string, number> = { Anton: 0.46, Inter: 0.56, 'JetBrains Mono': 0.6 };
 
-type Photo = { fileId: string; layerKind: 'character' | 'background' | 'prop'; width: number; height: number };
+type Photo = { fileId: string; layerKind: LayerKind; width: number; height: number };
 
 /**
  * The layout of a design, to reuse as a template: where its first text layer, its character

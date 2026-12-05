@@ -1,11 +1,11 @@
-import { CANVAS_HEIGHT, CANVAS_WIDTH, uuidv7, type ImageLayer, type LayerKind, type SourceImage, type TextLayer } from '@thumbdesk/shared';
+import { CANVAS_HEIGHT, CANVAS_WIDTH, LAYER_KIND_LABELS, uuidv7, type ImageLayer, type SourceImage, type TextLayer } from '@thumbdesk/shared';
 
 /** Same look as the text the idea agent makes, so hand-made text matches the rest of the design. */
 export const NEW_TEXT = 'New text';
 const NEW_TEXT_SIZE = 128;
 const NEW_TEXT_FILL = '#FFD23F';
 
-const PHOTO_PREFIX: Record<LayerKind, string> = { character: 'Character', background: 'Background', prop: 'Props' };
+const PHOTO_PREFIX = LAYER_KIND_LABELS;
 
 /** Space kept free around a photo placed by hand, so its handles stay on the canvas. */
 const PHOTO_MARGIN = 40;

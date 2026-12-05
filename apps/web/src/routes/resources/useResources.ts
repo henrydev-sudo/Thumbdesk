@@ -50,6 +50,15 @@ export function uploadSourceImage(projectId: string, layerKind: LayerKind, file:
   return uploadBinary<SourceImage>(`/projects/${projectId}/source-images?${query.toString()}`, file, onProgress);
 }
 
+/** Moves a picture to another zone; the stored original does not change. */
+export function useMoveSourceImage(projectId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ sourceImageId, layerKind }: { sourceImageId: string; layerKind: LayerKind }) => api.patch<SourceImage>(`/source-images/${sourceImageId}`, { layerKind }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: keys.project(projectId) }),
+  });
+}
+
 export function useRemoveSourceImage(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({

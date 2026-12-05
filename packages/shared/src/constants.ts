@@ -60,7 +60,11 @@ export const TEAMS = {
 
 export type TeamId = keyof typeof TEAMS;
 
-export const LAYER_KINDS = ['character', 'background', 'prop'] as const;
+/**
+ * The zones a source picture is uploaded into. `graphic` is a ready-made piece (a logo, a
+ * sticker, an icon, a badge): it is used exactly as uploaded and never cut out.
+ */
+export const LAYER_KINDS = ['character', 'background', 'prop', 'graphic'] as const;
 
 /** How a photo's cut-out mask was made. */
 export const CUTOUT_METHODS = ['simulated', 'model', 'user'] as const;
@@ -73,6 +77,25 @@ export const CUTOUT_NOTES: Record<CutoutMethod, string> = {
   user: 'Your cut-out',
 };
 export type LayerKind = (typeof LAYER_KINDS)[number];
+
+export const LAYER_KIND_LABELS: Record<LayerKind, string> = { character: 'Character', background: 'Background', prop: 'Props', graphic: 'Graphics' };
+
+/** Photos the Cutout agent lifts off their background. Backgrounds and graphics stay whole. */
+export function isCutKind(kind: LayerKind): boolean {
+  return kind === 'character' || kind === 'prop';
+}
+
+/**
+ * The smallest size a picture should have in its zone to stay sharp at 1280 × 720: a
+ * background fills the canvas, a person stands about 560 px tall, an object about 400 px
+ * wide. Smaller pictures are accepted and flagged, never refused.
+ */
+export function lowResolutionNote(kind: LayerKind, width: number, height: number): string | null {
+  if (kind === 'background') return width < CANVAS_WIDTH || height < CANVAS_HEIGHT ? `Ảnh nền ${width}×${height}, nhỏ hơn 1280×720 nên bị phóng to và mờ.` : null;
+  if (kind === 'character') return height < 500 ? `Ảnh cao ${height} px. Nên từ 500 px để mặt người còn nét khi đặt lớn.` : null;
+  if (kind === 'prop') return Math.max(width, height) < 400 ? `Ảnh ${width}×${height}. Nên có cạnh dài từ 400 px để đồ vật còn nét.` : null;
+  return Math.max(width, height) < 120 ? `Ảnh ${width}×${height}. Nên có cạnh dài từ 120 px để logo còn nét.` : null;
+}
 
 export const ACCEPTED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
 

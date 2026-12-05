@@ -235,8 +235,17 @@ Bố cục từ trái sang phải:
     cuối hoặc nhấn Enter để khép; Backspace bỏ điểm cuối; Esc bỏ cả đường. Khép xong có ba
     nút như Lasso. Đường cong được lưu thành nhiều điểm sát nhau, nên sau khi khép không
     sửa lại tay nắm được.
-  - Mỗi layer nhận tối đa 120 nét (xoá, làm mịn hoặc vẽ). Đủ số thì phần mềm báo và chỉ cách
-    làm tiếp.
+  - Mỗi loại nét trên một layer (xoá, làm mịn, sao chép, vẽ) có tối đa 120 nét. Không phải
+    dừng khi đủ số:
+    - Layer ảnh: nét tiếp theo làm phần mềm gộp các nét cũ vào một file ảnh mới, rồi áp nét đó
+      lên ảnh mới. Ảnh gốc giữ nguyên. Thanh trên cùng hiện "Merging edits" trong lúc gộp, và
+      lịch sử có hai dòng: gộp và nét mới. Nút "Merge N edits into a new picture" ở cột
+      Properties gộp ngay khi bạn muốn.
+    - Layer Drawing: Brush sang một layer Drawing mới; Eraser và Lasso gộp layer thành một ảnh
+      rồi xoá tiếp.
+    - Layer chữ và hình: phần mềm không tự gộp, vì gộp xong thì không sửa chữ hay hình được
+      nữa. Phần mềm báo, và bạn bấm "Merge into picture" ở cột Properties nếu muốn xoá tiếp.
+    - Gộp là một bước lịch sử. Bấm Undo last change ngay sau khi gộp để quay về các nét cũ.
   - **Select area:** kéo để khoanh một vùng chữ nhật (khung nét đứt). "Adjust this area"
     thêm một layer chỉnh sáng và màu chỉ tác động trong vùng đó; chỉnh bằng bốn thanh trượt
     Brightness, Contrast, Saturation, Hue ở cột Layers. Layer này nằm trên cùng nên đổi mọi

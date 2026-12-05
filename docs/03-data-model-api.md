@@ -31,7 +31,10 @@ type LayerBase = {
 
 // Sửa tay trên ảnh là dữ liệu của layer, tính theo đơn vị riêng của layer (điểm ảnh của file
 // gốc, trước transform); file ảnh không đổi. Thứ tự vẽ: mask cắt nền → smooths → clones → cuts.
-// points là dãy x, y nối tiếp. Mỗi layer tối đa 120 nét, mỗi nét tối đa 240 điểm.
+// points là dãy x, y nối tiếp. Mỗi loại nét trên một layer tối đa 120 nét, mỗi nét tối đa 240 điểm.
+// Đủ số thì server gộp các nét vào một file mới (merge-edits, mục 3): layer ảnh giữ fileId gốc
+// và trỏ editedFileId vào ảnh đã gộp (đã có mask và các nét cũ, nên không áp mask lại);
+// layer chữ, hình, nét vẽ thành layer ảnh cùng id, tên, vị trí trong danh sách và provenance.
 type Cut =
   | { type: 'stroke'; points: number[]; width: number }      // một nét tẩy
   | { type: 'area'; points: number[]; isKept: boolean };      // vùng khép kín: giữ phần trong, hoặc xoá phần trong
@@ -39,7 +42,7 @@ type Smooth = { points: number[]; width: number; blur: number }; // một nét l
 // Một nét sao chép (Retouch, Clone): dọc nét, ảnh hiện phần ảnh cách đó dx, dy điểm ảnh (số nguyên).
 // Các nét liền nhau cùng dx, dy dùng chung một bản chụp của ảnh.
 type Clone = { points: number[]; width: number; dx: number; dy: number };
-type ImageLayer = LayerBase & { kind: 'image'; fileId: string; maskFileId?: string; cuts?: Cut[]; smooths?: Smooth[]; clones?: Clone[] };
+type ImageLayer = LayerBase & { kind: 'image'; fileId: string; maskFileId?: string; editedFileId?: string; cuts?: Cut[]; smooths?: Smooth[]; clones?: Clone[] };
 type TextLayer = LayerBase & {
   kind: 'text'; text: string; fontFamily: string; fontSize: number; fill: string;
   strokeColor?: string; strokeWidth?: number; shadow?: { color: string; blur: number; x: number; y: number };
@@ -97,6 +100,7 @@ là của người dùng, và không được mang mask hay trỏ tới file ngo
 | `benchmarks` | `project_id`, `source` (`standard`; `tubeiq` \| `own_channel` là dòng cũ), `label`, `thumbnail_file_id`, `metric_kind` (`views_multiple` \| `ctr`, null khi chưa nhập), `metric_value_bp`, `score_total`, `criteria` (jsonb: điểm từng tiêu chí), `standard_version_id`, `standard_reference_id`, `channel_title`, `view_count`, `is_simulated` | Ảnh tham chiếu của chủ đề đã được chấm cho dự án. Chỉ số lưu dạng số nguyên phần vạn. `is_simulated` đánh dấu điểm của agent giả |
 | `idea_references` | `project_id`, `file_id`, `learn_note` (có thể trống), `youtube_video_id`, `title`, `channel_title`, `idea` (jsonb: bảng ý tưởng Idea agent đọc) | Mẫu ý tưởng. Điểm theo các tiêu chí của dự án nằm ở `benchmarks` (`source = 'idea'`, `idea_reference_id`) |
 | `design_options` | `project_id`, `label` (`A` \| `B` \| `C`), `document` (jsonb), `document_version` | Ba phương án |
+| `merged_pictures` | `project_id`, `option_id`, `layer_id`, `layer_kind` (`image` \| `text` \| `shape` \| `paint`, loại layer trước khi gộp), `from_file_id` (ảnh layer đang hiện trước khi gộp; trống với chữ, hình, nét vẽ), `mask_file_id`, `result_file_id`, `marks_merged` | Mỗi lần gộp nét sửa tay thành file mới. File cũ không đổi. Thiết kế chỉ trỏ được tới `result_file_id` qua lần gộp ghi ở đây; thao tác tay không đặt được `editedFileId` hay thêm layer bằng file này |
 | `design_events` | `option_id`, `seq`, `actor_type` (`user` \| `agent`), `actor_user_id`, `agent_id`, `action`, `summary`, `patch` (jsonb), `approved_by`, `prev_hash`, `hash` | Chỉ thêm, không sửa, không xoá |
 | `agent_runs` | `project_id`, `agent_id`, `status` (`idle` \| `running` \| `done` \| `failed`), `input` (jsonb), `output` (jsonb), `proposal` (jsonb), `decision` (`kept` \| `discarded`), `decided_by`, `error_message`, `started_at`, `finished_at`, `lesson_ids` (jsonb: các bài học có trong prompt của lần chạy) | Mỗi lần agent chạy |
 | `agent_lessons` | `channel_id` hoặc `standard_id` (đúng một trong hai, có ràng buộc trong cơ sở dữ liệu), `agent_id` (null là mọi agent thiết kế), `text`, `evidence`, `origin` (`agent` \| `user`), `status` (`proposed` \| `kept` \| `discarded`), `decided_by`, `decided_at`, `source_project_id`, `source_run_id`, `deleted_at` | Bài học của vòng học (`docs/02`, mục 8). Chỉ bài `kept` chưa cho nghỉ mới vào prompt. Không sửa nội dung; cho nghỉ bằng xoá mềm |
@@ -182,6 +186,7 @@ Coach agent chạy qua `POST /projects/:id/agent-runs` với `{ agentId: 'coach'
 |---|---|---|
 | GET | `/design-options/:id` | Lấy thiết kế và phiên bản |
 | POST | `/design-options/:id/patches` | Áp thao tác tay: `{ baseVersion, patch, summary }`; ghi lịch sử |
+| POST | `/design-options/:id/layers/:layerId/merge-edits` | `{ baseVersion }`. Server vẽ layer cùng các nét sửa tay thành file PNG mới (ảnh: cỡ gốc; chữ, hình, nét vẽ: gấp đôi cỡ thiết kế, cắt sát phần có hình), ghi `merged_pictures` và một dòng lịch sử |
 | POST | `/design-options/:id/undo` | Hoàn tác bước cuối |
 | GET | `/design-options/:id/events` | Lịch sử, phân trang |
 | POST | `/projects/:id/select-option` | Chọn phương án đang làm |

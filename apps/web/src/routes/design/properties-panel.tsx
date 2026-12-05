@@ -1,4 +1,4 @@
-import { DEFAULT_TEXT_LINE_HEIGHT, TEXT_FONTS, type AdjustmentLayer, type DocumentPatch, type ImageLayer, type Layer, type LayerChanges, type PaintLayer, type ShapeLayer, type TextAlign, type TextLayer } from '@thumbdesk/shared';
+import { DEFAULT_TEXT_LINE_HEIGHT, MAX_MARKS_PER_LAYER, TEXT_FONTS, type AdjustmentLayer, type DocumentPatch, type ImageLayer, type Layer, type LayerChanges, type PaintLayer, type ShapeLayer, type TextAlign, type TextLayer } from '@thumbdesk/shared';
 import { AlignCenter, AlignLeft, AlignRight, type LucideIcon } from 'lucide-react';
 import { forwardRef, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -11,6 +11,10 @@ type Props = {
   onEdit: (patch: DocumentPatch, summary: string) => void;
   /** Shows a change on the canvas while a slider is dragged, without saving it. Null ends the preview. */
   onLive: (changes: LayerChanges | null) => void;
+  /** Merges the layer's hand edits into a new picture on the server (one history step). */
+  onMerge: () => void;
+  /** True while that merge is under way. */
+  isMerging: boolean;
   isReadOnly: boolean;
 };
 
@@ -120,7 +124,7 @@ const ADJUSTMENT_SLIDERS = [
   { key: 'hue', label: 'Hue', min: -180, max: 180 },
 ] as const;
 
-function AdjustmentFields({ layer, onEdit, onLive, isReadOnly }: { layer: AdjustmentLayer } & Omit<Props, 'layer'>) {
+function AdjustmentFields({ layer, onEdit, onLive, isReadOnly }: { layer: AdjustmentLayer } & Omit<Props, 'layer' | 'onMerge' | 'isMerging'>) {
   return (
     <div className="space-y-1.5">
       <p className="text-xs text-text-2">
@@ -145,7 +149,7 @@ function AdjustmentFields({ layer, onEdit, onLive, isReadOnly }: { layer: Adjust
   );
 }
 
-function ShapeFields({ layer, onEdit, isReadOnly }: { layer: ShapeLayer } & Omit<Props, 'layer' | 'onLive'>) {
+function ShapeFields({ layer, onEdit, isReadOnly }: { layer: ShapeLayer } & Omit<Props, 'layer' | 'onLive' | 'onMerge' | 'isMerging'>) {
   const change = (changes: LayerChanges, summary: string) => onEdit([{ op: 'updateLayer', layerId: layer.id, changes }], summary);
   return (
     <div className="space-y-2">
@@ -182,16 +186,20 @@ const TEXT_ALIGN_BUTTONS: Array<{ id: TextAlign; label: string; icon: LucideIcon
 ];
 
 /** What the user did by hand on a photo layer, with a way back. The photo file itself is never changed. */
-function ImageFields({ layer, onEdit, isReadOnly }: { layer: ImageLayer } & Omit<Props, 'layer' | 'onLive'>) {
+function ImageFields({ layer, onEdit, onMerge, isMerging, isReadOnly }: { layer: ImageLayer } & Omit<Props, 'layer' | 'onLive'>) {
   const cuts = layer.cuts?.length ?? 0;
   const smooths = layer.smooths?.length ?? 0;
   const clones = layer.clones?.length ?? 0;
-  if (cuts === 0 && smooths === 0 && clones === 0) return null;
+  const marks = cuts + smooths + clones;
+  if (marks === 0 && !layer.editedFileId) return null;
   return (
     <div className="space-y-1.5">
-      <p className="text-xs text-text-2">
-        Layer này có {[cuts > 0 ? `${cuts} nét xoá hoặc vùng cắt` : '', smooths > 0 ? `${smooths} nét làm mịn` : '', clones > 0 ? `${clones} nét sao chép` : ''].filter(Boolean).join(', ')} do bạn làm tay. Ảnh gốc vẫn nguyên.
-      </p>
+      {layer.editedFileId && <p className="text-xs text-text-2">Các nét sửa tay trước đây đã gộp vào một ảnh mới. Ảnh gốc vẫn nguyên; bạn bấm Undo last change ngay sau khi gộp để tách lại.</p>}
+      {marks > 0 && (
+        <p className="text-xs text-text-2">
+          Layer này có {[cuts > 0 ? `${cuts} nét xoá hoặc vùng cắt` : '', smooths > 0 ? `${smooths} nét làm mịn` : '', clones > 0 ? `${clones} nét sao chép` : ''].filter(Boolean).join(', ')} do bạn làm tay. Ảnh gốc vẫn nguyên. Mỗi loại nhận tối đa {MAX_MARKS_PER_LAYER} nét; đủ số thì phần mềm tự gộp các nét vào một ảnh mới rồi làm tiếp.
+        </p>
+      )}
       <div className="flex flex-wrap gap-1.5">
         {cuts > 0 && (
           <Button size="sm" variant="outline" disabled={isReadOnly} onClick={() => onEdit([{ op: 'updateLayer', layerId: layer.id, changes: { cuts: [] } }], `Restored the erased parts of ${layer.name}`)}>
@@ -208,28 +216,44 @@ function ImageFields({ layer, onEdit, isReadOnly }: { layer: ImageLayer } & Omit
             Remove cloned patches
           </Button>
         )}
+        {marks > 0 && (
+          <Button size="sm" variant="outline" disabled={isReadOnly || isMerging} onClick={onMerge} title="Gộp các nét sửa tay vào một ảnh mới. Ảnh gốc không bị đổi.">
+            {isMerging ? 'Merging…' : `Merge ${marks} edits into a new picture`}
+          </Button>
+        )}
       </div>
     </div>
   );
 }
 
 /** Parts of a text, shape or brush layer cut away by hand, with a way back. */
-function CutFields({ layer, onEdit, isReadOnly }: { layer: TextLayer | ShapeLayer | PaintLayer } & Omit<Props, 'layer' | 'onLive'>) {
+function CutFields({ layer, onEdit, onMerge, isMerging, isReadOnly }: { layer: TextLayer | ShapeLayer | PaintLayer } & Omit<Props, 'layer' | 'onLive'>) {
   const cuts = layer.cuts?.length ?? 0;
-  if (cuts === 0) return null;
+  if (cuts === 0 && layer.kind !== 'paint') return null;
+  const lost = layer.kind === 'text' ? 'chữ không sửa nội dung được nữa' : layer.kind === 'shape' ? 'hình không đổi màu, viền hay cỡ khung được nữa' : 'các nét không xoá riêng từng nét được nữa';
   return (
     <div className="space-y-1.5">
-      <p className="text-xs text-text-2">
-        Layer này có {cuts} nét xoá hoặc vùng cắt do bạn làm tay.{layer.kind === 'text' ? ' Chữ vẫn sửa được; phần đã xoá đi theo chữ khi bạn đổi cỡ.' : ''}
-      </p>
-      <Button size="sm" variant="outline" disabled={isReadOnly} onClick={() => onEdit([{ op: 'updateLayer', layerId: layer.id, changes: { cuts: [] } }], `Restored the erased parts of ${layer.name}`)}>
-        Restore erased parts
-      </Button>
+      {cuts > 0 && (
+        <p className="text-xs text-text-2">
+          Layer này có {cuts} nét xoá hoặc vùng cắt do bạn làm tay.{layer.kind === 'text' ? ' Chữ vẫn sửa được; phần đã xoá đi theo chữ khi bạn đổi cỡ.' : ''}
+        </p>
+      )}
+      <p className="text-xs text-text-2">Merge into picture gộp layer thành một ảnh để xoá tiếp không giới hạn; sau đó {lost}. Bấm Undo last change ngay sau đó để quay lại.</p>
+      <div className="flex flex-wrap gap-1.5">
+        {cuts > 0 && (
+          <Button size="sm" variant="outline" disabled={isReadOnly} onClick={() => onEdit([{ op: 'updateLayer', layerId: layer.id, changes: { cuts: [] } }], `Restored the erased parts of ${layer.name}`)}>
+            Restore erased parts
+          </Button>
+        )}
+        <Button size="sm" variant="outline" disabled={isReadOnly || isMerging} onClick={onMerge}>
+          {isMerging ? 'Merging…' : 'Merge into picture'}
+        </Button>
+      </div>
     </div>
   );
 }
 
-const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<Props, 'layer' | 'onLive'>>(function TextFields({ layer, onEdit, isReadOnly }, ref) {
+const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<Props, 'layer' | 'onLive' | 'onMerge' | 'isMerging'>>(function TextFields({ layer, onEdit, isReadOnly }, ref) {
   const [text, setText] = useState(layer.text);
   useEffect(() => setText(layer.text), [layer.text]);
   const change = (changes: LayerChanges, summary: string) => onEdit([{ op: 'updateLayer', layerId: layer.id, changes }], summary);
@@ -356,7 +380,7 @@ const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<P
  * and outline for shapes; light and colour sliders for adjustments; the hand edits of a
  * photo with a way to take them back.
  */
-export const PropertiesPanel = forwardRef<HTMLTextAreaElement, Props>(function PropertiesPanel({ layer, onEdit, onLive, isReadOnly }, ref) {
+export const PropertiesPanel = forwardRef<HTMLTextAreaElement, Props>(function PropertiesPanel({ layer, onEdit, onLive, onMerge, isMerging, isReadOnly }, ref) {
   const t = layer.transform;
   const disabled = isReadOnly || layer.isLocked;
   const setTransform = (changes: Partial<typeof t>, summary: string) => onEdit([{ op: 'updateLayer', layerId: layer.id, changes: { transform: { ...t, ...changes } } }], summary);
@@ -365,9 +389,9 @@ export const PropertiesPanel = forwardRef<HTMLTextAreaElement, Props>(function P
       {layer.isLocked && <p className="text-xs text-text-2">Layer đang khoá. Bạn mở khoá ở danh sách trên để sửa.</p>}
       {layer.kind === 'text' && <TextFields ref={ref} layer={layer} onEdit={onEdit} isReadOnly={disabled} />}
       {layer.kind === 'shape' && <ShapeFields layer={layer} onEdit={onEdit} isReadOnly={disabled} />}
-      {layer.kind === 'image' && <ImageFields layer={layer} onEdit={onEdit} isReadOnly={disabled} />}
+      {layer.kind === 'image' && <ImageFields layer={layer} onEdit={onEdit} onMerge={onMerge} isMerging={isMerging} isReadOnly={disabled} />}
       {layer.kind === 'paint' && <p className="text-xs text-text-2">Layer nét vẽ tay, {layer.strokes.length} nét. Bạn dùng Brush để vẽ thêm và Eraser để xoá bớt.</p>}
-      {(layer.kind === 'text' || layer.kind === 'shape' || layer.kind === 'paint') && <CutFields layer={layer} onEdit={onEdit} isReadOnly={disabled} />}
+      {(layer.kind === 'text' || layer.kind === 'shape' || layer.kind === 'paint') && <CutFields layer={layer} onEdit={onEdit} onMerge={onMerge} isMerging={isMerging} isReadOnly={disabled} />}
       {layer.kind === 'adjustment' && <AdjustmentFields layer={layer} onEdit={onEdit} onLive={onLive} isReadOnly={disabled} />}
       {layer.kind !== 'adjustment' && (
         <div className="grid grid-cols-3 gap-2">

@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { DbOrTx } from '../../db/client.js';
-import { designEvents, designOptions, sourceImages } from '../../db/schema.js';
+import { designEvents, designOptions, mergedPictures, sourceImages } from '../../db/schema.js';
 import type { DesignDocument } from '@thumbdesk/shared';
 
 export type OptionRow = typeof designOptions.$inferSelect;
@@ -50,6 +50,10 @@ export async function findOptionEvents(db: DbOrTx, projectId: string, optionId: 
     .from(designEvents)
     .where(and(eq(designEvents.projectId, projectId), sql`(${designEvents.optionId} = ${optionId} OR ${designEvents.optionId} IS NULL)`))
     .orderBy(asc(designEvents.seq));
+}
+
+export async function insertMergedPicture(tx: DbOrTx, row: typeof mergedPictures.$inferInsert): Promise<void> {
+  await tx.insert(mergedPictures).values(row);
 }
 
 /** Original (uploaded) file id → source image id, for provenance of photo layers. */

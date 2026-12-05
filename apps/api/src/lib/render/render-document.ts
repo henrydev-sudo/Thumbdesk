@@ -106,14 +106,23 @@ async function applyHandEdits(pixels: Buffer, width: number, height: number, lay
     const stamp = await sharp(moved).composite([{ input: svgSheet(width, height, lines), blend: 'dest-in' }]).png().toBuffer();
     out = await sharp(out).composite([{ input: stamp }]).png().toBuffer();
   }
-  for (const cut of layer.cuts ?? []) {
-    const shape =
+  // Every cut only hides more, so all erased lines and areas go in one pass (drawn over each
+  // other they hide as much as one after another), and each kept area is a pass of its own.
+  const cuts = layer.cuts ?? [];
+  const erased = cuts
+    .map((cut) =>
       cut.type === 'stroke'
         ? `<path d="${pointsPath(cut.points, false)}" ${LINE} stroke="#000" stroke-width="${num(cut.width)}"/>`
-        : `<path d="${pointsPath(cut.points, true)}" fill="#000"/>`;
-    const blend = cut.type === 'area' && cut.isKept ? 'dest-in' : 'dest-out';
-    out = await sharp(out).composite([{ input: svgSheet(width, height, shape), blend }]).png().toBuffer();
-  }
+        : cut.isKept
+          ? ''
+          : `<path d="${pointsPath(cut.points, true)}" fill="#000"/>`,
+    )
+    .join('');
+  const passes = [
+    ...(erased ? [{ input: svgSheet(width, height, erased), blend: 'dest-out' as const }] : []),
+    ...cuts.flatMap((cut) => (cut.type === 'area' && cut.isKept ? [{ input: svgSheet(width, height, `<path d="${pointsPath(cut.points, true)}" fill="#000"/>`), blend: 'dest-in' as const }] : [])),
+  ];
+  if (passes.length > 0) out = await sharp(out).composite(passes).png().toBuffer();
   return out;
 }
 
@@ -152,21 +161,33 @@ function cutsMask(layer: TextLayer | ShapeLayer | PaintLayer, id: number): { def
   return { defs: defs.join(''), wrap: (body) => ids.reduce((inner, maskId) => `<g mask="url(#${maskId})">${inner}</g>`, body) };
 }
 
-/** The photo, oriented like the browser shows it, with its cut-out mask applied. */
+/**
+ * The photo as a layer shows it, at its full size: oriented like the browser shows it, with
+ * its cut-out mask and its hand edits applied. A merged picture already holds the mask and
+ * the earlier edits, so it is drawn in the photo's place and only newer edits are added.
+ */
+export async function photoPicture(layer: ImageLayer, load: LoadFile): Promise<{ png: Buffer; width: number; height: number }> {
+  const oriented = await sharp(await load(layer.editedFileId ?? layer.fileId)).rotate().ensureAlpha().png().toBuffer({ resolveWithObject: true });
+  const { width, height } = oriented.info;
+  let pixels: Buffer = oriented.data;
+  if (layer.maskFileId && !layer.editedFileId) {
+    const mask = await sharp(await load(layer.maskFileId)).ensureAlpha().resize(width, height, { fit: 'fill' }).png().toBuffer();
+    pixels = await sharp(pixels).composite([{ input: mask, blend: 'dest-in' }]).png().toBuffer();
+  }
+  if (hasPhotoEdits(layer)) pixels = await applyHandEdits(pixels, width, height, layer);
+  return { png: pixels, width, height };
+}
+
+/** The photo as an SVG image, downsampled when it is very large. */
 async function embedImage(layer: ImageLayer, load: LoadFile, cache: Map<string, Promise<EmbeddedImage>>): Promise<EmbeddedImage> {
   const hasHandEdits = hasPhotoEdits(layer);
-  const key = `${layer.fileId}|${layer.maskFileId ?? ''}|${hasHandEdits ? JSON.stringify([layer.smooths ?? [], layer.clones ?? [], layer.cuts ?? []]) : ''}`;
+  const key = `${layer.fileId}|${layer.editedFileId ?? ''}|${layer.maskFileId ?? ''}|${hasHandEdits ? JSON.stringify([layer.smooths ?? [], layer.clones ?? [], layer.cuts ?? []]) : ''}`;
   let hit = cache.get(key);
   if (!hit) {
     hit = (async () => {
-      const oriented = await sharp(await load(layer.fileId)).rotate().ensureAlpha().png().toBuffer({ resolveWithObject: true });
-      const { width, height } = oriented.info;
-      let pixels: Buffer = oriented.data;
-      if (layer.maskFileId) {
-        const mask = await sharp(await load(layer.maskFileId)).ensureAlpha().resize(width, height, { fit: 'fill' }).png().toBuffer();
-        pixels = await sharp(pixels).composite([{ input: mask, blend: 'dest-in' }]).png().toBuffer();
-      }
-      if (hasHandEdits) pixels = await applyHandEdits(pixels, width, height, layer);
+      const picture = await photoPicture(layer, load);
+      const { width, height } = picture;
+      let pixels: Buffer = picture.png;
       const factor = Math.min(1, MAX_EMBED_SIDE / Math.max(width, height));
       if (factor < 1) pixels = await sharp(pixels).resize(Math.round(width * factor), Math.round(height * factor)).png().toBuffer();
       return { href: `data:image/png;base64,${pixels.toString('base64')}`, width, height };
@@ -292,6 +313,55 @@ function paintSvg(layer: PaintLayer, alpha: number, id: number): { defs: string;
   });
   flush(layer.strokes.length);
   return { defs: defs.join(''), body: `<g opacity="${num(alpha * layer.opacity)}"><g transform="${transformAttr(layer)}">${body.join('')}</g></g>` };
+}
+
+/** A lone layer is drawn for its merged picture over the canvas and a margin around it, at twice the design size. */
+const PICTURE_SCALE = 2;
+const PICTURE_MARGIN = { x: CANVAS_WIDTH / 4, y: CANVAS_HEIGHT / 4 };
+
+/** A text, shape or brush layer turned into pixels, and where they sit in design units. */
+export type LayerPicture = { png: Buffer; x: number; y: number; scale: number };
+
+/**
+ * The layer as it looks, hand-cut parts removed, as a picture trimmed to what is drawn,
+ * without the layer's own opacity (the picture layer keeps that). Null when nothing shows.
+ * Parts further than a quarter of the canvas outside it are not kept.
+ */
+export async function layerPicture(layer: TextLayer | ShapeLayer | PaintLayer): Promise<LayerPicture | null> {
+  configureFonts();
+  const solid = { ...layer, opacity: 1 };
+  const svg =
+    solid.kind === 'text'
+      ? textSvg(solid, 1, 0, await lineStarts(solid))
+      : solid.kind === 'shape'
+        ? { defs: '', body: shapeSvg(solid, 1) }
+        : paintSvg(solid, 1, 0);
+  const cuts = cutsMask(solid, 0);
+  const viewWidth = CANVAS_WIDTH + PICTURE_MARGIN.x * 2;
+  const viewHeight = CANVAS_HEIGHT + PICTURE_MARGIN.y * 2;
+  const width = viewWidth * PICTURE_SCALE;
+  const height = viewHeight * PICTURE_SCALE;
+  const doc = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${-PICTURE_MARGIN.x} ${-PICTURE_MARGIN.y} ${viewWidth} ${viewHeight}"><defs>${svg.defs}${cuts.defs}</defs>${cuts.wrap(svg.body)}</svg>`;
+  const { data, info } = await sharp(Buffer.from(doc)).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  let left = info.width;
+  let top = info.height;
+  let right = -1;
+  let bottom = -1;
+  for (let y = 0; y < info.height; y += 1) {
+    for (let x = 0; x < info.width; x += 1) {
+      if ((data[(y * info.width + x) * info.channels + 3] ?? 0) === 0) continue;
+      if (x < left) left = x;
+      if (x > right) right = x;
+      if (y < top) top = y;
+      if (y > bottom) bottom = y;
+    }
+  }
+  if (right < left || bottom < top) return null;
+  const png = await sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels } })
+    .extract({ left, top, width: right - left + 1, height: bottom - top + 1 })
+    .png()
+    .toBuffer();
+  return { png, x: left / PICTURE_SCALE - PICTURE_MARGIN.x, y: top / PICTURE_SCALE - PICTURE_MARGIN.y, scale: 1 / PICTURE_SCALE };
 }
 
 async function drawRun(canvas: Buffer, items: DrawItem[], load: LoadFile, cache: Map<string, Promise<EmbeddedImage>>): Promise<Buffer> {

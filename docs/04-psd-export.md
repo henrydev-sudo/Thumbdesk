@@ -111,6 +111,9 @@ Sửa tay (thêm 12/2026):
 - Phần xoá tay, vùng làm mịn và vùng sao chép trên một layer ảnh được áp thẳng vào điểm ảnh của layer đó
   trong PSD, và phần xoá cũng nằm trong mask cắt nền khi bật "Keep masks". Ảnh chưa sửa vẫn
   có trong nhóm `Originals` và thư mục `originals/`.
+- Layer ảnh đã gộp nét (`editedFileId`) được ghi bằng ảnh đã gộp; mask cắt nền đã nằm trong
+  ảnh đó nên không còn layer mask riêng. Layer chữ, hình hoặc Drawing đã gộp thành ảnh là
+  layer ảnh thường, không còn sửa chữ được trong Photoshop.
 - Layer chữ sửa được có phần xoá tay: chữ giữ nguyên, phần xoá thành layer mask (trắng là
   hiện, đen là ẩn), vì Photoshop tự vẽ lại chữ. Khi tắt "Keep text editable", phần xoá áp
   thẳng vào ảnh chữ. Hình vẽ và layer Drawing có phần xoá thì áp thẳng vào ảnh.

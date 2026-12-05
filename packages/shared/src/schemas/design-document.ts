@@ -100,6 +100,12 @@ export const imageLayerSchema = z.object({
   kind: z.literal('image'),
   fileId: z.string().min(1),
   maskFileId: z.string().min(1).optional(),
+  /**
+   * The photo with earlier hand edits (and the cut-out mask) merged in: a new file the server
+   * made, so the layer could take more marks. The original stays in fileId, untouched.
+   * Renderers draw this file in its place and do not apply the mask again.
+   */
+  editedFileId: z.string().min(1).optional(),
   /** Parts removed by hand, applied after the cut-out mask, the smoothing and the cloning. */
   cuts: z.array(cutSchema).max(MAX_MARKS_PER_LAYER).optional(),
   smooths: z.array(smoothSchema).max(MAX_MARKS_PER_LAYER).optional(),
@@ -248,6 +254,7 @@ export const layerChangesSchema = z
     transform: transformSchema,
     fileId: z.string().min(1),
     maskFileId: z.string().min(1),
+    editedFileId: z.string().min(1),
     text: z.string().max(200),
     fontFamily: z.string().min(1),
     fontSize: z.number().min(4).max(600),
@@ -326,7 +333,12 @@ function applyOp(layers: Layer[], op: PatchOp): Layer[] {
           throw new PatchError(`Field ${key} does not apply to a ${current.kind} layer`);
         }
       }
-      next[i] = { ...current, ...op.changes } as Layer;
+      const updated = { ...current, ...op.changes } as Layer;
+      // A merged picture belongs to the photo it was made from: another photo drops it.
+      if (updated.kind === 'image' && current.kind === 'image' && updated.fileId !== current.fileId && op.changes.editedFileId === undefined) {
+        delete updated.editedFileId;
+      }
+      next[i] = updated;
       return next;
     }
     case 'reorderLayer': {
@@ -339,7 +351,7 @@ function applyOp(layers: Layer[], op: PatchOp): Layer[] {
 }
 
 const OPTIONAL_KEYS: Record<Layer['kind'], string[]> = {
-  image: ['maskFileId', 'cuts', 'smooths', 'clones'],
+  image: ['maskFileId', 'editedFileId', 'cuts', 'smooths', 'clones'],
   text: ['strokeColor', 'strokeWidth', 'shadow', 'align', 'letterSpacing', 'lineHeight', 'cuts'],
   shape: ['points', 'cuts'],
   adjustment: ['region'],

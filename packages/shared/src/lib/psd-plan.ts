@@ -117,10 +117,12 @@ function entryFor(layer: Layer, input: PsdPlanInput): PsdPlanEntry[] {
   }
   if (layer.kind === 'image') {
     const source = prov.sourceImageId ? input.sourceImages.find((s) => s.id === prov.sourceImageId) : undefined;
-    const photo = source ? `Ảnh ${baseName(source.originalFileName)}` : 'Ảnh do AI tạo';
-    const hasMask = Boolean(layer.maskFileId);
+    const photo = source ? `Ảnh ${baseName(source.originalFileName)}` : prov.origin === 'agent' ? 'Ảnh do AI tạo' : 'Ảnh gộp từ layer bạn làm';
+    // A merged picture already holds the mask, so there is no mask left to keep apart.
+    const hasMask = Boolean(layer.maskFileId) && !layer.editedFileId;
     const separate = hasMask && input.psdOptions.keepMasks;
     const byHand = [layer.cuts?.length ? 'phần xoá tay' : '', layer.smooths?.length ? 'vùng làm mịn' : '', layer.clones?.length ? 'vùng sao chép' : ''].filter(Boolean);
+    if (layer.editedFileId) byHand.unshift('các nét sửa đã gộp');
     const handNote = byHand.length > 0 ? ` · ${byHand.join(', ')} đã áp vào ảnh` : '';
     return [
       {

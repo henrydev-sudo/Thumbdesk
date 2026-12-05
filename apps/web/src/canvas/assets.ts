@@ -38,6 +38,7 @@ export function documentFileIds(doc: DesignDocument): string[] {
     if (layer.kind !== 'image') return;
     ids.add(layer.fileId);
     if (layer.maskFileId) ids.add(layer.maskFileId);
+    if (layer.editedFileId) ids.add(layer.editedFileId);
   });
   return [...ids];
 }

@@ -304,9 +304,10 @@ function handEdited(source: ImageBitmap | OffscreenCanvas, width: number, height
 }
 
 function drawImageLayer(ctx: Ctx, layer: ImageLayer, assets: Assets, scale: number, opts: ImageDrawOptions): void {
-  const img = assets.get(layer.fileId);
+  // A merged picture stands in for the photo; it already holds the mask and earlier edits.
+  const img = layer.editedFileId ? assets.get(layer.editedFileId) : assets.get(layer.fileId);
   if (!img) return;
-  const mask = layer.maskFileId ? assets.get(layer.maskFileId) : undefined;
+  const mask = layer.maskFileId && !layer.editedFileId ? assets.get(layer.maskFileId) : undefined;
   const masked = mask && opts.applyMask ? maskedImage(img, mask) : img;
   const hasHandEdits = hasPhotoEdits(layer);
   const source = hasHandEdits ? handEdited(masked, img.width, img.height, layer) : masked;
@@ -558,7 +559,7 @@ export function cutsMaskPixels(layer: TextLayer | ShapeLayer | PaintLayer): Laye
 
 /** A mask file as PSD mask pixels, positioned like the layer it belongs to. */
 export function maskPixels(layer: ImageLayer, assets: Assets): LayerPixels | null {
-  if (!layer.maskFileId) return null;
+  if (!layer.maskFileId || layer.editedFileId) return null;
   const mask = assets.get(layer.maskFileId);
   if (!mask) return null;
   // The hand-erased parts are hidden by the mask too; softening only concerns the picture.

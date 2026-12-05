@@ -323,6 +323,94 @@ test('hand tools save layer data: a brush drawing, erased and softened parts of 
   assert.ok(!undone.json.data.option.document.layers.some((l) => l.id === drawingId));
 });
 
+/** Largest and average difference of two same-size PNGs, per channel value. */
+async function pictureDiff(a: Buffer, b: Buffer): Promise<{ max: number; mean: number }> {
+  const [x, y] = await Promise.all([sharp(a).raw().toBuffer(), sharp(b).raw().toBuffer()]);
+  let max = 0;
+  let sum = 0;
+  for (let i = 0; i < x.length; i += 1) {
+    const d = Math.abs((x[i] ?? 0) - (y[i] ?? 0));
+    sum += d;
+    if (d > max) max = d;
+  }
+  return { max, mean: sum / x.length };
+}
+
+test('merging hand edits makes a new picture: the photo keeps its original, text becomes a picture, undo brings it back', async () => {
+  const bundle = await bundleOf();
+  const option = bundle.options.find((o) => o.id === bundle.project.selectedOptionId);
+  assert.ok(option);
+  const photo = option.document.layers.find((l) => l.kind === 'image' && l.maskFileId !== undefined);
+  const text = option.document.layers.find((l) => l.kind === 'text');
+  assert.ok(photo?.kind === 'image' && text?.kind === 'text');
+  const load = async (fileId: string) => (await readFileBytes(db, storage, fileId)).data;
+  const originalBefore = sha(await load(photo.fileId));
+  const post = <T>(url: string, body: unknown) => call<T>('POST', `/design-options/${option.id}${url}`, body);
+  type Saved = { option: DesignOption; event: DesignEvent };
+
+  const nothing = await post('/layers/' + photo.id + '/merge-edits', { baseVersion: option.documentVersion });
+  assert.equal(nothing.json.error?.code, 'VALIDATION_FAILED', 'a photo without marks has nothing to merge');
+
+  const marked = await post<Saved>('/patches', {
+    baseVersion: option.documentVersion,
+    patch: [
+      { op: 'updateLayer', layerId: photo.id, changes: { cuts: [{ type: 'stroke', points: [0, 300, 4000, 300], width: 200 }], smooths: [{ points: [100, 500, 600, 500], width: 120, blur: 12 }], clones: [{ points: [200, 200, 260, 220], width: 40, dx: -30, dy: 12 }] } },
+      { op: 'updateLayer', layerId: text.id, changes: { cuts: [{ type: 'stroke', points: [0, 0.5, 20, 0.5], width: 0.2 }] } },
+    ],
+    summary: 'Erased, softened and cloned',
+  });
+  assert.equal(marked.status, 200);
+  const looked = await renderDocumentPng(marked.json.data.option.document, load);
+
+  const stale = await post('/layers/' + photo.id + '/merge-edits', { baseVersion: option.documentVersion });
+  assert.equal(stale.json.error?.code, 'DOCUMENT_VERSION_CONFLICT');
+  const merged = await post<Saved>('/layers/' + photo.id + '/merge-edits', { baseVersion: marked.json.data.option.documentVersion });
+  assert.equal(merged.status, 200, JSON.stringify(merged.json.error));
+  assert.equal(merged.json.data.event.summary, `Merged 3 hand edits on ${photo.name} into a new picture`);
+  const after = merged.json.data.option.document.layers.find((l) => l.id === photo.id);
+  assert.ok(after?.kind === 'image' && after.editedFileId);
+  assert.equal(after.fileId, photo.fileId, 'the layer still names its original photo');
+  assert.equal(after.maskFileId, photo.maskFileId);
+  assert.deepEqual([after.cuts, after.smooths, after.clones], [[], [], []], 'the merged marks are cleared');
+  assert.equal(after.provenance.origin, 'user_photo');
+  assert.equal(after.provenance.sourceImageId, photo.provenance.sourceImageId);
+  assert.equal(sha(await load(photo.fileId)), originalBefore, 'the original photo is not changed');
+  assert.notEqual(after.editedFileId, photo.fileId);
+  const same = await pictureDiff(looked, await renderDocumentPng(merged.json.data.option.document, load));
+  assert.ok(same.max <= 2, `the design looks the same after merging (largest difference ${same.max})`);
+
+  // The merged file is the server's: it cannot be set or placed by hand.
+  const version = merged.json.data.option.documentVersion;
+  const byHand = await post('/patches', { baseVersion: version, patch: [{ op: 'updateLayer', layerId: photo.id, changes: { editedFileId: after.editedFileId } }], summary: 'x' });
+  assert.equal(byHand.json.error?.code, 'VALIDATION_FAILED');
+  const placed = await post('/patches', { baseVersion: version, patch: [{ op: 'addLayer', layer: { ...photo, id: shared.uuidv7(), fileId: after.editedFileId, maskFileId: undefined, cuts: undefined, smooths: undefined, clones: undefined }, index: 0 }], summary: 'x' });
+  assert.equal(placed.json.error?.code, 'VALIDATION_FAILED');
+
+  // A text layer becomes a picture in its place, keeping who made it.
+  const index = merged.json.data.option.document.layers.findIndex((l) => l.id === text.id);
+  const turned = await post<Saved>('/layers/' + text.id + '/merge-edits', { baseVersion: version });
+  assert.equal(turned.status, 200, JSON.stringify(turned.json.error));
+  const picture = turned.json.data.option.document.layers[index];
+  assert.ok(picture?.kind === 'image' && picture.id === text.id && picture.name === text.name);
+  assert.deepEqual(picture.provenance, text.provenance, 'provenance is never relabelled');
+  const close = await pictureDiff(looked, await renderDocumentPng(turned.json.data.option.document, load));
+  assert.ok(close.mean < 0.5, `the text looks the same as a picture (average difference ${close.mean.toFixed(3)})`);
+  const rows = await sqlClient`SELECT layer_kind, marks_merged, from_file_id FROM merged_pictures WHERE option_id = ${option.id} ORDER BY created_at`;
+  assert.deepEqual(rows.map((r) => [r.layer_kind, r.marks_merged, r.from_file_id]), [['image', 3, photo.fileId], ['text', 1, null]]);
+
+  // Another photo drops the merged picture, which belongs to the first one.
+  const swapped = shared.applyPatch(turned.json.data.option.document, [{ op: 'updateLayer', layerId: photo.id, changes: { fileId: 'another' } }]).layers.find((l) => l.id === photo.id);
+  assert.ok(swapped?.kind === 'image' && swapped.editedFileId === undefined);
+
+  // Undo brings the text back, then the marks.
+  const undone = await call<Saved>('POST', `/design-options/${option.id}/undo`);
+  assert.equal(undone.json.data.option.document.layers.find((l) => l.id === text.id)?.kind, 'text');
+  const again = await call<Saved>('POST', `/design-options/${option.id}/undo`);
+  const back = again.json.data.option.document.layers.find((l) => l.id === photo.id);
+  assert.ok(back?.kind === 'image' && back.editedFileId === undefined && back.cuts?.length === 1);
+  await call('POST', `/design-options/${option.id}/undo`);
+});
+
 test('creating options again keeps the option the user worked on, hand-made layers included', async () => {
   const before = await bundleOf();
   const worked = before.options.find((o) => o.id === before.project.selectedOptionId);

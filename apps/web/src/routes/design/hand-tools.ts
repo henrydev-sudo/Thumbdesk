@@ -17,11 +17,12 @@ import {
 
 /**
  * What the freehand tools (Brush, Eraser, Retouch) and the outline tools (Lasso, Pen) change.
- * Every result is one patch with one history line, or a sentence telling the user what to
- * do first. The marks are stored on the layer in the layer's own units; photo files are
- * never changed (CLAUDE.md trust rule 1).
+ * Every result is one patch with one history line, a sentence telling the user what to do
+ * first, or a layer that is full: its marks are merged into a new picture on the server and
+ * the tool then runs again on the merged layer. The marks are stored on the layer in the
+ * layer's own units; photo files are never changed (CLAUDE.md trust rule 1).
  */
-export type HandResult = { patch: DocumentPatch; summary: string; selectId?: string } | { notice: string };
+export type HandResult = { patch: DocumentPatch; summary: string; selectId?: string } | { notice: string } | { needsMerge: string };
 
 export type RetouchStrength = 'soft' | 'medium' | 'strong';
 export const RETOUCH_STRENGTHS: ReadonlyArray<{ id: RetouchStrength; label: string }> = [
@@ -71,6 +72,18 @@ function isCuttable(layer: Layer | undefined): layer is CuttableLayer {
   return Boolean(layer && (layer.kind === 'image' || layer.kind === 'text' || layer.kind === 'shape' || layer.kind === 'paint'));
 }
 
+/**
+ * A layer at its mark limit. Photos and drawings have their marks merged into a new picture
+ * and the work goes on; text and shapes would stop being editable, so the user decides.
+ */
+function whenFull(target: CuttableLayer): HandResult {
+  if (target.kind === 'image' || target.kind === 'paint') return { needsMerge: target.id };
+  const what = target.kind === 'text' ? 'chữ' : 'hình';
+  return {
+    notice: `Layer này đã có ${MAX_MARKS_PER_LAYER} nét xoá, là mức tối đa. Bạn bấm Merge into picture ở cột bên phải để gộp các nét thành một ảnh rồi xoá tiếp; khi đó ${what} không sửa nội dung được nữa.`,
+  };
+}
+
 /** An eraser line on the selected photo, text, shape or Drawing layer. */
 export function eraserStroke(target: Layer | undefined, raw: readonly number[], size: number): HandResult {
   if (!isCuttable(target)) return { notice: 'Bạn chọn một layer ảnh, chữ, hình hoặc Drawing ở cột Layers rồi kéo để xoá.' };
@@ -78,13 +91,13 @@ export function eraserStroke(target: Layer | undefined, raw: readonly number[], 
   if (why) return { notice: why };
   const line = simplifyPoints(raw, LINE_TOLERANCE);
   if (target.kind === 'paint') {
-    if (target.strokes.length >= MAX_MARKS_PER_LAYER) return { notice: `Layer này đã có ${MAX_MARKS_PER_LAYER} nét, là mức tối đa. Bạn xoá layer rồi vẽ lại, hoặc vẽ tiếp trên một layer Drawing mới.` };
+    if (target.strokes.length >= MAX_MARKS_PER_LAYER) return whenFull(target);
     const points = pointsToLocal(target.transform, line);
     const width = round1(size * localPerCanvasUnit(target.transform));
     return { patch: [{ op: 'updateLayer', layerId: target.id, changes: { strokes: [...target.strokes, { points, width, color: '#000000', isEraser: true }] } }], summary: `Erased part of ${target.name}` };
   }
   const cuts = target.cuts ?? [];
-  if (cuts.length >= MAX_MARKS_PER_LAYER) return { notice: `Layer này đã có ${MAX_MARKS_PER_LAYER} nét xoá, là mức tối đa. Bạn dùng Lasso để xoá vùng lớn, hoặc bấm Restore erased parts rồi xoá lại.` };
+  if (cuts.length >= MAX_MARKS_PER_LAYER) return whenFull(target);
   const mark = { type: 'stroke' as const, points: pointsToCut(target, line), width: widthToCut(target, size) };
   return { patch: [{ op: 'updateLayer', layerId: target.id, changes: { cuts: [...cuts, mark] } }], summary: `Erased part of ${target.name}` };
 }
@@ -95,7 +108,7 @@ export function retouchStroke(target: Layer | undefined, raw: readonly number[],
   const why = blocked(target);
   if (why) return { notice: why };
   const smooths = target.smooths ?? [];
-  if (smooths.length >= MAX_MARKS_PER_LAYER) return { notice: `Layer này đã có ${MAX_MARKS_PER_LAYER} nét làm mịn, là mức tối đa. Bạn bấm Remove smoothing rồi làm lại.` };
+  if (smooths.length >= MAX_MARKS_PER_LAYER) return whenFull(target);
   const unit = localPerCanvasUnit(target.transform);
   const mark = { points: pointsToLocal(target.transform, simplifyPoints(raw, LINE_TOLERANCE)), width: round1(size * unit), blur: Math.min(400, Math.max(0.5, round1(RETOUCH_BLUR[strength] * unit))) };
   return { patch: [{ op: 'updateLayer', layerId: target.id, changes: { smooths: [...smooths, mark] } }], summary: `Smoothed part of ${target.name}` };
@@ -110,7 +123,7 @@ export function cloneStroke(target: Layer | undefined, raw: readonly number[], s
   const why = blocked(target);
   if (why) return { notice: why };
   const clones = target.clones ?? [];
-  if (clones.length >= MAX_MARKS_PER_LAYER) return { notice: `Layer này đã có ${MAX_MARKS_PER_LAYER} nét sao chép, là mức tối đa. Bạn bấm Remove cloned patches rồi làm lại.` };
+  if (clones.length >= MAX_MARKS_PER_LAYER) return whenFull(target);
   const line = simplifyPoints(raw, LINE_TOLERANCE);
   const start = { x: line[0] ?? 0, y: line[1] ?? 0 };
   // The offset in the photo's own pixels, whole pixels so every renderer moves it the same way.
@@ -134,7 +147,7 @@ export function outlineCut(target: Layer | undefined, outline: readonly number[]
   const why = blocked(target);
   if (why) return { notice: why };
   const cuts = target.cuts ?? [];
-  if (cuts.length >= MAX_MARKS_PER_LAYER) return { notice: `Layer này đã có ${MAX_MARKS_PER_LAYER} nét xoá, là mức tối đa. Bạn bấm Restore erased parts rồi cắt lại.` };
+  if (cuts.length >= MAX_MARKS_PER_LAYER) return whenFull(target);
   const points = pointsToCut(target, outline);
   return {
     patch: [{ op: 'updateLayer', layerId: target.id, changes: { cuts: [...cuts, { type: 'area', points, isKept }] } }],

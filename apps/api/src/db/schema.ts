@@ -282,6 +282,29 @@ export const designEvents = pgTable(
   ],
 );
 
+/**
+ * Pictures the server made by merging a layer's hand edits into a new file, so the layer
+ * can take more marks. The file the layer showed before is never changed (trust rule 1);
+ * a document may point at a result file only through one of these rows.
+ */
+export const mergedPictures = pgTable(
+  'merged_pictures',
+  {
+    ...audit,
+    projectId: uuid('project_id').notNull().references(() => projects.id),
+    optionId: uuid('option_id').notNull().references(() => designOptions.id),
+    layerId: text('layer_id').notNull(),
+    /** The layer's kind before the merge: an image keeps its photo; text, shapes and drawings become a picture. */
+    layerKind: text('layer_kind', { enum: ['image', 'text', 'shape', 'paint'] }).notNull(),
+    /** The picture the layer showed before: the original photo or an earlier merge. Empty for text, shapes and drawings. */
+    fromFileId: uuid('from_file_id').references(() => files.id),
+    maskFileId: uuid('mask_file_id').references(() => files.id),
+    resultFileId: uuid('result_file_id').notNull().references(() => files.id),
+    marksMerged: integer('marks_merged').notNull(),
+  },
+  (t) => [index('merged_pictures_option_idx').on(t.optionId)],
+);
+
 export const teamRuns = pgTable(
   'team_runs',
   {

@@ -746,6 +746,9 @@ export const applyPatchRequestSchema = z.object({
   summary: z.string().trim().min(1).max(200),
 });
 
+/** Merge one layer's hand edits into a new picture (see POST /design-options/:id/layers/:layerId/merge-edits). */
+export const mergeLayerEditsRequestSchema = z.object({ baseVersion: z.number().int().min(0) });
+
 export const selectOptionRequestSchema = z.object({ optionId: id });
 
 export const startAbTestRequestSchema = z

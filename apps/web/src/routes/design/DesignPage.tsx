@@ -232,17 +232,47 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
       setNotice(result.notice);
       return false;
     }
+    if ('needsMerge' in result) return false;
     setNotice(null);
     edit(result.patch, result.summary);
     if (result.selectId) setSelectedId(result.selectId);
     return true;
   };
 
+  /**
+   * Runs a hand tool on the selected layer. A layer at its mark limit has its marks merged
+   * into a new picture first, and the tool then runs again on the merged layer; while that
+   * merge is under way, more lines on the layer wait for it too, so none is worked out on
+   * marks the merge is about to clear.
+   */
+  const runHand = (make: (layer: Layer | undefined) => HandResult): boolean => {
+    if (isReadOnly) return false;
+    const layerId = selected?.id;
+    const afterMerge = (merged: DesignDocument) => {
+      const result = make(merged.layers.find((l) => l.id === layerId));
+      if ('notice' in result) setNotice(result.notice);
+      if ('notice' in result || 'needsMerge' in result) return null;
+      if (result.selectId) setSelectedId(result.selectId);
+      return { patch: result.patch, summary: result.summary };
+    };
+    if (layerId && editor.mergingLayerIds.includes(layerId)) {
+      editor.mergeEdits(layerId, afterMerge);
+      return true;
+    }
+    const result = make(selected);
+    if ('needsMerge' in result) {
+      setNotice(null);
+      editor.mergeEdits(result.needsMerge, afterMerge);
+      return true;
+    }
+    return applyHand(result);
+  };
+
   const finishStroke = (points: number[]) => {
     if (isReadOnly || points.length < 2) return;
     if (tool === 'lasso') setOutline(lassoOutline(points));
     else if (tool === 'brush') applyHand(brushStroke(selected, points, shapeColor, brushSize));
-    else if (tool === 'eraser') applyHand(eraserStroke(selected, points, eraserSize));
+    else if (tool === 'eraser') runHand((layer) => eraserStroke(layer, points, eraserSize));
     else if (tool === 'retouch' && retouchMode === 'clone') {
       if (!cloneSource) {
         setNotice('Bạn giữ Alt (Option trên Mac) rồi bấm vào chỗ ảnh đẹp để lấy mẫu, hoặc bấm Pick source rồi bấm vào ảnh. Sau đó kéo qua chỗ cần che.');
@@ -250,8 +280,8 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
       }
       // The first line fixes the distance to the sample; later lines keep it, so the sample moves along with the brush.
       const offset = cloneOffset ?? { x: cloneSource.x - (points[0] ?? 0), y: cloneSource.y - (points[1] ?? 0) };
-      if (applyHand(cloneStroke(selected, points, retouchSize, offset))) setCloneOffset(offset);
-    } else if (tool === 'retouch') applyHand(retouchStroke(selected, points, retouchSize, retouchStrength));
+      if (runHand((layer) => cloneStroke(layer, points, retouchSize, offset))) setCloneOffset(offset);
+    } else if (tool === 'retouch') runHand((layer) => retouchStroke(layer, points, retouchSize, retouchStrength));
   };
 
   const pickCloneSource = (p: { x: number; y: number }) => {
@@ -293,7 +323,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
   };
 
   const cutToOutline = (isKept: boolean) => {
-    if (outline && applyHand(outlineCut(selected, outline, isKept))) setOutline(null);
+    if (outline && runHand((layer) => outlineCut(layer, outline, isKept))) setOutline(null);
   };
 
   const shapeFromOutline = () => {
@@ -697,7 +727,9 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
         </Button>
         <span className="num text-xs text-text-3">1280 × 720</span>
         <span className="h-5 w-px bg-border" aria-hidden />
-        {editor.status === 'saving' || editor.pendingCount > 0 ? (
+        {editor.mergingLayerIds.length > 0 ? (
+          <StatusDot tone="accent" label="Merging edits" isPulsing />
+        ) : editor.status === 'saving' || editor.pendingCount > 0 ? (
           <StatusDot tone="accent" label="Saving" isPulsing />
         ) : (
           <StatusDot tone="success" label="Saved" />
@@ -828,7 +860,11 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
               <LayerName key={`name-${selected.id}`} name={selected.name} isDisabled={isReadOnly || selected.isLocked} onRename={(name) => edit([{ op: 'updateLayer', layerId: selected.id, changes: { name } }], `Renamed ${selected.name} to ${name}`)} />
               <p className="mb-2 truncate text-[11px] text-text-2">{provenanceLabel(selected.provenance, viewerNames)}</p>
               {doc && <SelectionActions document={doc} layer={selected} size={assets ? layerBox(selected, assets) : null} onEdit={edit} onDuplicate={duplicateSelected} isReadOnly={isReadOnly} />}
-              <PropertiesPanel key={selected.id} ref={textInput} layer={selected} onEdit={edit} onLive={(changes) => setLive(changes ? [{ layerId: selected.id, changes }] : null)} isReadOnly={isReadOnly} />
+              <PropertiesPanel key={selected.id} ref={textInput} layer={selected} onEdit={edit} onLive={(changes) => setLive(changes ? [{ layerId: selected.id, changes }] : null)}
+                onMerge={() => !isReadOnly && editor.mergeEdits(selected.id)}
+                isMerging={editor.mergingLayerIds.includes(selected.id)}
+                isReadOnly={isReadOnly}
+              />
               {isDeletable(selected) && (
                 <Button size="sm" variant="ghost" className="mt-2" onClick={deleteSelected} disabled={isReadOnly || selected.isLocked} title="Delete">
                   <Trash2 className="h-3.5 w-3.5" aria-hidden />

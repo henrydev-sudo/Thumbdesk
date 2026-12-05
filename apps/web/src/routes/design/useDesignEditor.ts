@@ -5,7 +5,9 @@ import { api, ApiError, errorMessage } from '@/lib/api';
 import { keys } from '@/data/keys';
 
 export type OptionWithUndo = DesignOption & { canUndo: boolean; canRedo: boolean };
-type Queued = { id: number; patch: DocumentPatch; summary: string };
+/** An edit worked out from the document as it is after a merge, or nothing to do. */
+export type AfterMerge = (doc: DesignDocument) => { patch: DocumentPatch; summary: string } | null;
+type Queued = { id: number; patch: DocumentPatch; summary: string } | { id: number; mergeLayerId: string; then: AfterMerge[] };
 export type SaveStatus = 'saved' | 'saving' | 'offline';
 
 let nextId = 1;
@@ -55,16 +57,38 @@ export function useDesignEditor(projectId: string, optionId: string | undefined)
     if (!head || !server || !optionId || isSending.current) return;
     isSending.current = true;
     setStatus('saving');
-    api
-      .post<{ option: DesignOption; event: DesignEvent }>(`/design-options/${optionId}/patches`, {
-        baseVersion: server.documentVersion,
-        patch: head.patch,
-        summary: head.summary,
-      })
+    const request =
+      'mergeLayerId' in head
+        ? api.post<{ option: DesignOption; event: DesignEvent }>(`/design-options/${optionId}/layers/${head.mergeLayerId}/merge-edits`, { baseVersion: server.documentVersion })
+        : api.post<{ option: DesignOption; event: DesignEvent }>(`/design-options/${optionId}/patches`, {
+            baseVersion: server.documentVersion,
+            patch: head.patch,
+            summary: head.summary,
+          });
+    request
       .then((result) => {
         isSending.current = false;
         savedIds.current.add(head.id);
-        setQueue((q) => q.filter((x) => x.id !== head.id));
+        setQueue((q) => {
+          const rest = q.filter((x) => x.id !== head.id);
+          if (!('mergeLayerId' in head)) return rest;
+          // The edits that waited for the merge, worked out on the merged layer, go first.
+          const latest = q.find((x) => x.id === head.id);
+          const waiting = latest && 'mergeLayerId' in latest ? latest.then : head.then;
+          let doc = result.option.document;
+          const follow: Queued[] = [];
+          for (const next of waiting) {
+            const made = next(doc);
+            if (!made) continue;
+            try {
+              doc = applyPatch(doc, made.patch);
+              follow.push({ id: nextId++, ...made });
+            } catch {
+              // An edit that no longer fits the merged layer is dropped.
+            }
+          }
+          return [...follow, ...rest];
+        });
         queryClient.setQueryData<OptionWithUndo>(keys.option(projectId, optionId), { ...result.option, canUndo: true, canRedo: false });
         setStatus('saved');
         setError(null);
@@ -99,6 +123,7 @@ export function useDesignEditor(projectId: string, optionId: string | undefined)
     if (!server) return null;
     let doc = server.document;
     for (const q of unsaved) {
+      if ('mergeLayerId' in q) continue;
       try {
         doc = applyPatch(doc, q.patch);
       } catch {
@@ -110,6 +135,19 @@ export function useDesignEditor(projectId: string, optionId: string | undefined)
 
   const edit = useCallback((patch: DocumentPatch, summary: string) => {
     setQueue((q) => [...q, { id: nextId++, patch, summary }]);
+  }, []);
+
+  /**
+   * Merges a layer's hand edits into a new picture on the server, in turn with the other
+   * edits, then makes `then` from the merged document. A merge already waiting for the same
+   * layer takes the new `then` too, so a fast second line does not merge twice.
+   */
+  const mergeEdits = useCallback((layerId: string, then?: AfterMerge) => {
+    setQueue((q) => {
+      const waiting = q.find((x) => 'mergeLayerId' in x && x.mergeLayerId === layerId && !savedIds.current.has(x.id));
+      if (waiting && 'mergeLayerId' in waiting) return q.map((x) => (x === waiting ? { ...waiting, then: then ? [...waiting.then, then] : waiting.then } : x));
+      return [...q, { id: nextId++, mergeLayerId: layerId, then: then ? [then] : [] }];
+    });
   }, []);
 
   const step = useMutation({
@@ -126,6 +164,8 @@ export function useDesignEditor(projectId: string, optionId: string | undefined)
     document,
     version: server?.documentVersion ?? null,
     edit,
+    mergeEdits,
+    mergingLayerIds: unsaved.flatMap((q) => ('mergeLayerId' in q ? [q.mergeLayerId] : [])),
     undo: () => step.mutate('undo'),
     redo: () => step.mutate('redo'),
     canUndo: Boolean(server?.canUndo) && isIdle && !step.isPending,

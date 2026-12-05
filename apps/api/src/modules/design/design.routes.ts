@@ -1,12 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { applyPatchRequestSchema, selectOptionRequestSchema } from '@thumbdesk/shared';
+import { applyPatchRequestSchema, mergeLayerEditsRequestSchema, selectOptionRequestSchema } from '@thumbdesk/shared';
 import { ok, parse } from '../../lib/http.js';
 import {
   applyManualPatch,
   getOption,
   getUndoState,
   listOptionEvents,
+  mergeLayerEdits,
   redoLastChange,
   selectOption,
   undoLastChange,
@@ -25,6 +26,12 @@ export async function designRoutes(app: FastifyInstance): Promise<void> {
     const { id } = parse(idParams, request.params);
     const body = parse(applyPatchRequestSchema, request.body);
     return ok(await applyManualPatch({ optionId: id, userId: request.userId, ...body }));
+  });
+
+  app.post('/design-options/:id/layers/:layerId/merge-edits', async (request) => {
+    const { id, layerId } = parse(z.object({ id: z.string().uuid(), layerId: z.string().min(1).max(200) }), request.params);
+    const { baseVersion } = parse(mergeLayerEditsRequestSchema, request.body);
+    return ok(await mergeLayerEdits({ optionId: id, layerId, userId: request.userId, baseVersion }));
   });
 
   app.post('/design-options/:id/undo', async (request) => {

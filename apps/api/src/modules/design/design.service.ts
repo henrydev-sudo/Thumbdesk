@@ -1,3 +1,4 @@
+import sharp from 'sharp';
 import {
   applyPatch,
   designDocumentSchema,
@@ -5,6 +6,8 @@ import {
   PatchError,
   stampProvenance,
   TEXT_FONTS,
+  uuidv7,
+  type ImageLayer,
   type DesignDocument,
   type DesignEvent,
   type DesignOption,
@@ -12,6 +15,9 @@ import {
   type AgentId,
 } from '@thumbdesk/shared';
 import { db, type DbOrTx } from '../../db/client.js';
+import { storage } from '../../deps.js';
+import { layerPicture, photoPicture } from '../../lib/render/render-document.js';
+import { readFileBytes, saveFile } from '../files/files.service.js';
 import { AppError, notFound } from '../../lib/app-error.js';
 import { appendEvent, DOCUMENT_ACTIONS, toEventDto, type EventRow } from '../history/history.service.js';
 import { requireProject, toOptionDto } from '../projects/projects.service.js';
@@ -22,6 +28,7 @@ import {
   findOptionEvents,
   findOptionForUpdate,
   findOriginalFileMap,
+  insertMergedPicture,
   updateOptionDocument,
   type OptionRow,
 } from './design.queries.js';
@@ -53,8 +60,11 @@ function applyOrFail(doc: DesignDocument, patch: DocumentPatch): DesignDocument 
   }
 }
 
+/** A picture the server just made from a layer's hand edits: the one file that layer may now point at. */
+type Merged = { layerId: string; fileId: string };
+
 type Change =
-  | { kind: 'manual'; userId: string; patch: DocumentPatch; summary: string }
+  | { kind: 'manual'; userId: string; patch: DocumentPatch; summary: string; merged?: Merged }
   | { kind: 'agent'; agentId: AgentId; approvedByUserId: string; patch: DocumentPatch; summary: string };
 
 /**
@@ -78,6 +88,15 @@ export async function commitPatch(tx: DbOrTx, optionId: string, baseVersion: num
           throw new AppError('VALIDATION_FAILED', 'Bản sao phải giống hệt layer gốc. Tải lại rồi nhân bản lại.');
         }
         continue;
+      }
+      const merged = change.merged;
+      const isMergedFile = (layerId: string, fileId: string | undefined) => merged !== undefined && merged.layerId === layerId && merged.fileId === fileId;
+      if (op.op === 'updateLayer' && op.changes.editedFileId !== undefined && !isMergedFile(op.layerId, op.changes.editedFileId)) {
+        throw new AppError('VALIDATION_FAILED', 'Merged pictures are made by Merge edits, not by hand');
+      }
+      if (op.op === 'addLayer' && op.layer.kind === 'image' && (op.layer.editedFileId !== undefined || !originals.has(op.layer.fileId))) {
+        if (isMergedFile(op.layer.id, op.layer.fileId) && op.layer.editedFileId === undefined) continue;
+        throw new AppError('VALIDATION_FAILED', 'Bạn chỉ thêm được ảnh gốc của dự án làm layer mới');
       }
       if (op.op === 'addLayer' && op.layer.kind === 'image' && !originals.has(op.layer.fileId)) {
         throw new AppError('VALIDATION_FAILED', 'Bạn chỉ thêm được ảnh gốc của dự án làm layer mới');
@@ -146,6 +165,82 @@ export async function applyManualPatch(input: {
   const result = await db.transaction((tx) =>
     commitPatch(tx, input.optionId, input.baseVersion, { kind: 'manual', userId: input.userId, patch: input.patch, summary: input.summary }),
   );
+  return { option: toOptionDto(result.option), event: toEventDto(result.event) };
+}
+
+/**
+ * Merges a layer's hand edits into a new picture, so the layer can take more marks.
+ * - A photo keeps its original (fileId) and gets the merged picture (editedFileId), its
+ *   mask and every softened, cloned, erased and cut-away part applied; its marks are cleared.
+ * - A text, shape or brush layer becomes a picture layer with the same id, name, place in
+ *   the stack and provenance. Its text or outline can no longer be edited.
+ * No stored file changes (trust rule 1). One history row; undo brings the layer back.
+ */
+export async function mergeLayerEdits(input: { optionId: string; layerId: string; userId: string; baseVersion: number }): Promise<{ option: DesignOption; event: DesignEvent }> {
+  const option = await requireOption(db, input.optionId);
+  if (option.documentVersion !== input.baseVersion) {
+    throw new AppError('DOCUMENT_VERSION_CONFLICT', 'Thiết kế đã thay đổi. Tải lại rồi áp lại thay đổi của bạn.');
+  }
+  const index = option.document.layers.findIndex((l) => l.id === input.layerId);
+  const layer = option.document.layers[index];
+  if (!layer) throw notFound('Layer');
+  if (layer.isLocked) throw new AppError('VALIDATION_FAILED', 'Layer đang khoá. Bạn mở khoá rồi gộp lại.');
+  if (layer.kind !== 'image' && layer.kind !== 'text' && layer.kind !== 'shape' && layer.kind !== 'paint') {
+    throw new AppError('VALIDATION_FAILED', 'Chỉ gộp được layer ảnh, chữ, hình và nét vẽ.');
+  }
+  const load = async (fileId: string) => (await readFileBytes(db, storage, fileId)).data;
+  // Drawn before the transaction, which a slow picture would otherwise hold open; the
+  // version check in commitPatch still refuses it if the design changed meanwhile.
+  let picture: { png: Buffer; width: number; height: number; place?: { x: number; y: number; scale: number } };
+  let marks: number;
+  if (layer.kind === 'image') {
+    marks = (layer.cuts?.length ?? 0) + (layer.smooths?.length ?? 0) + (layer.clones?.length ?? 0);
+    if (marks === 0) throw new AppError('VALIDATION_FAILED', 'Layer này chưa có nét sửa tay nào để gộp.');
+    picture = await photoPicture(layer, load);
+  } else {
+    marks = (layer.cuts?.length ?? 0) + (layer.kind === 'paint' ? layer.strokes.length : 0);
+    const drawn = await layerPicture(layer);
+    if (!drawn) throw new AppError('VALIDATION_FAILED', 'Layer này không còn phần nào hiện ra để gộp.');
+    const size = await sharp(drawn.png).metadata();
+    picture = { png: drawn.png, width: size.width ?? 1, height: size.height ?? 1, place: { x: drawn.x, y: drawn.y, scale: drawn.scale } };
+  }
+  const result = await db.transaction(async (tx) => {
+    const file = await saveFile(tx, storage, picture.png, 'image/png', input.userId, { width: picture.width, height: picture.height });
+    await insertMergedPicture(tx, {
+      id: uuidv7(),
+      updatedBy: input.userId,
+      projectId: option.projectId,
+      optionId: option.id,
+      layerId: layer.id,
+      layerKind: layer.kind,
+      fromFileId: layer.kind === 'image' ? (layer.editedFileId ?? layer.fileId) : null,
+      maskFileId: layer.kind === 'image' && !layer.editedFileId ? (layer.maskFileId ?? null) : null,
+      resultFileId: file.id,
+      marksMerged: marks,
+    });
+    const merged = { layerId: layer.id, fileId: file.id };
+    if (layer.kind === 'image') {
+      const patch: DocumentPatch = [{ op: 'updateLayer', layerId: layer.id, changes: { editedFileId: file.id, cuts: [], smooths: [], clones: [] } }];
+      return commitPatch(tx, option.id, input.baseVersion, { kind: 'manual', userId: input.userId, patch, summary: `Merged ${marks} hand edits on ${layer.name} into a new picture`, merged });
+    }
+    const place = picture.place ?? { x: 0, y: 0, scale: 1 };
+    const image: ImageLayer = {
+      id: layer.id,
+      name: layer.name,
+      isVisible: layer.isVisible,
+      isLocked: layer.isLocked,
+      opacity: layer.opacity,
+      provenance: layer.provenance,
+      kind: 'image',
+      fileId: file.id,
+      transform: { x: place.x, y: place.y, scaleX: place.scale, scaleY: place.scale, rotation: 0 },
+    };
+    const patch: DocumentPatch = [
+      { op: 'removeLayer', layerId: layer.id },
+      { op: 'addLayer', layer: image, index },
+    ];
+    return commitPatch(tx, option.id, input.baseVersion, { kind: 'manual', userId: input.userId, patch, summary: `Turned ${layer.name} into a picture`, merged });
+  });
   return { option: toOptionDto(result.option), event: toEventDto(result.event) };
 }
 

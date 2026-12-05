@@ -2,6 +2,7 @@ import { env } from '../../../env.js';
 import { createBridgeProvider } from '../../ai-gateway/ai-gateway.service.js';
 import { canWorkerAnswer } from '../../ai-gateway/ai-gateway.worker.js';
 import { createClaudeProvider } from './claude.js';
+import { createClaudeSvgGenerator } from './claude-svg.js';
 import { createFalGenerator, createFalProvider } from './fal.js';
 import type { ImageGenerator, ImageProvider } from './image-provider.js';
 import { createLocalCutoutProvider, findLocalCutout } from './local-cutout.js';
@@ -32,10 +33,14 @@ export function getImageProvider(): ImageProvider {
   return imageProvider;
 }
 
-/** The model that draws new pictures for the Image agent; it needs FAL_KEY. */
+/**
+ * The model that draws new pictures for the Image agent: FLUX on fal.ai when FAL_KEY is set,
+ * otherwise Claude drawing an SVG illustration through the text provider.
+ */
 export function getImageGenerator(): ImageGenerator {
-  if (!imageGenerator && env.FAL_KEY) imageGenerator = createFalGenerator({ credentials: env.FAL_KEY, model: env.FAL_IMAGE_MODEL });
-  if (!imageGenerator) throw new Error('No image generation: set FAL_KEY');
+  if (!imageGenerator) {
+    imageGenerator = env.FAL_KEY ? createFalGenerator({ credentials: env.FAL_KEY, model: env.FAL_IMAGE_MODEL }) : createClaudeSvgGenerator(getTextProvider);
+  }
   return imageGenerator;
 }
 

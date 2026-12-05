@@ -96,8 +96,9 @@ một vật, người, con vật), agent vẽ ảnh mới và đưa ra một lay
    Object hoặc Let AI decide, rồi bấm "Draw picture". Hoặc gõ vào ô chat, ví dụ "vẽ ảnh nền
    nhà kho lúc hoàng hôn".
 
-Không có `FAL_KEY`, Image agent là bản giả: nó vẽ ảnh mẫu có dòng "Simulated picture" để bạn
-xem chỗ đặt và cỡ, và layer ghi "Simulated AI picture".
+Không có `FAL_KEY`, Image agent vẫn chạy: Claude vẽ ảnh minh hoạ dạng vector theo mô tả của
+bạn, không tốn credit fal.ai. Layer ghi "AI illustration". Hợp để thử trước; ảnh chụp thật
+thì cần fal.ai.
 
 Mô tả của bạn được mô hình chữ viết lại thành prompt tiếng Anh rồi gửi lên fal.ai; ảnh thiết
 kế hiện tại chỉ gửi cho mô hình chữ, không gửi lên fal.ai. Bộ lọc nội dung của fal.ai luôn

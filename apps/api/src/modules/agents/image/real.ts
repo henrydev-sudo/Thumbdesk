@@ -18,15 +18,16 @@ const answerSchema = z4.object({
   note: z4.string(),
 });
 
-type Prepared = { png: Buffer; width: number; height: number; kind: PictureKind; prompt: string; name: string; note: string; isCut: boolean };
+type Prepared = { png: Buffer; width: number; height: number; kind: PictureKind; prompt: string; name: string; note: string; isCut: boolean; isIllustration: boolean };
 
 /** Asked of the image model for one object, so the cut-out has a clean edge to find. */
 const OBJECT_STAGING = 'Single subject, whole and centred, isolated on a plain light grey studio background, soft even light, no other objects, no text.';
 
 /**
  * Real Image agent: a language model turns the user's description (and what the design
- * already looks like) into an English prompt, an image model on fal.ai draws it, and an
- * object is cut out with the background-removal model. The picture is a new file; the
+ * already looks like) into an English prompt; an image model on fal.ai draws it (an object
+ * is then cut out with the background-removal model), or without FAL_KEY Claude draws it as
+ * an SVG illustration, an object straight on transparency. The picture is a new file; the
  * proposal adds it as one image layer the user keeps or discards. Nothing is overwritten.
  */
 export const imageAgent = defineAgent<ImageInput, { pictureKind: PictureKind; prompt: string }, Prepared>({
@@ -48,7 +49,7 @@ export const imageAgent = defineAgent<ImageInput, { pictureKind: PictureKind; pr
       system: `${SYSTEM_BASE}\nYou are the image agent. You write the prompt for an image model that draws one new picture for this thumbnail.`,
       images,
       prompt: `${await describeProject(ctx)}\n\nThe user wants this picture (Vietnamese): "${request}"\n\n${kindRule}
-prompt: one English paragraph for a FLUX image model, under 90 words: the subject, setting, lighting, camera angle and style, matching the mood and colours of the current design; bold, clear shapes that read at phone size. Never ask for words, letters, logos or watermarks in the picture. Do not describe real, identifiable people.
+prompt: one English paragraph for an image model, under 90 words: the subject, setting, lighting, camera angle and style, matching the mood and colours of the current design; bold, clear shapes that read at phone size. Never ask for words, letters, logos or watermarks in the picture. Do not describe real, identifiable people.
 name: a layer name of 2 to 4 English words, e.g. "Rusty barn door".
 note: one sentence in Vietnamese saying what you drew and why it fits.`,
       schema: answerSchema,
@@ -59,11 +60,14 @@ note: one sentence in Vietnamese saying what you drew and why it fits.`,
     const prompt = answer.prompt.trim().slice(0, 1500);
     if (!prompt) throw new AgentFailure('Agent không viết được mô tả ảnh. Bạn viết rõ hơn rồi chạy lại.');
     const size = drawSize(kind);
-    const drawn = await getImageGenerator().generate({ prompt: kind === 'object' ? `${prompt} ${OBJECT_STAGING}` : prompt, ...size });
+    const generator = getImageGenerator();
+    // An illustration can be drawn on transparency; a photo model draws on a plain background and is cut out.
+    const isIllustration = generator.kind === 'illustration';
+    const drawn = await generator.generate({ prompt: kind === 'object' && !isIllustration ? `${prompt} ${OBJECT_STAGING}` : prompt, ...size, isTransparent: kind === 'object' });
     const { data: png, info } = await sharp(drawn).png().toBuffer({ resolveWithObject: true });
     let picture: Buffer = png;
-    let isCut = false;
-    if (kind === 'object') {
+    let isCut = isIllustration && kind === 'object';
+    if (kind === 'object' && !isIllustration) {
       try {
         const mask = await toAlphaMask(await getImageProvider().subjectMask(png), info.width, info.height);
         picture = await applyMask(png, mask);
@@ -73,13 +77,13 @@ note: one sentence in Vietnamese saying what you drew and why it fits.`,
         if (!(error instanceof NoSubjectError)) throw error;
       }
     }
-    return { png: picture, width: info.width, height: info.height, kind, prompt, name: answer.name.trim() || 'AI picture', note: answer.note.trim(), isCut };
+    return { png: picture, width: info.width, height: info.height, kind, prompt, name: answer.name.trim() || 'AI picture', note: answer.note.trim(), isCut, isIllustration };
   },
   async run(_input, ctx, prepared) {
     const doc = ctx.document;
     if (!doc) throw new AgentFailure('Chưa có thiết kế.');
     const file = await saveFile(ctx.tx, ctx.storage, prepared.png, 'image/png', 'system', { width: prepared.width, height: prepared.height });
-    const { patch } = pictureLayerPatch(doc, { fileId: file.id, width: prepared.width, height: prepared.height, kind: prepared.kind, name: `AI picture · ${prepared.name}`, note: AI_PICTURE_NOTES.model });
+    const { patch } = pictureLayerPatch(doc, { fileId: file.id, width: prepared.width, height: prepared.height, kind: prepared.kind, name: `${prepared.isIllustration ? 'AI illustration' : 'AI picture'} · ${prepared.name}`, note: prepared.isIllustration ? AI_PICTURE_NOTES.illustration : AI_PICTURE_NOTES.model });
     const cutNote = prepared.kind === 'object' && !prepared.isCut ? ' Ảnh không có chủ thể rõ nên chưa tách nền; bạn dùng Eraser để xoá phần thừa.' : '';
     return {
       resultNote: prepared.note || 'Đã vẽ một ảnh mới',

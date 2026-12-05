@@ -44,6 +44,7 @@ export function createFalProvider(options: { credentials: string; cutoutModel: s
 export function createFalGenerator(options: { credentials: string; model: string }): ImageGenerator {
   const fal = createFalClient({ credentials: options.credentials });
   return {
+    kind: 'photo',
     async generate({ prompt, width, height }) {
       let data: { images?: Array<{ url?: string }>; has_nsfw_concepts?: boolean[] };
       try {

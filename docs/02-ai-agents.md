@@ -116,12 +116,18 @@ giả bằng agent thật mà không đổi giao diện.
 - Mở bằng thẻ Image trong cột AI team (nút Run mở ô "Draw a new picture": mô tả, chọn
   Background, Object hoặc Let AI decide) hoặc bằng ô chat ("vẽ …", "tạo ảnh …").
   Không có mô tả thì lần chạy lỗi với câu hướng dẫn. Không thuộc "Run the whole team".
-- Bản thật (có `FAL_KEY`, và `image` trong `REAL_AGENTS` hoặc bất kỳ agent Claude nào đang thật; `REAL_AGENTS` bỏ qua tên không biết thay vì dừng máy chủ): mô hình chữ đọc mô tả tiếng Việt,
+- Bản thật (khi `image` nằm trong `REAL_AGENTS` hoặc bất kỳ agent Claude nào đang thật; `REAL_AGENTS` bỏ qua tên không biết thay vì dừng máy chủ): mô hình chữ đọc mô tả tiếng Việt,
   ảnh thiết kế hiện tại và phần mở đầu của dự án, viết prompt tiếng Anh (cấm chữ, logo,
   người thật nhận ra được). Mô hình vẽ trên fal.ai (`FAL_IMAGE_MODEL`, mặc định
   `fal-ai/flux/dev`) vẽ ảnh nền đúng 1280 × 720, hoặc vật 1024 × 1024 trên nền xám trơn rồi
   tách nền bằng cùng mô hình tách nền của Cutout agent. Bộ lọc an toàn của fal.ai luôn bật;
-  ảnh bị chặn thì lần chạy lỗi. Thiếu `FAL_KEY` thì agent là bản giả: vẽ ảnh mẫu có dòng
+  ảnh bị chặn thì lần chạy lỗi.
+- Không có `FAL_KEY`: Claude vẽ ảnh minh hoạ dạng SVG qua cùng mô hình chữ (cổng AI hoặc
+  Claude API), máy chủ dựng ra PNG. Vật được vẽ thẳng trên nền trong suốt, không cần tách
+  nền. Máy chủ chỉ giữ hình vẽ của SVG: bỏ script, sự kiện, entity, `<image>`,
+  `<foreignObject>`, mọi link ra ngoài (chỉ giữ link `#id` bên trong ảnh), vì thư viện dựng
+  SVG có thể đọc file trên máy. Layer ghi "AI illustration" để không nhầm với ảnh chụp.
+- Chỉ khi không có agent Claude nào chạy thật, Image agent mới là bản giả: vẽ ảnh mẫu có dòng
   "Simulated picture" đúng chỗ và cỡ, layer ghi "Simulated AI picture".
 - Ảnh vẽ ra là file mới (lưu một lần kèm sha256), không phải ảnh gốc của người: không vào
   `source_images`. Đề xuất chỉ thêm một layer ảnh: ảnh nền phủ kín khung, đặt ngay trên

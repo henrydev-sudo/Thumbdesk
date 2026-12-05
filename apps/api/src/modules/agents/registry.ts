@@ -41,8 +41,8 @@ const PAIRS: Record<ActiveAgentId, Pair> = {
   retouch: { fake: fakeRetouch, real: realRetouch },
   color: { fake: fakeColor, real: realColor },
   critic: { fake: fakeCritic, real: realCritic },
-  // Drawing needs fal.ai; without FAL_KEY the agent stays simulated even when named.
-  image: { fake: fakeImage, real: env.FAL_KEY ? realImage : undefined },
+  // Draws with fal.ai when FAL_KEY is set, otherwise Claude draws an SVG illustration.
+  image: { fake: fakeImage, real: realImage },
   // Simulated A/B test until the YouTube channel connection exists.
   test: { fake: testAgent },
   // Export and copyright do their work in code; they have no model behind them.
@@ -64,20 +64,21 @@ export function pickAgents(realAgents: readonly RealAgentChoice[]): Record<Activ
 
 /**
  * REAL_AGENTS plus the agents that turn real by themselves: cut-outs when a cut-out program
- * is on this machine, and the Image agent when there is a fal.ai key and the Claude agents are
- * real (it needs both), so turning it on needs no change to REAL_AGENTS.
+ * is on this machine, and the Image agent when the Claude agents are real (it writes its
+ * prompt with Claude, and draws with fal.ai or, without a key, with Claude), so turning it
+ * on needs no change to REAL_AGENTS.
  */
-export function effectiveRealAgents(settings: { realAgents: readonly RealAgentChoice[]; hasLocalCutout: boolean; hasFalKey: boolean }): RealAgentChoice[] {
+export function effectiveRealAgents(settings: { realAgents: readonly RealAgentChoice[]; hasLocalCutout: boolean }): RealAgentChoice[] {
   const agents = [...settings.realAgents];
   if (settings.hasLocalCutout && !agents.includes('cutout')) agents.push('cutout');
   const hasClaudeAgent = agents.some((a) => a !== 'cutout' && a !== 'image');
-  if (settings.hasFalKey && hasClaudeAgent && !agents.includes('image')) agents.push('image');
+  if (hasClaudeAgent && !agents.includes('image')) agents.push('image');
   return agents;
 }
 
 /** Every agent behind the same AgentHandler interface, chosen once at start-up. */
 export const AGENTS: Record<ActiveAgentId, AnyAgentHandler> = pickAgents(
-  effectiveRealAgents({ realAgents: env.REAL_AGENTS, hasLocalCutout: Boolean(findLocalCutout(env.CUTOUT_COMMAND)), hasFalKey: Boolean(env.FAL_KEY) }),
+  effectiveRealAgents({ realAgents: env.REAL_AGENTS, hasLocalCutout: Boolean(findLocalCutout(env.CUTOUT_COMMAND)) }),
 );
 
 /** The handler for an agent id read from a request or a stored run; retired agents no longer run. */

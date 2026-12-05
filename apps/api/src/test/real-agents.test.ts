@@ -67,6 +67,7 @@ providers.setProvidersForTests({
     },
   },
   generator: {
+    kind: 'photo',
     // A flat orange picture of the asked size; the prompts are kept for the checks.
     async generate({ prompt, width, height }) {
       drawPrompts.push(prompt);
@@ -479,13 +480,35 @@ test('image: draws a new picture as one image layer; an object is cut out; keepi
   assert.equal(removed.status, 200);
 });
 
-test('the Image agent turns real with a fal.ai key and real Claude agents, without being listed', async () => {
+test('image without fal.ai: Claude draws an illustration on transparency, nothing is cut out, the layer says so', async () => {
+  const { createClaudeSvgGenerator } = await import('../modules/agents/providers/claude-svg.js');
+  answers.set('image.prompt', () => ({ pictureKind: 'object', prompt: 'A cartoon wrench', name: 'Big wrench', note: 'Cờ lê lớn.' }));
+  answers.set('image.draw', () => ({ svg: '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><rect x="400" y="100" width="200" height="800" fill="#888"/></svg>' }));
+  providers.setProvidersForTests({ generator: createClaudeSvgGenerator(() => stubText) });
+  const masksBefore = maskCalls;
+  try {
+    const run = await runAgent(pid, { agentId: 'image', optionId: optionA.id, input: { request: 'vẽ cờ lê' } });
+    assert.equal(run.status, 'done', run.errorMessage ?? '');
+    const op = run.proposal?.patch?.[0];
+    assert.ok(op && op.op === 'addLayer' && op.layer.kind === 'image');
+    assert.equal(op.layer.name, 'AI illustration · Big wrench');
+    assert.equal(op.layer.provenance.note, 'AI illustration');
+    assert.equal(maskCalls, masksBefore, 'an illustration is not sent to the cut-out model');
+    const file = await app.inject({ method: 'GET', url: `/api/files/${op.layer.fileId}` });
+    const { data, info } = await sharp(file.rawPayload).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    assert.equal(data[(500 * info.width + 10) * 4 + 3], 0, 'transparent around the drawing');
+    assert.equal((await call('POST', `/agent-runs/${run.id}/decision`, { decision: 'discarded' })).status, 200);
+  } finally {
+    providers.setProvidersForTests({ generator: { kind: 'photo', generate: async ({ width, height }) => sharp({ create: { width, height, channels: 3, background: '#E07A2E' } }).png().toBuffer() } });
+  }
+});
+
+test('the Image agent turns real with the Claude agents, without being listed', async () => {
   const { effectiveRealAgents } = await import('../modules/agents/registry.js');
-  const base = { realAgents: ['brief', 'text'] as const, hasLocalCutout: false };
-  assert.ok(effectiveRealAgents({ ...base, realAgents: [...base.realAgents], hasFalKey: true }).includes('image'));
-  assert.ok(!effectiveRealAgents({ ...base, realAgents: [...base.realAgents], hasFalKey: false }).includes('image'), 'no key: simulated');
-  assert.ok(!effectiveRealAgents({ realAgents: [], hasLocalCutout: false, hasFalKey: true }).includes('image'), 'no Claude agent to write the prompt: simulated');
-  assert.ok(effectiveRealAgents({ realAgents: [], hasLocalCutout: true, hasFalKey: false }).includes('cutout'));
+  assert.ok(effectiveRealAgents({ realAgents: ['brief', 'text'], hasLocalCutout: false }).includes('image'));
+  assert.ok(!effectiveRealAgents({ realAgents: [], hasLocalCutout: false }).includes('image'), 'no Claude agent: simulated');
+  assert.ok(!effectiveRealAgents({ realAgents: ['cutout'], hasLocalCutout: false }).includes('image'), 'cut-outs alone do not make it real');
+  assert.ok(effectiveRealAgents({ realAgents: [], hasLocalCutout: true }).includes('cutout'));
 });
 
 test('chat: asking to draw something goes to the Image agent', async () => {

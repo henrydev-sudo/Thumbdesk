@@ -92,7 +92,7 @@ export type CutoutMethod = (typeof CUTOUT_METHODS)[number];
 
 /** Provenance note on a cut-out photo layer; shown in the editor, the export page and PSD layer names. */
 /** Provenance notes for pictures the Image agent drew. */
-export const AI_PICTURE_NOTES = { model: 'AI picture', simulated: 'Simulated AI picture' } as const;
+export const AI_PICTURE_NOTES = { model: 'AI picture', illustration: 'AI illustration', simulated: 'Simulated AI picture' } as const;
 
 export const CUTOUT_NOTES: Record<CutoutMethod, string> = {
   model: 'AI cut-out',

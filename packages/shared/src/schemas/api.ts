@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CRITERION_IDS, CUTOUT_METHODS, DEFAULT_YOUTUBE_OPTIONS, EXPORT_FILE_IDS, LAYER_KINDS, RUBRIC_TOTAL, TEAMS, YOUTUBE_IMAGE_FORMATS, YOUTUBE_IMAGE_SIZES, YOUTUBE_SIZE_TARGETS } from '../constants.js';
+import { CRITERION_IDS, CUTOUT_METHODS, DEFAULT_YOUTUBE_OPTIONS, EXPORT_FILE_IDS, LAYER_KINDS, OPTION_LABELS, RUBRIC_TOTAL, TEAMS, YOUTUBE_IMAGE_FORMATS, YOUTUBE_IMAGE_SIZES, YOUTUBE_SIZE_TARGETS } from '../constants.js';
 import { activeAgentIdSchema, agentIdSchema, designDocumentSchema, documentPatchSchema } from './design-document.js';
 
 const id = z.string().min(1);
@@ -155,7 +155,7 @@ export type StandardSummary = z.infer<typeof standardSummarySchema>;
 export const ideaReferenceSchema = z.object({ id, fileId: id, learnNote: z.string(), createdAt: isoDate });
 export type IdeaReference = z.infer<typeof ideaReferenceSchema>;
 
-export const optionLabelSchema = z.enum(['A', 'B', 'C']);
+export const optionLabelSchema = z.enum(OPTION_LABELS);
 export type OptionLabel = z.infer<typeof optionLabelSchema>;
 
 export const designOptionSchema = z.object({
@@ -370,7 +370,10 @@ export const projectBundleSchema = z.object({
   standard: standardSchema.nullable(),
   benchmarks: z.array(benchmarkSchema),
   ideaReferences: z.array(ideaReferenceSchema),
+  /** The newest options, plus the selected and the approved one (visibleOptions). */
   options: z.array(designOptionSchema),
+  /** Older options that are stored but not listed. */
+  olderOptionCount: z.number().int().min(0),
   /** Upload limits from the server configuration, shown in the Resources screen. */
   limits: z.object({ maxImageBytes: z.number().int(), maxImagesPerZone: z.number().int() }),
 });

@@ -1,8 +1,8 @@
-import { RUBRIC_V1, type CriterionResult, type DesignDocument, type OptionLabel, type RubricCriterion, type SourceImage } from '@thumbdesk/shared';
+import { optionSlot, RUBRIC_V1, type CriterionResult, type DesignDocument, type OptionLabel, type RubricCriterion, type SourceImage } from '@thumbdesk/shared';
 import { adjustment, characterLayer, imageSize, mainText } from '../shared/design-helpers.js';
 
 /** Seed scores from the prototype: A 81, B 84, C 72. */
-const BASE: Record<OptionLabel, number[]> = {
+const BASE: Record<'A' | 'B' | 'C', number[]> = {
   A: [16, 16, 12, 13, 8, 7, 5, 4],
   B: [18, 15, 13, 14, 9, 7, 4, 4],
   C: [14, 12, 11, 12, 8, 7, 4, 4],
@@ -14,7 +14,8 @@ const BASE: Record<OptionLabel, number[]> = {
  * The real critic is a vision model scoring the same rubric (docs/06 phase 5).
  */
 export function scoreDocument(label: OptionLabel, doc: DesignDocument, sources: SourceImage[], channelName: string, rubric: RubricCriterion[]): CriterionResult[] {
-  const base = [...BASE[label]];
+  // Options of later rounds (D, E, F, …) start from the seed of their place in the round.
+  const base = [...BASE[optionSlot(label)]];
   const text = mainText(doc);
   const hasText = Boolean(text?.isVisible && text.text.trim());
   const isBigText = hasText && (text?.fontSize ?? 0) * Math.abs(text?.transform.scaleY ?? 1) >= 150;

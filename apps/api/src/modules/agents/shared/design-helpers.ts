@@ -2,6 +2,9 @@ import {
   CANVAS_HEIGHT,
   CUTOUT_NOTES,
   CANVAS_WIDTH,
+  OPTION_LABELS,
+  OPTIONS_PER_ROUND,
+  optionSlot,
   uuidv7,
   type AdjustmentLayer,
   type DesignDocument,
@@ -12,8 +15,8 @@ import {
   type TextLayer,
 } from '@thumbdesk/shared';
 
-/** Seed wording and colours per option, as in the prototype. */
-export const OPTION_STYLE: Record<OptionLabel, { words: string[]; fill: string; isFlipped: boolean }> = {
+/** Seed wording and colours per place in a round of options (optionSlot), as in the prototype. */
+export const OPTION_STYLE: Record<'A' | 'B' | 'C', { words: string[]; fill: string; isFlipped: boolean }> = {
   A: { words: ['20 years', 'Still alive', 'Barn start'], fill: '#FFD23F', isFlipped: false },
   B: { words: ['It runs', 'Alive!', 'First start'], fill: '#FFFFFF', isFlipped: false },
   C: { words: ['Barn find', 'Woke up', 'It lives'], fill: '#7CFFB2', isFlipped: true },
@@ -81,20 +84,23 @@ export type OptionPlan = {
   strokeColor: string;
   /** Text on the right and the character on the right edge, instead of the left. */
   isFlipped: boolean;
+  /** Absent or unknown: the first background. An option always has a background. */
   backgroundId?: string;
   /** Null: no character layer. Absent or unknown: the first character photo. */
   characterId?: string | null;
   /** Null: no prop layer. Absent or unknown: the first prop photo. */
   propId?: string | null;
-  /** Absent or unknown: the first background. An option always has a background. */
 };
 
 /** Builds one option document from the uploaded photos (Idea agent, step 1). */
 export function buildOptionDocument(label: OptionLabel, sources: SourceImage[], maxWords: number): DesignDocument {
-  const style = OPTION_STYLE[label];
+  const slot = optionSlot(label);
+  const style = OPTION_STYLE[slot];
   const backgrounds = sources.filter((s) => s.layerKind === 'background');
-  const bg = label === 'A' ? (backgrounds[1] ?? backgrounds[0]) : label === 'C' ? (backgrounds[2] ?? backgrounds[0]) : backgrounds[0];
-  const word = style.words[0] ?? 'Watch';
+  const bg = slot === 'A' ? (backgrounds[1] ?? backgrounds[0]) : slot === 'C' ? (backgrounds[2] ?? backgrounds[0]) : backgrounds[0];
+  // Each later round of options takes the next seed wording, so it differs from the round before.
+  const round = Math.floor(OPTION_LABELS.indexOf(label) / OPTIONS_PER_ROUND);
+  const word = style.words[round % style.words.length] ?? 'Watch';
   const text = word.split(' ').slice(0, Math.max(1, maxWords)).join(' ');
   return buildDocumentFromPlan({ text, fill: style.fill, strokeColor: '#000000', isFlipped: style.isFlipped, backgroundId: bg?.id }, sources);
 }

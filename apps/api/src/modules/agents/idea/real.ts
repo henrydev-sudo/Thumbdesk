@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import * as z4 from 'zod/v4';
-import type { DesignDocument, DocumentPatch, LayerChanges, OptionLabel, SourceImage } from '@thumbdesk/shared';
+import type { DesignDocument, DocumentPatch, LayerChanges, SourceImage } from '@thumbdesk/shared';
 import { AgentFailure, defineAgent } from '../agent-types.js';
 import { getTextProvider } from '../providers/index.js';
 import {
@@ -15,10 +15,13 @@ import {
 } from '../shared/agent-inputs.js';
 import { buildDocumentFromPlan, mainText } from '../shared/design-helpers.js';
 import { editableLayer, hexOrUndefined, limitWords } from '../shared/patch-guards.js';
-import { existingOptionsOutcome, insertThreeOptions, OPTION_LABELS } from './create-options.js';
+import { insertOptionRound, nextOptionRound } from './create-options.js';
+
+/** The model always plans one round as A, B and C; the app gives the options their real labels. */
+const PLAN_SLOTS = ['A', 'B', 'C'] as const;
 
 const planSchema = z4.object({
-  label: z4.enum(['A', 'B', 'C']),
+  label: z4.enum(PLAN_SLOTS),
   text: z4.string(),
   fill: z4.string(),
   strokeColor: z4.string(),
@@ -29,7 +32,7 @@ const planSchema = z4.object({
   why: z4.string(),
 });
 
-const createAnswer = z4.object({ options: z4.array(planSchema), recommended: z4.enum(['A', 'B', 'C']) });
+const createAnswer = z4.object({ options: z4.array(planSchema), recommended: z4.enum(PLAN_SLOTS) });
 
 const directionAnswer = z4.object({
   text: z4.string().nullable(),
@@ -39,8 +42,7 @@ const directionAnswer = z4.object({
 });
 
 type Prepared =
-  | { step: 'create'; documents: Record<OptionLabel, DesignDocument>; recommended: OptionLabel; why: string }
-  | { step: 'existing' }
+  | { step: 'create'; documents: DesignDocument[]; recommendedIndex: number; why: string }
   | { step: 'direction'; patch: DocumentPatch | null; note: string };
 
 function describePhotos(sources: SourceImage[]): string {
@@ -49,7 +51,8 @@ function describePhotos(sources: SourceImage[]): string {
 
 /**
  * Real idea agent. Step 1: a model plans three different options (words, colours, photos,
- * side) and the code lays them out. Step 2: proposes a different direction for the open
+ * side) and the code lays them out. Running step 1 again adds three more options that
+ * differ from the ones already made; the earlier ones are kept. Step 2: proposes a different direction for the open
  * option. Idea references reach it as notes only (docs/02 §7).
  */
 export const ideaAgent = defineAgent<Record<string, unknown>, { optionIds?: string[] }, Prepared>({
@@ -63,36 +66,40 @@ export const ideaAgent = defineAgent<Record<string, unknown>, { optionIds?: stri
     const benchmarks = await benchmarkImages(ctx);
     const maxWords = ctx.project.brief?.maxWords ?? 3;
     if (!ctx.option || !ctx.document) {
-      if (await existingOptionsOutcome(ctx)) return { step: 'existing' };
       if (!ctx.sourceImages.some((s) => s.layerKind === 'background')) throw new AgentFailure('Cần ít nhất một ảnh Background để dựng phương án.');
+      // Fails here, before the model is asked, when the project cannot take another round.
+      const round = await nextOptionRound(ctx);
+      const earlier = round.existing.length > 0 ? `\n\nOptions made earlier use these texts: ${round.existingTexts.filter(Boolean).map((t) => `"${t.replace(/\n/g, ' ')}"`).join(', ')}. The user asked for new options: make them clearly different from the earlier ones, in wording and in mood.` : '';
       const answer = await getTextProvider().generate({
         purpose: 'idea.create',
         system: `${SYSTEM_BASE}\nYou are the idea agent. You plan three clearly different thumbnail options; the app lays them out.`,
         images: benchmarks,
-        prompt: `${project}\n\n${notes}\n\nThe user's photos:\n${describePhotos(ctx.sourceImages)}\n\nPlan options A, B and C. Each option: the thumbnail text (at most ${maxWords} words, in the language of the video title, making people curious together with the title without repeating it), text fill and outline colours as #RRGGBB, whether the text sits on the right (the character then stands on the right edge), and which photo ids to use for background, character and prop (null for none, ids from the list only). Make the three options differ in wording and mood. "why": one sentence in Vietnamese. recommended: the option you would pick.`,
+        prompt: `${project}\n\n${notes}\n\nThe user's photos:\n${describePhotos(ctx.sourceImages)}\n\nPlan options A, B and C. Each option: the thumbnail text (at most ${maxWords} words, in the language of the video title, making people curious together with the title without repeating it), text fill and outline colours as #RRGGBB, whether the text sits on the right (the character then stands on the right edge), and which photo ids to use for background, character and prop (null for none, ids from the list only). An option always has a background. Make the three options differ in wording and mood. "why": one sentence in Vietnamese. recommended: the option you would pick.${earlier}`,
         schema: createAnswer,
         effort: 'medium',
       });
-      const documents = {} as Record<OptionLabel, DesignDocument>;
-      for (const label of OPTION_LABELS) {
-        const plan = answer.options.find((o) => o.label === label);
+      const documents: DesignDocument[] = [];
+      for (const slot of PLAN_SLOTS) {
+        const plan = answer.options.find((o) => o.label === slot);
         if (!plan) throw new AgentFailure('Idea agent không trả đủ 3 phương án. Chạy lại.');
-        documents[label] = buildDocumentFromPlan(
-          {
-            text: limitWords(plan.text, maxWords) || 'Watch',
-            fill: hexOrUndefined(plan.fill) ?? '#FFFFFF',
-            strokeColor: hexOrUndefined(plan.strokeColor) ?? '#000000',
-            isFlipped: plan.textOnRight,
-            backgroundId: plan.backgroundId ?? undefined,
-            // Null is the model's "no character" or "no prop"; it must not fall back to the first photo.
-            characterId: plan.characterId,
-            propId: plan.propId,
-          },
-          ctx.sourceImages,
+        documents.push(
+          buildDocumentFromPlan(
+            {
+              text: limitWords(plan.text, maxWords) || 'Watch',
+              fill: hexOrUndefined(plan.fill) ?? '#FFFFFF',
+              strokeColor: hexOrUndefined(plan.strokeColor) ?? '#000000',
+              isFlipped: plan.textOnRight,
+              backgroundId: plan.backgroundId ?? undefined,
+              // Null is the model's "no character" or "no prop"; it must not fall back to the first photo.
+              characterId: plan.characterId,
+              propId: plan.propId,
+            },
+            ctx.sourceImages,
+          ),
         );
       }
       const why = answer.options.find((o) => o.label === answer.recommended)?.why ?? '';
-      return { step: 'create', documents, recommended: answer.recommended, why };
+      return { step: 'create', documents, recommendedIndex: PLAN_SLOTS.indexOf(answer.recommended), why };
     }
     const doc = ctx.document;
     const { images } = await designImages(doc, ctx);
@@ -124,14 +131,13 @@ export const ideaAgent = defineAgent<Record<string, unknown>, { optionIds?: stri
     return { step: 'direction', patch: patch.length > 0 ? patch : null, note: answer.note.trim() };
   },
   async run(_input, ctx, prepared) {
-    if (prepared.step === 'existing') {
-      const existing = await existingOptionsOutcome(ctx);
-      if (existing) return existing;
-      throw new AgentFailure('Các phương án vừa bị xoá. Chạy lại.');
-    }
     if (prepared.step === 'create') {
-      const outcome = await insertThreeOptions(ctx, prepared.documents, prepared.recommended, `Proposed 3 options (A, B, C) from your photos and brief; recommended ${prepared.recommended}`);
-      return { ...outcome, resultNote: `3 phương án đã sẵn sàng. Gợi ý ${prepared.recommended}: ${prepared.why}`.trim() };
+      // The labels are taken here, inside the transaction that stores the options.
+      const round = await nextOptionRound(ctx);
+      const recommended = round.labels[prepared.recommendedIndex] ?? round.labels[0];
+      const outcome = await insertOptionRound(ctx, round, prepared.documents, prepared.recommendedIndex, `; recommended ${recommended}`);
+      const kept = round.existing.length > 0 ? ' Các phương án trước vẫn được giữ.' : '';
+      return { ...outcome, resultNote: `${round.labels.length} phương án ${round.existing.length > 0 ? `mới (${round.labels.join(', ')}) ` : ''}đã sẵn sàng. Gợi ý ${recommended}: ${prepared.why}`.trim() + kept };
     }
     return {
       resultNote: prepared.patch ? 'Đã đề xuất một hướng khác để so sánh' : 'Không có hướng khác đáng thử',

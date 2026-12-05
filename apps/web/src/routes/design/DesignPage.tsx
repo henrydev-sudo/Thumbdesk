@@ -462,6 +462,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
           {workingDoc && (
             <OptionsStrip
               options={bundle.options}
+              olderOptionCount={bundle.olderOptionCount}
               selectedId={optionId}
               onSelect={(id) => id !== optionId && select.mutate(id)}
               liveDocument={workingDoc}

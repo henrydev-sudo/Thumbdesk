@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { DocumentPatch } from '@thumbdesk/shared';
+import { optionSlot, type DocumentPatch } from '@thumbdesk/shared';
 import { AgentFailure, defineAgent } from '../agent-types.js';
 import { mainText, OPTION_STYLE } from '../shared/design-helpers.js';
 
@@ -25,7 +25,7 @@ export const textAgent = defineAgent({
         proposal: { label: 'Text agent · bigger text for phone size', note: 'Tăng cỡ chữ và viền để đọc được ở cỡ điện thoại.', patch },
       };
     }
-    const words = OPTION_STYLE[ctx.option.label].words;
+    const words = OPTION_STYLE[optionSlot(ctx.option.label)].words;
     const index = words.indexOf(text.text);
     const next = (words[(index + 1) % words.length] ?? text.text).split(' ').slice(0, maxWords).join(' ');
     const fontSize = Math.min(220, Math.round(text.fontSize * 1.15));

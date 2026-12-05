@@ -1,11 +1,12 @@
 import { z } from 'zod';
-import type { DesignDocument, DocumentPatch, OptionLabel } from '@thumbdesk/shared';
+import { optionSlot, type DocumentPatch } from '@thumbdesk/shared';
 import { AgentFailure, defineAgent } from '../agent-types.js';
 import { buildOptionDocument, mainText, OPTION_STYLE } from '../shared/design-helpers.js';
-import { existingOptionsOutcome, insertThreeOptions, OPTION_LABELS } from './create-options.js';
+import { insertOptionRound, nextOptionRound } from './create-options.js';
 
 /**
- * Fake. Step 1 (no option): builds three options from the uploaded photos.
+ * Fake. Step 1 (no option): builds a round of three options from the uploaded photos;
+ * running it again adds another round and keeps the earlier options.
  * Step 2 (with an option): proposes a different background and wording as a patch.
  * Idea references are used only as written notes, never as pictures (docs/02 §7).
  */
@@ -16,14 +17,13 @@ export const ideaAgent = defineAgent({
   outputSchema: z.object({ optionIds: z.array(z.string()).optional() }),
   async run(_input, ctx) {
     if (!ctx.option || !ctx.document) {
-      const existing = await existingOptionsOutcome(ctx);
-      if (existing) return existing;
       if (!ctx.sourceImages.some((s) => s.layerKind === 'background')) {
         throw new AgentFailure('Cần ít nhất một ảnh Background để dựng phương án.');
       }
       const maxWords = ctx.project.brief?.maxWords ?? 3;
-      const documents = Object.fromEntries(OPTION_LABELS.map((label) => [label, buildOptionDocument(label, ctx.sourceImages, maxWords)])) as Record<OptionLabel, DesignDocument>;
-      return insertThreeOptions(ctx, documents, 'B', 'Proposed 3 options (A, B, C) from your photos and brief');
+      const round = await nextOptionRound(ctx);
+      const documents = round.labels.map((label) => buildOptionDocument(label, ctx.sourceImages, maxWords));
+      return insertOptionRound(ctx, round, documents, 1);
     }
     const doc = ctx.document;
     const text = mainText(doc);
@@ -36,7 +36,7 @@ export const ideaAgent = defineAgent({
       if (next) patch.push({ op: 'updateLayer', layerId: background.id, changes: { fileId: next.fileId } });
     }
     if (text) {
-      const style = OPTION_STYLE[ctx.option.label];
+      const style = OPTION_STYLE[optionSlot(ctx.option.label)];
       const others = Object.values(OPTION_STYLE).flatMap((s) => s.words).filter((w) => w !== text.text && !style.words.includes(w));
       const word = others[Math.floor(Math.random() * others.length)] ?? 'Watch';
       patch.push({ op: 'updateLayer', layerId: text.id, changes: { text: word, name: `Text · ${word}` } });

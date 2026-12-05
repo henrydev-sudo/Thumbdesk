@@ -418,7 +418,7 @@ test('create team goes on without new scores when research fails', async () => {
   assert.equal(research.agentId, 'research');
   assert.equal(research.status, 'failed', 'the research card shows the failure');
   const after = (await call<ProjectBundle>('GET', `/projects/${pid}`)).json.data;
-  assert.equal(after.options.length, 3, 'options were still made');
+  assert.equal(after.options.length, before.options.length + 3, 'a new round of options was still made');
   assert.deepEqual(after.benchmarks.map((b) => b.id), before.benchmarks.map((b) => b.id), 'old benchmarks kept');
 });
 

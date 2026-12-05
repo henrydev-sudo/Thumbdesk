@@ -55,6 +55,12 @@ Bốn thẻ, xếp lưới 2 × 2, cột phải là đội agent của bước n
 **Luồng chính:** bấm "Create with AI" → bốn agent chạy lần lượt → nút chính đổi thành
 "Open the 3 options" và dẫn sang màn 2.
 
+**Tạo lại:** "Create again with AI" chạy lại bốn agent với yêu cầu và ảnh hiện tại, thêm ba
+phương án mới mang nhãn kế tiếp (D, E, F, rồi G, H, I…) và chọn phương án được gợi ý.
+Phương án cũ và lịch sử của chúng không bao giờ bị xoá hay ghi đè; việc tạo thêm được ghi
+vào lịch sử. Các màn hiện 6 phương án mới nhất cùng phương án đang chọn và phương án đã
+duyệt; phương án cũ hơn vẫn được lưu. Một dự án có tối đa 24 phương án.
+
 **Trạng thái phải có:**
 - Trống: chưa có ảnh nào, vùng thả ảnh hiện một câu hướng dẫn và nút chọn file.
 - Đang tải ảnh: thanh tiến độ trên từng ảnh.

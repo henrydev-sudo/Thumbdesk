@@ -214,3 +214,20 @@ test('the server renderer draws the hand-made text and photo layers', async () =
   const without = await renderDocumentPng({ ...doc, layers: doc.layers.filter((l) => !(l.kind === 'text' && l.provenance.origin === 'user') && l.name !== 'Props · late') }, load);
   assert.notEqual(sha(withLayers), sha(without), 'the added layers change the picture');
 });
+
+test('creating options again keeps the option the user worked on, hand-made layers included', async () => {
+  const before = await bundleOf();
+  const worked = before.options.find((o) => o.id === before.project.selectedOptionId);
+  assert.ok(worked);
+  await call('POST', `/projects/${pid}/team-runs`, { team: 'create' });
+  await waitIdle(pid);
+  const bundle = await bundleOf();
+  assert.deepEqual(bundle.options.map((o) => o.label), ['A', 'B', 'C', 'D', 'E', 'F']);
+  assert.deepEqual(bundle.options.find((o) => o.id === worked.id), worked, 'the edited option is untouched');
+  const words = (o: DesignOption) => o.document.layers.find((l) => l.kind === 'text' && l.provenance.origin === 'agent');
+  const firstRound = before.options.map((o) => { const t = words(o); return t?.kind === 'text' ? t.text : ''; });
+  for (const o of bundle.options.slice(3)) {
+    const t = words(o);
+    assert.ok(t?.kind === 'text' && !firstRound.includes(t.text), `option ${o.label} has new wording`);
+  }
+});

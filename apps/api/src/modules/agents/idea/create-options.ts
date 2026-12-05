@@ -1,32 +1,56 @@
-import { uuidv7, type DesignDocument, type OptionLabel } from '@thumbdesk/shared';
-import type { AgentContext, AgentOutcome } from '../agent-types.js';
+import { OPTION_LABELS, OPTIONS_PER_ROUND, uuidv7, type DesignDocument, type OptionLabel } from '@thumbdesk/shared';
+import { AgentFailure, type AgentContext, type AgentOutcome } from '../agent-types.js';
 import { mainText } from '../shared/design-helpers.js';
 import { insertOptions } from '../../design/design.queries.js';
 import { appendEvent } from '../../history/history.service.js';
 import { findOptions, updateProjectRow } from '../../projects/projects.queries.js';
 
-export const OPTION_LABELS: OptionLabel[] = ['A', 'B', 'C'];
+/** What a new round of options is added to: the options the project already has. */
+export type OptionRound = {
+  /** Labels of the options made so far, in order. */
+  existing: OptionLabel[];
+  /** The main text of each existing option, so a new round can avoid repeating it. */
+  existingTexts: string[];
+  /** Labels the new options get: the next OPTIONS_PER_ROUND in OPTION_LABELS. */
+  labels: OptionLabel[];
+};
 
-/** Step 1 runs once per project; later runs point the user to the Design screen. */
-export async function existingOptionsOutcome(ctx: AgentContext): Promise<AgentOutcome<{ optionIds?: string[] }> | null> {
-  const existing = await findOptions(ctx.tx, ctx.project.id);
-  if (existing.length === 0) return null;
-  return {
-    resultNote: '3 phương án đã có ở bước Design. Dùng Idea agent ở bước Design để đề xuất hướng khác',
-    output: { optionIds: existing.map((o) => o.id) },
-  };
+/**
+ * Step 1 can run again: every run adds a round of options with the next labels (D, E, F
+ * after A, B, C). Options made earlier, and their history, are never changed or removed.
+ */
+export async function nextOptionRound(ctx: AgentContext): Promise<OptionRound> {
+  const rows = await findOptions(ctx.tx, ctx.project.id);
+  const existing = rows.map((o) => o.label);
+  const start = existing.reduce((max, label) => Math.max(max, OPTION_LABELS.indexOf(label) + 1), 0);
+  const labels = OPTION_LABELS.slice(start, start + OPTIONS_PER_ROUND);
+  if (labels.length < OPTIONS_PER_ROUND) {
+    throw new AgentFailure(`Dự án đã có ${existing.length} phương án, là mức tối đa. Bạn mở bước Design để sửa một phương án đang có, hoặc tạo dự án mới.`);
+  }
+  return { existing, existingTexts: rows.map((o) => mainText(o.document)?.text ?? ''), labels };
 }
 
-/** Stores the three options, one history row each, and selects `selected`. */
-export async function insertThreeOptions(
+const list = (labels: readonly string[]) => labels.join(', ');
+
+/**
+ * Stores one round of options, one history row each, and selects `documents[selectedIndex]`.
+ * `documents` are in label order. Runs in the agent's transaction; the unique index on
+ * (project, label) stops two runs from storing the same round twice.
+ */
+export async function insertOptionRound(
   ctx: AgentContext,
-  documents: Record<OptionLabel, DesignDocument>,
-  selected: OptionLabel,
-  summary: string,
+  round: OptionRound,
+  documents: DesignDocument[],
+  selectedIndex: number,
+  recommendedNote = '',
 ): Promise<AgentOutcome<{ optionIds?: string[] }>> {
   const rows = await insertOptions(
     ctx.tx,
-    OPTION_LABELS.map((label) => ({ id: uuidv7(), projectId: ctx.project.id, label, document: documents[label], documentVersion: 1, updatedBy: 'system' })),
+    round.labels.map((label, i) => {
+      const document = documents[i];
+      if (!document) throw new AgentFailure('Idea agent không trả đủ phương án. Chạy lại.');
+      return { id: uuidv7(), projectId: ctx.project.id, label, document, documentVersion: 1, updatedBy: 'system' };
+    }),
   );
   for (const row of rows) {
     await appendEvent(ctx.tx, {
@@ -40,11 +64,19 @@ export async function insertThreeOptions(
       documentVersion: row.documentVersion,
     });
   }
-  const defaultOption = rows.find((r) => r.label === selected) ?? rows[0];
+  const defaultOption = rows.find((r) => r.label === round.labels[selectedIndex]) ?? rows[0];
   if (defaultOption) await updateProjectRow(ctx.tx, ctx.project.id, { selectedOptionId: defaultOption.id, updatedBy: 'system' });
+  const isFirstRound = round.existing.length === 0;
+  const count = round.labels.length;
   return {
-    resultNote: '3 phương án đã sẵn sàng ở bước Design',
+    resultNote: isFirstRound
+      ? `${count} phương án đã sẵn sàng ở bước Design`
+      : `${count} phương án mới (${list(round.labels)}) đã sẵn sàng ở bước Design. Các phương án trước vẫn được giữ`,
     output: { optionIds: rows.map((r) => r.id) },
-    event: { summary },
+    event: {
+      summary: isFirstRound
+        ? `Proposed ${count} options (${list(round.labels)}) from your photos and brief${recommendedNote}`
+        : `Proposed ${count} more options (${list(round.labels)}) from your photos and brief${recommendedNote}; earlier options ${list(round.existing)} are kept`,
+    },
   };
 }

@@ -81,6 +81,32 @@ export const CANVAS_HEIGHT = 720;
 /** Fonts bundled with the app (web and server renderer). A text layer made by hand uses one of these. */
 export const TEXT_FONTS = ['Anton', 'Inter', 'JetBrains Mono'] as const;
 
+/**
+ * Design options are labelled in the order they were made. Each "Create with AI" adds
+ * OPTIONS_PER_ROUND options with the next labels; earlier options are never removed.
+ */
+export const OPTION_LABELS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X'] as const;
+type Label = (typeof OPTION_LABELS)[number];
+export const OPTIONS_PER_ROUND = 3;
+
+/** The screens list the newest options; older ones stay stored with their history. */
+export const MAX_VISIBLE_OPTIONS = 6;
+
+/** A, B or C: the place of an option within its round (D is the "A" of the second round). */
+export function optionSlot(label: Label): 'A' | 'B' | 'C' {
+  return (['A', 'B', 'C'] as const)[OPTION_LABELS.indexOf(label) % OPTIONS_PER_ROUND] ?? 'A';
+}
+
+/**
+ * The options the screens show: the newest MAX_VISIBLE_OPTIONS by label, plus any option
+ * in `keepIds` (the selected and the approved one), in label order.
+ */
+export function visibleOptions<T extends { id: string; label: Label }>(options: readonly T[], keepIds: ReadonlyArray<string | null>): T[] {
+  const sorted = [...options].sort((a, b) => OPTION_LABELS.indexOf(a.label) - OPTION_LABELS.indexOf(b.label));
+  const newest = new Set(sorted.slice(-MAX_VISIBLE_OPTIONS).map((o) => o.id));
+  return sorted.filter((o) => newest.has(o.id) || keepIds.includes(o.id));
+}
+
 export const APPROVAL_THRESHOLD = 75;
 
 /** A criterion is "good" (green bar) from 80% of its max; under that, "Fix everything with AI" works on it. */

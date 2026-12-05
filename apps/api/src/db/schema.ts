@@ -14,7 +14,7 @@ import type {
   StandardCriterion,
   YoutubeImageOptions,
 } from '@thumbdesk/shared';
-import { DEFAULT_YOUTUBE_OPTIONS } from '@thumbdesk/shared';
+import { DEFAULT_YOUTUBE_OPTIONS, OPTION_LABELS } from '@thumbdesk/shared';
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 
@@ -170,7 +170,7 @@ export const designOptions = pgTable(
   {
     ...audit,
     projectId: uuid('project_id').notNull().references(() => projects.id),
-    label: text('label', { enum: ['A', 'B', 'C'] }).notNull(),
+    label: text('label', { enum: OPTION_LABELS }).notNull(),
     document: jsonb('document').$type<DesignDocument>().notNull(),
     documentVersion: integer('document_version').notNull().default(1),
   },

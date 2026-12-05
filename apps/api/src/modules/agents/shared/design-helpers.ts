@@ -68,7 +68,10 @@ export function estimateTextWidth(layer: TextLayer): number {
   return layer.fontSize * 0.46 * layer.text.length * Math.abs(layer.transform.scaleX);
 }
 
-export function imageSize(layer: ImageLayer, sources: SourceImage[]): { width: number; height: number } {
+/** Pixel size of a photo layer's picture: an uploaded photo, or a file an agent made (pictureSizes). */
+export function imageSize(layer: ImageLayer, sources: SourceImage[], pictureSizes?: ReadonlyMap<string, { width: number; height: number }>): { width: number; height: number } {
+  const known = pictureSizes?.get(layer.fileId);
+  if (known) return known;
   const source = sources.find((s) => s.fileId === layer.fileId);
   return { width: source?.width ?? 1000, height: source?.height ?? 1000 };
 }

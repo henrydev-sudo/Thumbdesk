@@ -33,7 +33,7 @@ export const PHONE_WIDTH = 320;
 function bounds(layer: Layer, ctx: AgentContext): { left: number; top: number; width: number; height: number } {
   const t = layer.transform;
   if (layer.kind === 'image') {
-    const size = imageSize(layer, ctx.sourceImages);
+    const size = imageSize(layer, ctx.sourceImages, ctx.pictureSizes);
     const width = size.width * Math.abs(t.scaleX);
     // A mirrored photo is anchored at its right edge, so its left edge is one width back.
     return { left: Math.round(t.scaleX < 0 ? t.x - width : t.x), top: Math.round(t.y), width: Math.round(width), height: Math.round(size.height * Math.abs(t.scaleY)) };

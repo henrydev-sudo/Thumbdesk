@@ -1,11 +1,11 @@
 import { z } from 'zod';
 
 /** Agents that have a real implementation, plus `chat` for the Design screen's chat router. */
-export const REAL_AGENT_CHOICES = ['brief', 'cutout', 'research', 'idea', 'layout', 'text', 'retouch', 'color', 'critic', 'coach', 'chat'] as const;
+export const REAL_AGENT_CHOICES = ['brief', 'cutout', 'research', 'idea', 'layout', 'text', 'retouch', 'color', 'critic', 'coach', 'chat', 'image'] as const;
 export type RealAgentChoice = (typeof REAL_AGENT_CHOICES)[number];
 
-/** Real agents that call Claude through TEXT_PROVIDER (cutout calls fal.ai). */
-const CLAUDE_AGENTS: readonly RealAgentChoice[] = ['brief', 'research', 'idea', 'layout', 'text', 'retouch', 'color', 'critic', 'coach', 'chat'];
+/** Real agents that call Claude through TEXT_PROVIDER (cutout calls fal.ai; image calls both). */
+const CLAUDE_AGENTS: readonly RealAgentChoice[] = ['brief', 'research', 'idea', 'layout', 'text', 'retouch', 'color', 'critic', 'coach', 'chat', 'image'];
 
 /** An empty value in .env means "not set". */
 const optionalText = z.preprocess((v) => (v === '' ? undefined : v), z.string().min(1).optional());
@@ -72,6 +72,8 @@ const envSchema = z.object({
    */
   CUTOUT_COMMAND: optionalText,
   FAL_CUTOUT_MODEL: z.string().min(1).default('fal-ai/birefnet/v2'),
+  /** fal.ai model the Image agent draws with. It must take prompt and image_size like FLUX. */
+  FAL_IMAGE_MODEL: z.string().min(1).default('fal-ai/flux/dev'),
   /** Set by the Mac service (scripts/mac/thumbdesk.sh): the installed commit and when it was built. */
   APP_VERSION: z.string().min(1).default('dev'),
   APP_BUILT_AT: optionalText,

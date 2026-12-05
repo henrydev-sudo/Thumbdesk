@@ -21,7 +21,7 @@ function needsCut(source: { layerKind: LayerKind; maskFileId: string | null; cut
  * Turns whatever the model returned (grey-on-black, or a picture with transparency) into
  * the app's mask format: white pixels whose alpha is the subject, at the photo's size.
  */
-async function toAlphaMask(modelMask: Buffer, width: number, height: number): Promise<Buffer> {
+export async function toAlphaMask(modelMask: Buffer, width: number, height: number): Promise<Buffer> {
   const resized = sharp(modelMask).resize(width, height, { fit: 'fill' });
   const meta = await sharp(modelMask).metadata();
   let alpha: Buffer;

@@ -1,5 +1,5 @@
 import { AGENT_META, PROPOSAL_AGENT_IDS, type AgentState, type DesignDocument, type Layer, type ProposalAgentId } from '@thumbdesk/shared';
-import { Loader2, Play, Send, Users } from 'lucide-react';
+import { ImagePlus, Loader2, Play, Send, Users, X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { errorMessage } from '@/lib/api';
 import { cn } from '@/lib/cn';
@@ -23,7 +23,68 @@ const LAYER_CHIPS: Record<Layer['kind'], string[]> = {
   adjustment: ['Stronger contrast', 'Warmer colors', 'Darker background'],
   group: CHIPS,
 };
-const SHORT: Record<ProposalAgentId, string> = { idea: 'Idea', layout: 'Layout', text: 'Text', retouch: 'Retouch', color: 'Color', critic: 'Critic' };
+const SHORT: Record<ProposalAgentId, string> = { idea: 'Idea', layout: 'Layout', text: 'Text', retouch: 'Retouch', color: 'Color', critic: 'Critic', image: 'Image' };
+
+type PictureKind = 'auto' | 'background' | 'object';
+const PICTURE_KINDS: Array<{ id: PictureKind; label: string; hint: string }> = [
+  { id: 'auto', label: 'Let AI decide', hint: 'Agent tự chọn vẽ ảnh nền hay một vật theo mô tả của bạn.' },
+  { id: 'background', label: 'Background', hint: 'Một cảnh phủ kín khung, đặt ngay trên layer dưới cùng.' },
+  { id: 'object', label: 'Object', hint: 'Một vật, người hoặc con vật, tự tách nền, đặt trên các ảnh và dưới chữ.' },
+];
+
+/** The Image agent needs to know what to draw, so its card opens this small form instead of running at once. */
+function DrawPictureForm({ canStart, blockReason, onDraw, onClose }: { canStart: boolean; blockReason: string | null; onDraw: (request: string, kind: PictureKind) => void; onClose: () => void }) {
+  const [request, setRequest] = useState('');
+  const [kind, setKind] = useState<PictureKind>('auto');
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (request.trim()) onDraw(request.trim(), kind);
+  };
+  return (
+    <form onSubmit={submit} className="space-y-2 rounded-card border border-border bg-bg/40 p-3" aria-label="Draw a new picture">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold">Draw a new picture</h3>
+        <Button size="icon-sm" variant="ghost" aria-label="Close" onClick={onClose}>
+          <X className="h-3.5 w-3.5" aria-hidden />
+        </Button>
+      </div>
+      <p className="text-[11px] text-text-2">Bạn mô tả ảnh cần có. Image agent vẽ ảnh mới rồi đưa ra một layer để bạn giữ hoặc bỏ; ảnh của bạn không bị sửa.</p>
+      <label htmlFor="picture-request" className="sr-only">
+        Describe the picture
+      </label>
+      <textarea
+        id="picture-request"
+        rows={3}
+        maxLength={600}
+        autoFocus
+        value={request}
+        onChange={(e) => setRequest(e.target.value)}
+        placeholder="Describe the picture, e.g. an old barn at sunset with dust in the light"
+        className="w-full resize-none rounded border border-border-strong bg-surface-2 px-3 py-2 text-sm placeholder:text-text-3"
+      />
+      <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="What to draw">
+        {PICTURE_KINDS.map((k) => (
+          <button
+            key={k.id}
+            type="button"
+            role="radio"
+            aria-checked={kind === k.id}
+            title={k.hint}
+            className={cn('h-7 rounded border px-2.5 text-xs', kind === k.id ? 'border-accent text-text' : 'border-border text-text-2 hover:text-text')}
+            onClick={() => setKind(k.id)}
+          >
+            {k.label}
+          </button>
+        ))}
+      </div>
+      <p className="text-[11px] text-text-3">{PICTURE_KINDS.find((k) => k.id === kind)?.hint}</p>
+      <Button type="submit" size="sm" variant="outline" className="w-full" disabled={!canStart || request.trim() === ''} title={blockReason ?? undefined}>
+        <ImagePlus className="h-3.5 w-3.5" aria-hidden />
+        Draw picture
+      </Button>
+    </form>
+  );
+}
 
 export function AiTeamPanel({
   projectId,
@@ -49,6 +110,7 @@ export function AiTeamPanel({
   const runTeam = useRunTeam(projectId);
   const chat = useChat(projectId);
   const [message, setMessage] = useState('');
+  const [isDrawFormOpen, setIsDrawFormOpen] = useState(false);
 
   const pending = pendingProposal(state, optionId);
   const failed = pending ? null : failedWork(state, PROPOSAL_AGENT_IDS);
@@ -58,7 +120,13 @@ export function AiTeamPanel({
   const canStart = !isBusy && !blockReason;
   const runningLabel = state?.runningAgentId ? AGENT_META[state.runningAgentId].label : null;
 
-  const run = (agentId: ProposalAgentId) => runAgent.mutate({ agentId, optionId, input: agentId === 'critic' ? { mode: 'check' } : undefined });
+  const run = (agentId: ProposalAgentId) => {
+    // The Image agent needs a description first.
+    if (agentId === 'image') return setIsDrawFormOpen(true);
+    runAgent.mutate({ agentId, optionId, input: agentId === 'critic' ? { mode: 'check' } : undefined });
+  };
+  const draw = (request: string, kind: PictureKind) =>
+    runAgent.mutate({ agentId: 'image', optionId, input: { request, ...(kind === 'auto' ? {} : { pictureKind: kind }) } }, { onSuccess: () => setIsDrawFormOpen(false) });
   const send = (text: string) => {
     const trimmed = text.trim();
     if (!trimmed) return;
@@ -98,6 +166,8 @@ export function AiTeamPanel({
           );
         })}
       </ul>
+
+      {isDrawFormOpen && <DrawPictureForm canStart={canStart} blockReason={blockReason} onDraw={draw} onClose={() => setIsDrawFormOpen(false)} />}
 
       <section className="rounded-card border border-border bg-bg/40 p-3" aria-live="polite" aria-label="Proposal">
         {pending ? (

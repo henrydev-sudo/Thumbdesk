@@ -15,7 +15,7 @@ export const layoutAgent = defineAgent({
     const patch: DocumentPatch = [];
     for (const layer of doc.layers) {
       if (layer.isLocked || (layer.kind !== 'image' && layer.kind !== 'text')) continue;
-      const width = layer.kind === 'text' ? estimateTextWidth(layer) : imageSize(layer, ctx.sourceImages).width * layer.transform.scaleX;
+      const width = layer.kind === 'text' ? estimateTextWidth(layer) : imageSize(layer, ctx.sourceImages, ctx.pictureSizes).width * layer.transform.scaleX;
       patch.push({ op: 'updateLayer', layerId: layer.id, changes: { transform: { ...layer.transform, x: Math.round(CANVAS_WIDTH - layer.transform.x - width) } } });
     }
     if (patch.length === 0) throw new AgentFailure('Không có layer nào di chuyển được. Mở khoá layer rồi chạy lại.');

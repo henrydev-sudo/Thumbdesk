@@ -15,6 +15,7 @@ Mười ba agent, mỗi agent một việc. Người dùng chỉ đưa yêu cầ
 | `retouch` | 2 | Chỉnh mặt, biểu cảm | layer nhân vật | đề xuất phóng mặt, làm rõ biểu cảm | Keep / Discard |
 | `color` | 2, 3 | Màu và ánh sáng | thiết kế, benchmark | đề xuất thêm hoặc đổi layer chỉnh màu | Keep / Discard |
 | `critic` | 2, 3 | Chấm theo danh sách tiêu chí của chủ đề, kiểm tra cỡ điện thoại | thiết kế, tiêu đề, benchmark | `Evaluation` kèm lý do từng tiêu chí; có thể kèm đề xuất | Đọc điểm |
+| `image` | 2 | Vẽ ảnh mới theo mô tả của người (ảnh nền, hoặc một vật đã tách nền) | mô tả của người, kiểu ảnh (nền, vật, hoặc để agent chọn), thiết kế hiện tại | đề xuất thêm 1 layer ảnh (file mới, ghi "AI picture") | Gõ mô tả, Keep / Discard |
 | `test` | 3 | Chạy A/B test: chuẩn bị ảnh cho YouTube test, hoặc chạy Take turns | 2–3 phương án, cách test | ảnh JPG cho YouTube Studio, hoặc kết quả theo ngày | Nhập kết quả, chọn bản thắng |
 | `export` | 4 | Dựng ảnh cho YouTube (nén vừa mức dung lượng), PNG, PSD, đóng zip | thiết kế đã duyệt, tuỳ chọn | bộ file + sha256 | Bấm Export |
 | `copyright` | 4 | Lập hồ sơ | lịch sử, nguồn layer, mẫu ý tưởng | PDF lịch sử, tuyên bố sở hữu, ghi chú tham khảo, `manifest.json` | Không |
@@ -22,8 +23,8 @@ Mười ba agent, mỗi agent một việc. Người dùng chỉ đưa yêu cầ
 
 ## 2. Hai loại agent
 
-**Agent đề xuất** (`idea`, `layout`, `text`, `retouch`, `color`, và `critic` khi kèm đề
-xuất): không bao giờ ghi thẳng vào thiết kế. Trả về:
+**Agent đề xuất** (`idea`, `layout`, `text`, `retouch`, `color`, `image`, và `critic` khi
+kèm đề xuất): không bao giờ ghi thẳng vào thiết kế. Trả về:
 
 ```ts
 type Proposal = {
@@ -109,6 +110,27 @@ cấp không phải sửa agent. Nhà cung cấp chưa chốt; xem `docs/06-buil
 **Giai đoạn đầu dùng agent giả:** mỗi handler trả kết quả cố định sau 1 giây, đúng như
 bản thử. Nhờ vậy làm xong toàn bộ giao diện và luồng dữ liệu trước, rồi thay từng agent
 giả bằng agent thật mà không đổi giao diện.
+
+### Image agent
+
+- Mở bằng thẻ Image trong cột AI team (nút Run mở ô "Draw a new picture": mô tả, chọn
+  Background, Object hoặc Let AI decide) hoặc bằng ô chat ("vẽ …", "tạo ảnh …").
+  Không có mô tả thì lần chạy lỗi với câu hướng dẫn. Không thuộc "Run the whole team".
+- Bản thật (`image` trong `REAL_AGENTS` và có `FAL_KEY`): mô hình chữ đọc mô tả tiếng Việt,
+  ảnh thiết kế hiện tại và phần mở đầu của dự án, viết prompt tiếng Anh (cấm chữ, logo,
+  người thật nhận ra được). Mô hình vẽ trên fal.ai (`FAL_IMAGE_MODEL`, mặc định
+  `fal-ai/flux/dev`) vẽ ảnh nền đúng 1280 × 720, hoặc vật 1024 × 1024 trên nền xám trơn rồi
+  tách nền bằng cùng mô hình tách nền của Cutout agent. Bộ lọc an toàn của fal.ai luôn bật;
+  ảnh bị chặn thì lần chạy lỗi. Thiếu `FAL_KEY` thì agent là bản giả: vẽ ảnh mẫu có dòng
+  "Simulated picture" đúng chỗ và cỡ, layer ghi "Simulated AI picture".
+- Ảnh vẽ ra là file mới (lưu một lần kèm sha256), không phải ảnh gốc của người: không vào
+  `source_images`. Đề xuất chỉ thêm một layer ảnh: ảnh nền phủ kín khung, đặt ngay trên
+  layer dưới cùng (che ảnh nền cũ mà không sửa nó); vật cao khoảng 60% khung, đặt giữa,
+  trên các ảnh và dưới chữ. Keep thì layer có `origin: 'agent'`, `agentId: 'image'`, người
+  duyệt, ghi chú "AI picture". Prompt đã dùng nằm trong kết quả lần chạy.
+- Tuyên bố sở hữu ghi rõ số ảnh do Image agent vẽ, và rằng chúng không phải ảnh gốc của
+  người.
+- Các agent khác đọc kích thước thật của ảnh này qua `AgentContext.pictureSizes`.
 
 ## 7. Ràng buộc
 

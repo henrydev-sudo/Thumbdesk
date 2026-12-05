@@ -43,7 +43,7 @@ For each layer you move, give its new top-left x and y and a scaleFactor (1 keep
       const f = clamp(move.scaleFactor || 1, 0.5, 2);
       const t = layer.transform;
       // The model answers with the new left edge; a mirrored photo is anchored at its right edge.
-      const mirroredWidth = layer.kind === 'image' && t.scaleX < 0 ? imageSize(layer, ctx.sourceImages).width * Math.abs(t.scaleX) * f : 0;
+      const mirroredWidth = layer.kind === 'image' && t.scaleX < 0 ? imageSize(layer, ctx.sourceImages, ctx.pictureSizes).width * Math.abs(t.scaleX) * f : 0;
       const transform = { ...t, x: clampX(move.x) + mirroredWidth, y: clampY(move.y), scaleX: t.scaleX * f, scaleY: t.scaleY * f };
       if (transform.x !== t.x || transform.y !== t.y || f !== 1) patch.push({ op: 'updateLayer', layerId: layer.id, changes: { transform } });
     }

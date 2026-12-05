@@ -12,6 +12,8 @@ import { criticAgent as fakeCritic } from './critic/fake.js';
 import { criticAgent as realCritic } from './critic/real.js';
 import { cutoutAgent as fakeCutout } from './cutout/fake.js';
 import { cutoutAgent as realCutout } from './cutout/real.js';
+import { imageAgent as fakeImage } from './image/fake.js';
+import { imageAgent as realImage } from './image/real.js';
 import { ideaAgent as fakeIdea } from './idea/fake.js';
 import { ideaAgent as realIdea } from './idea/real.js';
 import { layoutAgent as fakeLayout } from './layout/fake.js';
@@ -39,6 +41,8 @@ const PAIRS: Record<ActiveAgentId, Pair> = {
   retouch: { fake: fakeRetouch, real: realRetouch },
   color: { fake: fakeColor, real: realColor },
   critic: { fake: fakeCritic, real: realCritic },
+  // Drawing needs fal.ai; without FAL_KEY the agent stays simulated even when named.
+  image: { fake: fakeImage, real: env.FAL_KEY ? realImage : undefined },
   // Simulated A/B test until the YouTube channel connection exists.
   test: { fake: testAgent },
   // Export and copyright do their work in code; they have no model behind them.

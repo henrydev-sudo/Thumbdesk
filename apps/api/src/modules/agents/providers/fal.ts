@@ -1,6 +1,6 @@
 import { createFalClient } from '@fal-ai/client';
 import { AgentFailure } from '../agent-types.js';
-import type { ImageProvider } from './image-provider.js';
+import type { ImageGenerator, ImageProvider } from './image-provider.js';
 
 function dataUri(image: Buffer, mimeType: string): string {
   return `data:${mimeType};base64,${image.toString('base64')}`;
@@ -32,6 +32,33 @@ export function createFalProvider(options: { credentials: string; cutoutModel: s
         console.error('fal.ai cutout failed', error);
         throw new AgentFailure('Không tách nền được: dịch vụ tách nền không trả lời. Bạn kiểm tra mạng rồi chạy lại. Nếu vẫn lỗi, bạn báo người cài ThumbDesk kiểm tra khoá của dịch vụ tách nền.');
       }
+    },
+  };
+}
+
+/**
+ * ImageGenerator on fal.ai (FLUX by default). The description goes inline (sync mode) and the
+ * picture comes back in the answer, so nothing is kept in fal's request history. fal's safety
+ * checker stays on; a picture it blanks out is refused rather than shown.
+ */
+export function createFalGenerator(options: { credentials: string; model: string }): ImageGenerator {
+  const fal = createFalClient({ credentials: options.credentials });
+  return {
+    async generate({ prompt, width, height }) {
+      let data: { images?: Array<{ url?: string }>; has_nsfw_concepts?: boolean[] };
+      try {
+        const result = await fal.subscribe(options.model, {
+          input: { prompt, image_size: { width, height }, num_images: 1, output_format: 'png', sync_mode: true, enable_safety_checker: true },
+        });
+        data = result.data as typeof data;
+      } catch (error) {
+        console.error('fal.ai image generation failed', error);
+        throw new AgentFailure('Không vẽ được ảnh: dịch vụ vẽ ảnh không trả lời. Bạn kiểm tra mạng rồi chạy lại. Nếu vẫn lỗi, bạn báo người cài ThumbDesk kiểm tra khoá fal.ai và số dư.');
+      }
+      if (data.has_nsfw_concepts?.[0]) throw new AgentFailure('Dịch vụ vẽ ảnh chặn kết quả này vì nội dung nhạy cảm. Bạn đổi mô tả rồi chạy lại.');
+      const url = data.images?.[0]?.url;
+      if (!url) throw new AgentFailure('Dịch vụ vẽ ảnh không trả về ảnh. Bạn chạy lại.');
+      return fromDataUriOrUrl(url);
     },
   };
 }

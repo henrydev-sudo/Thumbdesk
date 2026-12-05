@@ -82,6 +82,28 @@ Kiểm tra: trong Design, layer nhân vật và đạo cụ ghi "AI cut-out". Th
 ảnh đã cắt. Trong lịch sử thiết kế có dòng "Cut out N photos with the background-removal
 model".
 
+## 6. Vẽ ảnh mới bằng Image agent
+
+Cùng key fal.ai này bật luôn Image agent ở màn Design: bạn mô tả ảnh cần có (ảnh nền, hoặc
+một vật, người, con vật), agent vẽ ảnh mới và đưa ra một layer để bạn Keep hoặc Discard.
+
+1. Kiểm tra dòng `REAL_AGENTS` trong `.env` có chữ `image`. Bản cài mới đã có sẵn; bản cài cũ
+   đang để danh sách mặc định cũng được thêm tự động khi ThumbDesk tự cập nhật. Nếu bạn đã
+   tự sửa dòng này, thêm `,image` vào cuối.
+2. Để nguyên `FAL_IMAGE_MODEL=fal-ai/flux/dev` (mô hình FLUX trên fal.ai). Mỗi ảnh vẽ tốn
+   tiền theo bảng giá trên trang mô hình đó; vẽ một vật còn tốn thêm một lượt tách nền. Xem
+   giá trước khi dùng nhiều.
+3. Bật lại ThumbDesk. Trong Design, bấm nút Run trên thẻ Image, gõ mô tả, chọn Background,
+   Object hoặc Let AI decide, rồi bấm "Draw picture". Hoặc gõ vào ô chat, ví dụ "vẽ ảnh nền
+   nhà kho lúc hoàng hôn".
+
+Không có `FAL_KEY`, Image agent là bản giả: nó vẽ ảnh mẫu có dòng "Simulated picture" để bạn
+xem chỗ đặt và cỡ, và layer ghi "Simulated AI picture".
+
+Mô tả của bạn được mô hình chữ viết lại thành prompt tiếng Anh rồi gửi lên fal.ai; ảnh thiết
+kế hiện tại chỉ gửi cho mô hình chữ, không gửi lên fal.ai. Bộ lọc nội dung của fal.ai luôn
+bật.
+
 ## Lưu ý
 
 - Ảnh nhân vật và đạo cụ được gửi lên máy chủ fal.ai để tách nền. ThumbDesk gửi ảnh trực

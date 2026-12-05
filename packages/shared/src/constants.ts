@@ -9,6 +9,7 @@ export const ACTIVE_AGENT_IDS = [
   'retouch',
   'color',
   'critic',
+  'image',
   'test',
   'export',
   'copyright',
@@ -31,7 +32,7 @@ export function isActiveAgentId(id: AgentId): id is ActiveAgentId {
 }
 
 /** Agents that return a Proposal instead of a result. They never write to the document. */
-export const PROPOSAL_AGENT_IDS = ['idea', 'layout', 'text', 'retouch', 'color', 'critic'] as const satisfies readonly ActiveAgentId[];
+export const PROPOSAL_AGENT_IDS = ['idea', 'layout', 'text', 'retouch', 'color', 'critic', 'image'] as const satisfies readonly ActiveAgentId[];
 
 export type ProposalAgentId = (typeof PROPOSAL_AGENT_IDS)[number];
 
@@ -45,6 +46,7 @@ export const AGENT_META: Record<AgentId, { label: string; job: string }> = {
   retouch: { label: 'Retouch agent', job: 'Chỉnh mặt, biểu cảm.' },
   color: { label: 'Color agent', job: 'Màu và ánh sáng.' },
   critic: { label: 'Critic agent', job: 'Chấm theo các tiêu chí của chủ đề, kiểm tra ở cỡ điện thoại.' },
+  image: { label: 'Image agent', job: 'Vẽ ảnh mới theo mô tả của bạn (ảnh nền, đồ vật, hiệu ứng) rồi đưa ra một layer ảnh để bạn giữ hoặc bỏ.' },
   test: { label: 'Test agent', job: 'Chuẩn bị ảnh cho YouTube test. Take turns đang là mô phỏng.' },
   export: { label: 'Export agent', job: 'Đóng gói file, dựng PSD theo layer, kiểm tra kích thước.' },
   copyright: { label: 'Copyright agent', job: 'Lập hồ sơ: lịch sử, nguồn từng layer, tuyên bố sở hữu.' },
@@ -89,6 +91,9 @@ export const CUTOUT_METHODS = ['simulated', 'model', 'user'] as const;
 export type CutoutMethod = (typeof CUTOUT_METHODS)[number];
 
 /** Provenance note on a cut-out photo layer; shown in the editor, the export page and PSD layer names. */
+/** Provenance notes for pictures the Image agent drew. */
+export const AI_PICTURE_NOTES = { model: 'AI picture', simulated: 'Simulated AI picture' } as const;
+
 export const CUTOUT_NOTES: Record<CutoutMethod, string> = {
   model: 'AI cut-out',
   simulated: 'Simulated cut-out',

@@ -6,6 +6,7 @@ import { getTextProvider } from './providers/index.js';
 export type MessageRouter = (message: string) => Promise<ProposalAgentId>;
 
 const RULES: Array<[RegExp, ProposalAgentId]> = [
+  [/vẽ|tạo ảnh|ảnh mới|thêm ảnh|generate|draw|picture of|image of/i, 'image'],
   [/mặt|face|biểu cảm|expression/i, 'retouch'],
   [/chữ|text|word|tiêu đề|font/i, 'text'],
   [/sáng|tối|màu|light|bright|dark|colou?r|tông/i, 'color'],
@@ -22,6 +23,7 @@ const ROUTER_GUIDE: Record<ProposalAgentId, string> = {
   retouch: "the character's face: bigger, closer, clearer expression",
   color: 'brightness, contrast, saturation, colour tone, text colours',
   critic: 'a check: can it be read on a phone, is it good enough',
+  image: 'draw a brand-new picture that is not in the photos: a new background scene, or an object, animal, vehicle or effect to add',
 };
 
 const routeAnswer = z4.object({ agentId: z4.enum(PROPOSAL_AGENT_IDS) });

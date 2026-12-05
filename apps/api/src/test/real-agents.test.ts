@@ -49,6 +49,7 @@ const stubText = {
   },
 };
 let maskCalls = 0;
+const drawPrompts: string[] = [];
 /** When set, the stub model finds no subject in any photo. */
 let findsNoSubject = false;
 const { NoSubjectError } = await import('../modules/agents/providers/image-provider.js');
@@ -63,6 +64,13 @@ providers.setProvidersForTests({
       const { width = 1, height = 1 } = await sharp(image).metadata();
       const half = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="${width}" height="${height}"/><rect width="${Math.round(width / 2)}" height="${height}" fill="#fff"/></svg>`);
       return sharp(half).greyscale().png().toBuffer();
+    },
+  },
+  generator: {
+    // A flat orange picture of the asked size; the prompts are kept for the checks.
+    async generate({ prompt, width, height }) {
+      drawPrompts.push(prompt);
+      return sharp({ create: { width, height, channels: 3, background: '#E07A2E' } }).png().toBuffer();
     },
   },
 });
@@ -414,6 +422,67 @@ test('color: a background-only adjustment sits right above the background photo'
   assert.ok(bgIndex > 0 && adjIndex === bgIndex - 1, `adjustment at ${adjIndex}, background at ${bgIndex}`);
   assert.ok(after.layers.slice(0, adjIndex).some((l) => l.kind === 'image'), 'the person stays above the adjustment');
   assert.equal((await call('POST', `/agent-runs/${run.id}/decision`, { decision: 'discarded' })).status, 200);
+});
+
+test('image: draws a new picture as one image layer; an object is cut out; keeping it records the agent and the approver', async () => {
+  answers.set('image.prompt', (request) => {
+    assert.match(request.prompt, /máy kéo cũ/, 'the user request reaches the model');
+    return { pictureKind: 'object', prompt: 'An old rusty red tractor, three-quarter view, golden hour light', name: 'Rusty tractor', note: 'Máy kéo cũ hợp với nhà kho.' };
+  });
+  const before = (await call<DesignOption>('GET', `/design-options/${optionA.id}`)).json.data;
+  const run = await runAgent(pid, { agentId: 'image', optionId: optionA.id, input: { request: 'vẽ một chiếc máy kéo cũ' } });
+  assert.equal(run.status, 'done', run.errorMessage ?? '');
+  assert.match(drawPrompts.at(-1) ?? '', /rusty red tractor.*plain light grey studio background/s, 'an object is drawn on a plain background so it can be cut out');
+  const ops = run.proposal?.patch ?? [];
+  assert.equal(ops.length, 1);
+  const op = ops[0];
+  assert.ok(op && op.op === 'addLayer' && op.layer.kind === 'image');
+  const firstPhoto = before.document.layers.findIndex((l) => l.kind === 'image');
+  assert.equal(op.index, firstPhoto, 'an object goes above the photos and below the text');
+  assert.equal(op.layer.name, 'AI picture · Rusty tractor');
+  const drawnFileId = op.layer.fileId;
+  const file = await app.inject({ method: 'GET', url: `/api/files/${drawnFileId}` });
+  const pixels = await sharp(file.rawPayload).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const alphaAt = (x: number, y: number) => pixels.data[(y * pixels.info.width + x) * 4 + 3];
+  assert.equal(pixels.info.width, 1024);
+  assert.equal(alphaAt(100, 500), 255, 'the subject half stays');
+  assert.equal(alphaAt(900, 500), 0, 'the background half is cut away');
+  const bundle = (await call<ProjectBundle>('GET', `/projects/${pid}`)).json.data;
+  assert.ok(!bundle.sourceImages.some((s) => s.fileId === drawnFileId), 'a drawn picture is not filed as an uploaded photo');
+
+  assert.equal((await call('POST', `/agent-runs/${run.id}/decision`, { decision: 'kept' })).status, 200);
+  const kept = (await call<DesignOption>('GET', `/design-options/${optionA.id}`)).json.data;
+  const layer = kept.document.layers.find((l) => l.id === op.layer.id);
+  assert.equal(layer?.provenance.origin, 'agent');
+  assert.equal(layer?.provenance.agentId, 'image');
+  assert.equal(layer?.provenance.note, 'AI picture');
+  assert.ok(layer?.provenance.approvedByUserId, 'the user who kept it is recorded');
+
+  // The next agent sees the drawn picture at its real size, not a guess.
+  answers.set('image.prompt', () => ({ pictureKind: 'object', prompt: 'ignored: the user chose background', name: 'Barn at dusk', note: 'Nền nhà kho lúc chiều.' }));
+  const background = await runAgent(pid, { agentId: 'image', optionId: optionA.id, input: { request: 'nhà kho lúc hoàng hôn', pictureKind: 'background' } });
+  assert.equal(background.status, 'done', background.errorMessage ?? '');
+  const bgOp = background.proposal?.patch?.[0];
+  assert.ok(bgOp && bgOp.op === 'addLayer' && bgOp.layer.kind === 'image');
+  assert.equal(bgOp.index, kept.document.layers.length - 1, 'a background goes right above the bottom layer');
+  assert.deepEqual([bgOp.layer.transform.x, bgOp.layer.transform.y, bgOp.layer.transform.scaleX], [0, 0, 1], 'it covers the canvas');
+  assert.ok(!/plain light grey/.test(drawPrompts.at(-1) ?? ''), 'a background is drawn as a scene');
+  assert.equal((await call('POST', `/agent-runs/${background.id}/decision`, { decision: 'discarded' })).status, 200);
+
+  const empty = await runAgent(pid, { agentId: 'image', optionId: optionA.id, input: {} });
+  assert.equal(empty.status, 'failed');
+  assert.match(empty.errorMessage ?? '', /mô tả ảnh/);
+
+  // Put the design back as it was for the tests after this one.
+  const now = (await call<DesignOption>('GET', `/design-options/${optionA.id}`)).json.data;
+  const removed = await call('POST', `/design-options/${optionA.id}/patches`, { baseVersion: now.documentVersion, patch: [{ op: 'removeLayer', layerId: op.layer.id }], summary: 'Removed the AI picture' });
+  assert.equal(removed.status, 200);
+});
+
+test('chat: asking to draw something goes to the Image agent', async () => {
+  const router = await import('../modules/agents/chat-router.js');
+  assert.equal(await router.keywordRouter('vẽ thêm một con chó'), 'image');
+  assert.equal(await router.keywordRouter('chữ to hơn'), 'text');
 });
 
 test('a run fails when the design changed while the model was thinking', async () => {

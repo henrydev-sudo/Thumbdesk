@@ -319,7 +319,7 @@ Bố cục từ trái sang phải:
   mũi tên) để đổi độ rộng từ 200 đến 520 px, bấm đúp mép để về 260 px. Nút X đóng khung;
   nút đồng hồ có mũi tên trên thanh công cụ ("Show the history panel") bật lại. Độ rộng và
   trạng thái mở được nhớ trong trình duyệt. Khung chỉ đọc; lịch sử vẫn append-only.
-- **Cột AI team (348 px):** sáu agent (Idea, Layout, Text, Retouch, Color, Critic), mỗi
+- **Cột AI team (348 px):** bảy agent (Idea, Layout, Text, Retouch, Color, Critic, Image), mỗi
   agent một nút Run; nút "Run the whole team"; thẻ đề xuất; các nút gợi ý nhanh; ô chat.
 
 **Mẫu đề xuất (quan trọng nhất của màn này):**

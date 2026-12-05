@@ -25,6 +25,7 @@ import { findOption } from '../design/design.queries.js';
 import { appendEvent } from '../history/history.service.js';
 import { listBenchmarks, listIdeaReferences, listSourceImages, requireProject } from '../projects/projects.service.js';
 import { findLatestEvaluationForVersion } from '../evaluations/evaluations.queries.js';
+import { findFiles } from '../files/files.queries.js';
 import { AgentFailure, type AgentContext } from './agent-types.js';
 import {
   failInterruptedRuns,
@@ -105,6 +106,9 @@ async function buildContext(tx: DbOrTx, run: AgentRunRow, userId: string, docume
   const [sourceImages, benchmarks] = await Promise.all([listSourceImages(tx, run.projectId), listBenchmarks(tx, run.projectId)]);
   // Agents get a deep copy: nothing they do to it can reach the stored document.
   const doc = document ?? option?.document ?? null;
+  const uploaded = new Set(sourceImages.map((s) => s.fileId));
+  const otherPictures = [...new Set((doc?.layers ?? []).flatMap((l) => (l.kind === 'image' && !uploaded.has(l.fileId) ? [l.fileId] : [])))];
+  const pictureSizes = new Map((await findFiles(tx, otherPictures)).flatMap((f) => (f.width && f.height ? [[f.id, { width: f.width, height: f.height }] as const] : [])));
   return {
     tx,
     storage,
@@ -112,6 +116,7 @@ async function buildContext(tx: DbOrTx, run: AgentRunRow, userId: string, docume
     userId,
     project,
     sourceImages,
+    pictureSizes,
     benchmarks,
     option,
     document: doc ? (structuredClone(doc) as DesignDocument) : null,

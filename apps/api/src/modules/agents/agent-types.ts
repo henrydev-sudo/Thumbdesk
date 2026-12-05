@@ -12,6 +12,8 @@ export type AgentContext = {
   userId: string;
   project: ProjectRow;
   sourceImages: SourceImage[];
+  /** Pixel sizes of pictures image layers use that are not uploaded photos (e.g. the Image agent's), by file id. */
+  pictureSizes: ReadonlyMap<string, { width: number; height: number }>;
   benchmarks: Benchmark[];
   /** The option the agent works on, when it needs one. */
   option: OptionRow | null;

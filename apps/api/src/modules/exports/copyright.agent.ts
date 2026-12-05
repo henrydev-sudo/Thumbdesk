@@ -80,6 +80,9 @@ export const copyrightAgent = defineAgent({
     const slug = slugify(project.fileName);
     const headHash = events.at(-1)?.hash ?? '';
     const agentsUsed = [...new Set(events.filter((e) => e.actorType === 'agent').map((e) => e.agentId as AgentId))];
+    // Pictures the Image agent drew are not the owner's photos; the statement says so.
+    const approvedDocument = [...events].reverse().find((e) => e.optionId === option.id && e.documentVersion === project.approvedDocumentVersion)?.documentAfter ?? option.document;
+    const aiPictures = approvedDocument.layers.filter((l) => l.kind === 'image' && l.provenance.agentId === 'image' && l.provenance.origin === 'agent').length;
 
     const entries: Array<{ path: string; data: Buffer }> = [];
     for (const item of exportRow.contents) {
@@ -153,6 +156,9 @@ export const copyrightAgent = defineAgent({
         ]);
         w.heading('Tuyên bố');
         w.paragraph(`${OWNER_NAME} là chủ sở hữu thumbnail này. Thumbnail được dựng từ ${human.originalPhotos} ảnh gốc do người của ${OWNER_NAME} tải lên, qua ${human.manualEdits} thao tác tay và ${human.decisions} quyết định của người, cùng ${human.agentSteps} bước do AI agent làm theo yêu cầu và được người duyệt.`);
+        if (aiPictures > 0) {
+          w.paragraph(`Thumbnail có ${aiPictures} ảnh do Image agent vẽ bằng mô hình tạo ảnh AI theo mô tả của người, được người duyệt. Các ảnh này không phải ảnh gốc do người tải lên; layer của chúng ghi "AI picture" và tên Image agent.`);
+        }
         w.paragraph('Mỗi layer trong design.psd ghi nguồn gốc trong tên layer: ảnh gốc của người dùng, phần người làm, hoặc phần AI làm kèm người duyệt. Phần AI làm không bị ghi thành người làm.');
         w.heading('AI agents đã tham gia');
         w.paragraph(agentsUsed.map((a) => AGENT_META[a].label).join(', ') || '—');

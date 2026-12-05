@@ -5,12 +5,12 @@ import { blendsInto, colorDistance, greySpread, meanColor, SAME_COLOR_DISTANCE }
 import { checkPlacement, PLACEMENTS, smallestReadableWidth, titleRepeat } from './placements';
 import type { ThumbnailFacts } from './use-thumbnail-facts';
 
-type Check = { id: string; tone: Tone; label: string; reason: string };
+export type Check = { id: string; tone: Tone; label: string; reason: string };
 
 /** Words a thumbnail can carry and still be read in a glance. A rule of thumb. */
 const MAX_WORDS = 5;
 
-function runChecks(facts: ThumbnailFacts, title: string, referenceColors: ReturnType<typeof meanColor>[] | null, failedReferences: number): Check[] {
+export function runChecks(facts: ThumbnailFacts, title: string, referenceColors: ReturnType<typeof meanColor>[] | null, failedReferences: number): Check[] {
   const checks: Check[] = [];
   const hasText = facts.texts.length > 0;
 
@@ -92,38 +92,54 @@ const BY_HAND = [
   { label: 'One-second test', reason: 'Cho một người chưa biết video nhìn 1 giây rồi hỏi video nói về gì.' },
   { label: 'Promise matches the video', reason: 'Ảnh không hứa điều video không có; YouTube hạ đề xuất và có thể gắn cờ ảnh gây hiểu lầm.' },
   { label: 'Fits the channel', reason: 'Đặt cạnh 6 video gần nhất trên trang kênh: nhận ra cùng kênh nhưng không trùng ảnh cũ.' },
-  { label: 'A/B test after publishing', reason: 'Chạy Test & compare của YouTube hoặc thẻ A/B test bên dưới, đọc kết quả sau khoảng 2 tuần.' },
+  { label: 'A/B test after publishing', reason: 'Chạy Test & compare của YouTube hoặc tab References and A/B test, đọc kết quả sau khoảng 2 tuần.' },
 ];
 
-export function ThumbnailChecks({ facts, error, onRetry, title, referenceColors, failedReferences }: { facts: ThumbnailFacts | null; error: string | null; onRetry: () => void; title: string; referenceColors: ReturnType<typeof meanColor>[] | null; failedReferences: number }) {
-  const checks = facts ? runChecks(facts, title, referenceColors, failedReferences) : [];
+const isIssue = (c: Check) => c.tone === 'warning' || c.tone === 'danger';
+
+function CheckList({ checks }: { checks: Check[] }) {
+  return (
+    <ul className="divide-y divide-border">
+      {checks.map((c) => (
+        <li key={c.id} className="py-2">
+          <StatusDot tone={c.tone} label={c.label} className="font-medium" />
+          <p className="mt-0.5 pl-3.5 text-xs text-text-2">{c.reason}</p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Measured checks: problems first and open, passed checks and the manual list folded away. */
+export function ThumbnailChecks({ checks, error, onRetry }: { checks: Check[] | null; error: string | null; onRetry: () => void }) {
+  const issues = (checks ?? []).filter(isIssue);
+  const passed = (checks ?? []).filter((c) => !isIssue(c));
   return (
     <Card>
-      <h2 className="text-lg font-semibold">More checks</h2>
-      <p className="mb-2 text-xs text-text-2">Máy tự đo trên thiết kế: chữ bị che, cỡ chữ, số chữ, trùng tiêu đề, mép ảnh trên nền YouTube, ảnh xám và màu so với tham chiếu.</p>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-lg font-semibold">Checks</h2>
+        {checks && <StatusDot tone={issues.length === 0 ? 'success' : 'warning'} label={issues.length === 0 ? `All ${checks.length} checks pass` : `${issues.length} to look at · ${passed.length} pass`} />}
+      </div>
+      <p className="text-xs text-text-2">Máy đo trên thiết kế: chữ bị che, cỡ chữ, số chữ, trùng tiêu đề, mép ảnh trên nền YouTube, ảnh xám, màu so với tham chiếu.</p>
       {error ? (
-        <ErrorState message={`Không đo được vì không tải được ảnh của thiết kế: ${error}`} onRetry={onRetry} />
-      ) : !facts ? (
-        <SkeletonRows rows={6} />
+        <ErrorState className="mt-2" message={`Không đo được vì không tải được ảnh của thiết kế: ${error}`} onRetry={onRetry} />
+      ) : !checks ? (
+        <SkeletonRows rows={4} className="mt-2" />
       ) : (
-        <ul className="divide-y divide-border">
-          {checks.map((c) => (
-            <li key={c.id} className="py-2">
-              <StatusDot tone={c.tone} label={c.label} className="font-medium" />
-              <p className="mt-0.5 pl-3.5 text-xs text-text-2">{c.reason}</p>
-            </li>
-          ))}
-        </ul>
+        <>
+          {issues.length > 0 && <CheckList checks={issues} />}
+          {passed.length > 0 && (
+            <details className="mt-1 text-sm">
+              <summary className="cursor-pointer select-none py-1.5 text-xs text-text-2 hover:text-text">{passed.length} checks pass</summary>
+              <CheckList checks={passed} />
+            </details>
+          )}
+        </>
       )}
-      <h3 className="mt-4 text-sm font-semibold">Test by hand</h3>
-      <ul className="mt-1 divide-y divide-border">
-        {BY_HAND.map((c) => (
-          <li key={c.label} className="py-2">
-            <StatusDot tone="muted" label={c.label} className="font-medium" />
-            <p className="mt-0.5 pl-3.5 text-xs text-text-2">{c.reason}</p>
-          </li>
-        ))}
-      </ul>
+      <details className="text-sm">
+        <summary className="cursor-pointer select-none py-1.5 text-xs text-text-2 hover:text-text">Test by hand · {BY_HAND.length}</summary>
+        <CheckList checks={BY_HAND.map((c) => ({ id: c.label, tone: 'muted', label: c.label, reason: c.reason }))} />
+      </details>
     </Card>
   );
 }

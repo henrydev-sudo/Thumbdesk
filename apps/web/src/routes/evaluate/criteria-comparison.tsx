@@ -165,23 +165,6 @@ export function CriteriaComparison({
             />
           )}
         </div>
-        {evaluation && (
-          <div className="shrink-0 text-right">
-            <p className="num text-xl font-semibold">
-              {total}
-              <span className="text-sm text-text-2">/100</span>
-            </p>
-            {isSimulated ? (
-              <span className="mt-1 inline-flex rounded bg-warning/15 px-2 py-0.5">
-                <StatusDot tone="warning" label="Simulated score" />
-              </span>
-            ) : (
-              <span className={cn('mt-1 inline-flex rounded px-2 py-0.5', isPass ? 'bg-success/15' : 'bg-danger/15')}>
-                <StatusDot tone={isPass ? 'success' : 'danger'} label={isPass ? `Pass · minimum ${APPROVAL_THRESHOLD}` : `Below ${APPROVAL_THRESHOLD} · fix before approving`} />
-              </span>
-            )}
-          </div>
-        )}
       </header>
       {isSimulated && (
         <Banner tone="warning" className="mt-3">

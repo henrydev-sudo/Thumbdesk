@@ -1,13 +1,12 @@
 import { CANVAS_HEIGHT, CANVAS_WIDTH, type DesignDocument } from '@thumbdesk/shared';
 import { Clock, ListPlus, Play } from 'lucide-react';
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
-import { fileUrl } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { DocumentView } from '@/canvas/document-view';
 import { Card } from '@/components/ui/card';
 import { Segmented } from '@/components/ui/field';
 import { StatusDot } from '@/components/ui/status';
-import { Skeleton } from '@/components/ui/feedback';
+import { ToggleButton } from './toggle-button';
 import { checkPlacement, DEVICE_LABEL, overlayZones, PLACEMENTS, type Box, type Device, type Placement, type PlacementCheck } from './placements';
 import type { ThumbnailFacts } from './use-thumbnail-facts';
 
@@ -18,6 +17,7 @@ const THEME: Record<Theme, { page: string; text: string; sub: string; chip: stri
   light: { page: '#ffffff', text: '#0f0f0f', sub: '#606060', chip: '#f2f2f2', bubble: '#f0f0f0' },
 };
 
+/** A topic reference picture placed in the feed test. */
 export type FeedReference = { id: string; fileId: string; label: string; source: string };
 type Options = { isWatched: boolean; isHovered: boolean; isBlurred: boolean; isGray: boolean };
 
@@ -168,10 +168,9 @@ function PlacementTile({ placement, doc, theme, options, check, facts, title, ch
   return (
     <figure className="min-w-0">
       <figcaption className="mb-1.5">
-        <p className="text-xs font-medium">
-          {DEVICE_LABEL[placement.device]} · {placement.label} <span className="num font-normal text-text-3">{placement.width} px</span>
+        <p className="text-xs font-medium" title={placement.note}>
+          {placement.label} <span className="num font-normal text-text-3">{placement.width} px</span>
         </p>
-        <p className="text-[11px] text-text-3">{placement.note}</p>
       </figcaption>
       <Surface theme={theme}>
         {body}
@@ -183,141 +182,63 @@ function PlacementTile({ placement, doc, theme, options, check, facts, title, ch
   );
 }
 
-/** Yours among the topic's reference thumbnails, as a home grid: does it stand out? */
-function FeedTest({ doc, theme, options, references, title, channel }: { doc: DesignDocument | null; theme: Theme; options: Options; references: FeedReference[]; title: string; channel: string }) {
-  const t = THEME[theme];
-  const cardWidth = 250;
-  const items = references.slice(0, 7);
-  // Yours goes second, where a viewer's eye lands after the first card.
-  const order: Array<FeedReference | null> = [...items.slice(0, 1), null, ...items.slice(1)];
-  const filter = [options.isGray ? 'grayscale(1)' : '', options.isBlurred ? 'blur(2.2px)' : ''].join(' ').trim() || undefined;
-  const placement: Placement = { id: 'feed', device: 'desktop', label: 'Home grid', width: cardWidth, layout: 'card', overlays: ['duration'], note: '' };
-  return (
-    <div className="rounded p-4" style={{ background: t.page }}>
-      <div className="grid gap-x-4 gap-y-5" style={{ gridTemplateColumns: `repeat(auto-fill, ${cardWidth}px)` }}>
-        {order.map((r) =>
-          r === null ? (
-            <div key="yours">
-              <Thumb doc={doc} placement={placement} options={{ ...options, isWatched: false, isHovered: false }} title={title} channel={channel} />
-              <Meta placement={placement} theme={theme} title={title} channel={channel} />
-            </div>
-          ) : (
-            <div key={r.id}>
-              <div className="relative aspect-video overflow-hidden rounded-[8px]" style={{ width: cardWidth }}>
-                <img src={fileUrl(r.fileId)} alt={r.label} className="h-full w-full object-cover" style={{ filter }} loading="lazy" />
-                <span className="num absolute bottom-1 right-1 rounded bg-black/80 px-1 text-[11px] font-medium text-white">9:12</span>
-              </div>
-              <Meta placement={placement} theme={theme} title={r.label} channel={r.source} />
-            </div>
-          ),
-        )}
-      </div>
-    </div>
-  );
-}
-
-const DEVICE_FILTERS: Array<{ value: Device | 'all'; label: string }> = [
-  { value: 'all', label: 'All places' },
+const DEVICES: Array<{ value: Device; label: string }> = [
   { value: 'phone', label: 'Phone' },
   { value: 'desktop', label: 'Desktop' },
   { value: 'tv', label: 'TV' },
   { value: 'outside', label: 'Outside YouTube' },
 ];
 
-function Toggle({ isOn, onChange, children }: { isOn: boolean; onChange: (v: boolean) => void; children: ReactNode }) {
-  return (
-    <button type="button" aria-pressed={isOn} onClick={() => onChange(!isOn)} className={cn('h-8 rounded border px-2.5 text-xs', isOn ? 'border-accent bg-accent-soft text-accent' : 'border-border-strong text-text-2 hover:text-text')}>
-      {children}
-    </button>
-  );
-}
+type Look = 'normal' | 'blur' | 'gray';
+
+const LOOK_HINT: Record<Look, string> = {
+  normal: 'Cỡ là gần đúng vì YouTube đổi bố cục theo cửa sổ và theo thời gian.',
+  blur: 'Làm mờ như khi lướt nhanh: vẫn nhận ra chủ thể và chữ thì thumbnail đủ rõ.',
+  gray: 'Ảnh xám cho thấy sáng tối, giống người mù màu nhìn: chữ và chủ thể vẫn tách nền là đạt.',
+};
 
 /** The thumbnail in every place YouTube and others show it, at the size it is drawn there. */
-export function YoutubePlacements({ document: doc, facts, title, channel, references }: { document: DesignDocument | null; facts: ThumbnailFacts | null; title: string; channel: string; references: FeedReference[] }) {
-  const [device, setDevice] = useState<Device | 'all'>('all');
+export function YoutubePlacements({ document: doc, facts, title, channel }: { document: DesignDocument | null; facts: ThumbnailFacts | null; title: string; channel: string }) {
+  const [device, setDevice] = useState<Device>('phone');
   const [theme, setTheme] = useState<Theme>('dark');
-  const [isWatched, setIsWatched] = useState(false);
-  const [isHovered, setIsHovered] = useState(false);
-  const [isBlurred, setIsBlurred] = useState(false);
-  const [isGray, setIsGray] = useState(false);
-  const [isFeed, setIsFeed] = useState(false);
-  const options = { isWatched, isHovered, isBlurred, isGray };
+  const [look, setLook] = useState<Look>('normal');
+  const [hasOverlays, setHasOverlays] = useState(false);
+  const options = { isWatched: hasOverlays, isHovered: hasOverlays, isBlurred: look === 'blur', isGray: look === 'gray' };
 
-  const checks = useMemo(() => new Map(PLACEMENTS.map((p) => [p.id, checkPlacement(p, facts?.texts ?? [], { isWatched, isHovered })])), [facts, isWatched, isHovered]);
-  const shown = PLACEMENTS.filter((p) => device === 'all' || p.device === device);
-  const readable = shown.filter((p) => checks.get(p.id)?.letter === 'good').length;
-  const covered = shown.filter((p) => (checks.get(p.id)?.covered.length ?? 0) > 0).length;
-  const hasText = Boolean(facts && facts.texts.length > 0);
+  const checks = useMemo(() => new Map(PLACEMENTS.map((p) => [p.id, checkPlacement(p, facts?.texts ?? [], { isWatched: hasOverlays, isHovered: hasOverlays })])), [facts, hasOverlays]);
+  const shown = PLACEMENTS.filter((p) => p.device === device);
+  const countOf = (d: Device) => PLACEMENTS.filter((p) => p.device === d && (checks.get(p.id)?.letter === 'bad' || checks.get(p.id)?.letter === 'warn' || (checks.get(p.id)?.covered.length ?? 0) > 0)).length;
 
   return (
     <Card>
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold">Where viewers see it</h2>
-          <p className="max-w-3xl text-xs text-text-2">
-            Thumbnail ở cỡ thật tại {PLACEMENTS.length} chỗ hiển thị, có lớp YouTube vẽ đè lên (thời lượng, thanh đã xem, nút xem sau, nút phát). Cỡ là gần đúng vì YouTube đổi bố cục theo cửa sổ và theo thời gian.
-          </p>
-        </div>
-        {facts ? (
-          <div className="flex flex-wrap gap-x-4 gap-y-1">
-            {hasText ? (
-              <StatusDot tone={readable === shown.length ? 'success' : readable === 0 ? 'danger' : 'warning'} label={`Text reads at ${readable} of ${shown.length} places`} />
-            ) : (
-              <StatusDot tone="muted" label="No text to check" />
-            )}
-            <StatusDot tone={covered === 0 ? 'success' : 'danger'} label={covered === 0 ? 'No text under overlays' : `Text under overlays at ${covered} places`} />
-          </div>
-        ) : (
-          <Skeleton className="h-4 w-56" />
-        )}
-      </header>
-
+      <h2 className="text-lg font-semibold">Where viewers see it</h2>
+      <p className="text-xs text-text-2">Thumbnail ở cỡ thật tại {PLACEMENTS.length} chỗ hiển thị, có các lớp YouTube vẽ đè lên. Dưới mỗi ảnh là cỡ chữ trên màn hình và chữ nào bị che.</p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <Segmented ariaLabel="Device" value={device} onChange={setDevice} options={DEVICE_FILTERS} />
+        <Segmented ariaLabel="Device" value={device} onChange={setDevice} options={DEVICES.map((d) => ({ value: d.value, label: facts && countOf(d.value) > 0 ? `${d.label} · ${countOf(d.value)}` : d.label }))} />
         <Segmented
           ariaLabel="YouTube theme"
           value={theme}
           onChange={setTheme}
           options={[
-            { value: 'dark', label: 'Dark theme' },
-            { value: 'light', label: 'Light theme' },
+            { value: 'dark', label: 'Dark' },
+            { value: 'light', label: 'Light' },
           ]}
         />
-        <Toggle isOn={isWatched} onChange={setIsWatched}>
-          Watched bar
-        </Toggle>
-        <Toggle isOn={isHovered} onChange={setIsHovered}>
-          Hover buttons
-        </Toggle>
-        <Toggle isOn={isBlurred} onChange={setIsBlurred}>
-          Blur test
-        </Toggle>
-        <Toggle isOn={isGray} onChange={setIsGray}>
-          Grayscale
-        </Toggle>
-        <Toggle isOn={isFeed} onChange={setIsFeed}>
-          Among references
-        </Toggle>
+        <Segmented
+          ariaLabel="View"
+          value={look}
+          onChange={setLook}
+          options={[
+            { value: 'normal', label: 'Normal' },
+            { value: 'blur', label: 'Blur' },
+            { value: 'gray', label: 'Grayscale' },
+          ]}
+        />
+        <ToggleButton isOn={hasOverlays} onChange={setHasOverlays}>
+          Watched and hover
+        </ToggleButton>
       </div>
-      <p className="mt-2 text-[11px] text-text-3">
-        {isFeed
-          ? 'Thumbnail của bạn đứng thứ hai giữa các ảnh tham chiếu của chủ đề. Bạn nhìn lướt 1 giây: mắt có dừng ở ảnh của bạn không.'
-          : isBlurred
-            ? 'Làm mờ như khi lướt nhanh: vẫn nhận ra chủ thể và chữ thì thumbnail đủ rõ.'
-            : isGray
-              ? 'Ảnh xám cho thấy độ tương phản sáng tối, giống người mù màu nhìn. Chữ và chủ thể vẫn tách nền là đạt.'
-              : 'Bật Watched bar và Hover buttons để xem chữ có bị che khi người xem đã xem dở hoặc rê chuột.'}
-      </p>
-
-      {isFeed && (
-        <div className="mt-3">
-          {references.length === 0 ? (
-            <p className="rounded border border-dashed border-border-strong p-4 text-xs text-text-2">Chưa có ảnh tham chiếu để xếp cạnh. Bạn thêm ảnh tham chiếu cho chủ đề ở bước Resources.</p>
-          ) : (
-            <FeedTest doc={doc} theme={theme} options={options} references={references} title={title} channel={channel} />
-          )}
-        </div>
-      )}
+      <p className="mt-1.5 text-[11px] text-text-3">{LOOK_HINT[look]} Số cạnh tên thiết bị là số chỗ có chữ nhỏ hoặc bị che.</p>
 
       <div className="mt-4 flex flex-wrap items-start gap-x-6 gap-y-5">
         {shown.map((p) => (

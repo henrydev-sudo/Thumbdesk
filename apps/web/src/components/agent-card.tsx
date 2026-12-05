@@ -7,7 +7,7 @@ import { StatusDot, type Tone } from './ui/status';
 
 export type AgentStatus = 'ready' | 'working' | 'done' | 'failed' | 'waiting';
 
-const STATUS: Record<AgentStatus, { label: string; tone: Tone }> = {
+export const AGENT_STATUS: Record<AgentStatus, { label: string; tone: Tone }> = {
   ready: { label: 'Ready', tone: 'muted' },
   waiting: { label: 'Waiting', tone: 'muted' },
   working: { label: 'Working', tone: 'accent' },
@@ -44,7 +44,7 @@ export function AgentCard({
   disabledReason?: string;
 }) {
   const meta = AGENT_META[agentId];
-  const { label, tone } = STATUS[status];
+  const { label, tone } = AGENT_STATUS[status];
   const line = status === 'failed' ? (run?.errorMessage ?? 'Agent lỗi.') : status === 'done' && run?.resultNote ? run.resultNote : meta.job;
   const hasRun = status === 'done' || status === 'failed';
   return (

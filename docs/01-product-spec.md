@@ -394,13 +394,16 @@ nối khi lưu (dải báo, giữ thay đổi trong bộ nhớ và tự lưu l�
 
 **Việc:** quyết định có dùng thumbnail này không, dựa trên điểm, so sánh và A/B test.
 
-Trên cùng là dải năm agent (Critic, Text, Color, Research, Test) có trạng thái và nút.
-Bên dưới ba tầng:
+Bên trái là cột cố định: thumbnail đang xét, tổng điểm với nhãn Pass, Below 75 hoặc
+Simulated score, nút "Score again", các nút chọn phương án A, B, C kèm điểm, và danh sách
+AI team (Critic, Text, Color, Research, Test) chỉ có chấm trạng thái. Việc của từng agent
+nằm đúng chỗ dùng: "Fix with AI" ở từng tiêu chí, "Score references" và "Score next
+sample" ở bảng tiêu chí, A/B test ở tab cuối.
 
-- **Tầng 1 · Criteria.** Trái: thumbnail đang xét và các nút chọn phương án A, B, C kèm
-  điểm. Phải: bảng "Criteria · option X against the references". Đầu bảng có tổng điểm,
-  nhãn Pass hoặc Below 75, và dòng "Level or ahead on N of M criteria". Mỗi hàng là một
-  tiêu chí của chủ đề, với các cột:
+Bên phải là bốn tab:
+
+- **Criteria · điểm.** Bảng "Criteria · option X against the references", dòng "Level or
+  ahead on N of M criteria". Mỗi hàng là một tiêu chí của chủ đề, với các cột:
   - Yours: điểm và thanh mức.
   - Topic refs: trung bình ảnh tham chiếu của chủ đề.
   - Your samples: trung bình mẫu ý tưởng người dùng đưa vào ở Resources.
@@ -412,33 +415,57 @@ Bên dưới ba tầng:
   chiếu đều chấm cùng bộ tiêu chí và cùng phiên bản với thiết kế. Ảnh có điểm theo bản cũ
   của chủ đề có nút "Score references". Mẫu chưa chấm có nút "Score next sample", chấm
   từng mẫu một.
-- **Tầng 2 · Where viewers see it.** Thumbnail ở cỡ thật tại 15 chỗ hiển thị:
-  - Phone app: home feed, search, up next, history, notifications.
+- **On YouTube.** Tên tab kèm số việc cần xem. Trên cùng là thẻ **Checks**: máy tự đo
+  trên thiết kế. Việc cần xem mở sẵn; các mục đạt và phần "Test by hand" gập lại. Các
+  mục đo:
+  - chữ nằm dưới lớp YouTube ở chỗ nào
+  - cỡ nhỏ nhất còn đọc được
+  - số chữ (tối đa khoảng 5)
+  - chữ lặp tiêu đề
+  - mép ảnh lẫn vào nền tối hoặc sáng (tương phản dưới 1,6:1)
+  - ảnh phẳng khi chuyển xám
+  - tông màu giống phần lớn ảnh tham chiếu
+
+  "Test by hand" gồm: test 1 giây, ảnh không hứa điều video không có, hợp với kênh, A/B
+  test sau khi đăng.
+
+  Dưới là **Where viewers see it**: thumbnail ở cỡ thật tại 15 chỗ, chọn theo thiết bị.
+  - Phone: home feed, search, up next, history, notifications.
   - Desktop: home grid, search, channel page, watch next sidebar, playlist panel,
     notifications menu.
-  - TV app: home row.
+  - TV: home row.
   - Outside YouTube: embedded player, Google search, link preview in chat.
 
-  Mỗi chỗ có lớp YouTube vẽ đè (thời lượng, thanh đã xem, nút xem sau và hàng đợi khi
-  rê chuột; nút phát, thanh tiêu đề và nút "Watch on YouTube" ở player nhúng). Dưới mỗi
-  chỗ là chấm trạng thái:
-  - Chiều cao chữ in hoa lớn nhất trên màn hình: từ 10 px là đọc được, 7 đến 10 px là
-    nhỏ, dưới 7 px là quá nhỏ.
-  - Lớp chữ nào bị lớp YouTube che quá 5% khung.
+  Mỗi chỗ có các lớp YouTube vẽ đè và chấm trạng thái:
+  - chiều cao chữ in hoa lớn nhất: từ 10 px là đọc được, 7 đến 10 px là nhỏ, dưới 7 px
+    là quá nhỏ
+  - lớp chữ nào bị che quá 5% khung
 
-  Bộ lọc thiết bị; nút giao diện Dark theme và Light theme; các nút bật tắt Watched bar,
-  Hover buttons, Blur test, Grayscale và Among references. Among references xếp
-  thumbnail vào lưới cùng ảnh tham chiếu của chủ đề, để xem có nổi bật không. Cỡ là gần
-  đúng vì YouTube đổi bố cục theo cửa sổ và theo thời gian.
-- **Tầng 3.** Ba thẻ cạnh nhau:
-  - **More checks.** Máy tự đo trên thiết kế: chữ nằm dưới lớp YouTube ở chỗ nào, cỡ nhỏ
-    nhất còn đọc được, số chữ (tối đa khoảng 5), chữ lặp tiêu đề, mép ảnh lẫn vào nền
-    tối hoặc nền sáng (tương phản dưới 1,6:1), ảnh phẳng khi chuyển xám, tông màu giống
-    phần lớn ảnh tham chiếu. Phần "Test by hand" liệt kê những việc máy không làm được:
-    test 1 giây, ảnh không hứa điều video không có, hợp với kênh, A/B test sau khi đăng.
-  - Bảng so với ảnh tham chiếu: cùng bộ tiêu chí và phiên bản, kèm CTR hoặc lượt xem
-    người dùng nhập, và thứ hạng của bản đang xét.
-  - Thẻ A/B test.
+  Điều khiển:
+  - Thiết bị: tên kèm số chỗ có vấn đề.
+  - Dark hoặc Light.
+  - Normal, Blur hoặc Grayscale.
+  - Nút "Watched and hover".
+
+  Cỡ là gần đúng.
+- **Feed test.** Một trang YouTube giả lập, đặt thumbnail giữa video thật.
+  - Nguồn video:
+    - Người dùng dán link video (thêm một video) hoặc link kênh (thêm 12 video mới
+      nhất, không lấy Shorts). Máy chủ lấy thumbnail, tên video, tên kênh, lượt xem và
+      ngày đăng từ feed công khai của kênh, không cần API key.
+    - Ảnh tham chiếu của chủ đề, bật tắt bằng "Topic references".
+  - Bốn kiểu trang: Home (lưới 300 px), Search (hàng 360 px), Up next (cột 168 px), Phone
+    (khung điện thoại).
+  - Điều khiển:
+    - Dark hoặc Light.
+    - "Mark mine", tắt sẵn để nhìn khách quan.
+    - "Shuffle" đổi thứ tự và chỗ đặt ảnh của bạn trong màn đầu.
+    - Gỡ từng video (nút X khi rê chuột) hoặc "Remove all".
+  - Danh sách video lưu theo dự án.
+  - Thời lượng của video khác là số giả lập.
+- **References and A/B test.** Bảng so với ảnh tham chiếu (cùng bộ tiêu chí và phiên
+  bản, kèm CTR hoặc lượt xem người dùng nhập, và thứ hạng của bản đang xét) cạnh thẻ A/B
+  test.
 
 **Bộ tiêu chí mặc định (phiên bản 1, tổng 100).** Dự án không chọn chủ đề thì chấm theo
 bộ này. Chủ đề mới bắt đầu bằng 8 tiêu chí này rồi đổi điểm, câu chữ, bỏ bớt hoặc thêm

@@ -12,6 +12,7 @@ export const keys = {
   optionEvents: (projectId: string, optionId: string) => ['p', projectId, 'option-events', optionId] as const,
   evaluations: (projectId: string) => ['p', projectId, 'evaluations'] as const,
   abTest: (projectId: string) => ['p', projectId, 'ab-test'] as const,
+  feedVideos: (projectId: string) => ['p', projectId, 'feed-videos'] as const,
   latestExport: (projectId: string) => ['p', projectId, 'export'] as const,
   humanWork: (projectId: string) => ['p', projectId, 'human-work'] as const,
   projectEvents: (projectId: string) => ['p', projectId, 'events'] as const,

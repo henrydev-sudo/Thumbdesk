@@ -113,8 +113,8 @@ test('a seeded project goes from resources to a verifiable export', async () => 
   assert.equal(notImage.json.error?.code, 'UNSUPPORTED_FILE');
 
   const ref = (await call<{ id: string }>('POST', '/files?kind=image', undefined, { type: 'image/jpeg', data: await images.thumbnailCard('#7A3FC4', 'Dead?') })).json.data;
-  const noNote = await call('POST', `/projects/${pid}/idea-references`, { fileId: ref.id, learnNote: '' });
-  assert.equal(noNote.status, 400, 'an idea reference needs a learn note');
+  const noPicture = await call('POST', `/projects/${pid}/idea-references`, { learnNote: 'Học bố cục' });
+  assert.equal(noPicture.status, 400, 'an idea reference needs a picture or a YouTube link');
   assert.equal((await call('POST', `/projects/${pid}/idea-references`, { fileId: ref.id, learnNote: 'Học bố cục: mặt trái, xe phải' })).status, 201);
 
   await call('POST', `/projects/${pid}/team-runs`, { team: 'create' });

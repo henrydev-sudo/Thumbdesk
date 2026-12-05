@@ -1,6 +1,7 @@
 import { and, count, eq, isNull } from 'drizzle-orm';
+import type { ReferenceIdea } from '@thumbdesk/shared';
 import type { DbOrTx } from '../../db/client.js';
-import { ideaReferences, sourceImages } from '../../db/schema.js';
+import { benchmarks, ideaReferences, sourceImages } from '../../db/schema.js';
 
 export type SourceImageRow = typeof sourceImages.$inferSelect;
 export type IdeaReferenceRow = typeof ideaReferences.$inferSelect;
@@ -41,4 +42,30 @@ export async function findIdeaReference(db: DbOrTx, id: string): Promise<IdeaRef
 
 export async function softDeleteIdeaReference(db: DbOrTx, id: string, userId: string): Promise<void> {
   await db.update(ideaReferences).set({ deletedAt: new Date(), updatedAt: new Date(), updatedBy: userId }).where(eq(ideaReferences.id, id));
+}
+
+export async function countIdeaReferences(db: DbOrTx, projectId: string): Promise<number> {
+  const [row] = await db.select({ n: count() }).from(ideaReferences).where(and(eq(ideaReferences.projectId, projectId), isNull(ideaReferences.deletedAt)));
+  return row?.n ?? 0;
+}
+
+export async function findIdeaReferenceByVideo(db: DbOrTx, projectId: string, youtubeVideoId: string): Promise<IdeaReferenceRow | undefined> {
+  const [row] = await db
+    .select()
+    .from(ideaReferences)
+    .where(and(eq(ideaReferences.projectId, projectId), eq(ideaReferences.youtubeVideoId, youtubeVideoId), isNull(ideaReferences.deletedAt)));
+  return row;
+}
+
+/** Stores what the idea agent read in the picture. */
+export async function updateIdeaReferenceIdea(db: DbOrTx, id: string, idea: ReferenceIdea): Promise<void> {
+  await db.update(ideaReferences).set({ idea, updatedAt: new Date(), updatedBy: 'system' }).where(eq(ideaReferences.id, id));
+}
+
+/** Takes the scores of one idea reference off the project (it was removed, or is scored again). */
+export async function softDeleteIdeaBenchmarks(db: DbOrTx, ideaReferenceId: string): Promise<void> {
+  await db
+    .update(benchmarks)
+    .set({ deletedAt: new Date(), updatedAt: new Date(), updatedBy: 'system' })
+    .where(and(eq(benchmarks.ideaReferenceId, ideaReferenceId), isNull(benchmarks.deletedAt)));
 }

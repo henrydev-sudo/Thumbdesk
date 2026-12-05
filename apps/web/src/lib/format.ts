@@ -41,6 +41,7 @@ export function realResult(b: Pick<Benchmark, 'metricKind' | 'metricValueBp' | '
 
 /** Where a benchmark came from, for its caption. */
 export function benchmarkSource(b: Pick<Benchmark, 'source' | 'channelTitle' | 'isSimulated'>): string {
+  if (b.source === 'idea') return `Your idea reference${b.channelTitle ? ` · ${b.channelTitle}` : ''}${b.isSimulated ? ' · simulated score' : ''}`;
   if (b.source === 'standard') return `${b.channelTitle ?? 'Topic reference'}${b.isSimulated ? ' · simulated score' : ''}`;
   if (b.isSimulated) return 'Simulated sample';
   if (b.source === 'own_channel') return b.channelTitle ? `Your channel · ${b.channelTitle}` : 'Your channel';

@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { bigint, boolean, check, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid, index } from 'drizzle-orm/pg-core';
+import { bigint, boolean, check, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid, index, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import type {
   AgentId,
   Brief,
@@ -11,6 +11,7 @@ import type {
   Manifest,
   Proposal,
   PsdOptions,
+  ReferenceIdea,
   StandardCriterion,
   YoutubeImageOptions,
 } from '@thumbdesk/shared';
@@ -132,17 +133,19 @@ export const benchmarks = pgTable(
   {
     ...audit,
     projectId: uuid('project_id').notNull().references(() => projects.id),
-    source: text('source', { enum: ['standard', 'tubeiq', 'own_channel'] }).notNull(),
+    source: text('source', { enum: ['standard', 'idea', 'tubeiq', 'own_channel'] }).notNull(),
     label: text('label').notNull(),
     thumbnailFileId: uuid('thumbnail_file_id').notNull().references(() => files.id),
     metricKind: text('metric_kind', { enum: ['views_multiple', 'ctr'] }),
     metricValueBp: integer('metric_value_bp'),
     scoreTotal: integer('score_total'),
     rubricVersion: integer('rubric_version'),
-    criteria: jsonb('criteria').$type<Array<{ id: CriterionId; score: number }>>(),
+    criteria: jsonb('criteria').$type<Array<{ id: CriterionId; score: number; note?: string }>>(),
     standardVersionId: uuid('standard_version_id').references(() => standardVersions.id),
     standardReferenceId: uuid('standard_reference_id').references(() => standardReferences.id),
-    /** The video on YouTube, when the benchmark is a real video (TubeIQ). */
+    /** The idea reference this row scores (source 'idea'). */
+    ideaReferenceId: uuid('idea_reference_id').references((): AnyPgColumn => ideaReferences.id),
+    /** The video on YouTube, when the picture is a video's thumbnail. */
     youtubeVideoId: text('youtube_video_id'),
     channelTitle: text('channel_title'),
     viewCount: bigint('view_count', { mode: 'number' }),
@@ -159,10 +162,17 @@ export const ideaReferences = pgTable(
     ...audit,
     projectId: uuid('project_id').notNull().references(() => projects.id),
     fileId: uuid('file_id').notNull().references(() => files.id),
-    learnNote: text('learn_note').notNull(),
+    /** The user's own note on what to learn. Empty when the idea agent's reading is enough. */
+    learnNote: text('learn_note').notNull().default(''),
+    /** Set when the thumbnail came from a YouTube link. */
+    youtubeVideoId: text('youtube_video_id'),
+    title: text('title'),
+    channelTitle: text('channel_title'),
+    /** What the idea agent read in the picture, in words. */
+    idea: jsonb('idea').$type<ReferenceIdea>(),
     deletedAt: ts('deleted_at'),
   },
-  (t) => [check('idea_references_learn_note_present', sql`length(trim(${t.learnNote})) > 0`)],
+  (t) => [index('idea_references_project_idx').on(t.projectId)],
 );
 
 export const designOptions = pgTable(

@@ -3,6 +3,7 @@ import { optionSlot, type DocumentPatch } from '@thumbdesk/shared';
 import { AgentFailure, defineAgent } from '../agent-types.js';
 import { buildOptionDocument, mainText, OPTION_STYLE } from '../shared/design-helpers.js';
 import { insertOptionRound, nextOptionRound } from './create-options.js';
+import { readReferenceId, simulatedIdea, storeIdea } from './read-reference.js';
 
 /**
  * Fake. Step 1 (no option): builds a round of three options from the uploaded photos;
@@ -15,7 +16,10 @@ export const ideaAgent = defineAgent({
   needsOption: false,
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.object({ optionIds: z.array(z.string()).optional() }),
-  async run(_input, ctx) {
+  async run(input, ctx) {
+    // "Read this reference": the fake writes fixed text and marks it simulated.
+    const ideaReferenceId = readReferenceId(input);
+    if (ideaReferenceId) return storeIdea(ctx, ideaReferenceId, simulatedIdea(), true);
     if (!ctx.option || !ctx.document) {
       if (!ctx.sourceImages.some((s) => s.layerKind === 'background')) {
         throw new AgentFailure('Cần ít nhất một ảnh Background để dựng phương án.');

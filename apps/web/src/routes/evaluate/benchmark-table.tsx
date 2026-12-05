@@ -43,7 +43,7 @@ export function BenchmarkTable({
     <Card>
       <h2 className="text-lg font-semibold">Compare with references</h2>
       <p className="mb-2 text-xs text-text-2">
-        {standard ? `Ảnh tham chiếu của chủ đề ${standard.name}, chấm bằng cùng bộ tiêu chí version ${standard.version} với thiết kế.` : 'Chưa chọn chủ đề nên không có ảnh tham chiếu mới.'} Real result là CTR hoặc lượt xem bạn nhập ở trang Standards; trống nếu chưa nhập.
+        {standard ? `Ảnh tham chiếu của chủ đề ${standard.name}, chấm bằng cùng bộ tiêu chí version ${standard.version} với thiết kế.` : 'Chưa chọn chủ đề nên không có ảnh tham chiếu mới.'}{benchmarks.some((b) => b.source === 'idea') && ' Mẫu ý tưởng bạn đã cho chấm ở bước Resources cũng nằm trong bảng.'} Real result là CTR hoặc lượt xem bạn nhập ở trang Standards; trống nếu chưa nhập.
         {scored.length > 0 && (isYourScoreSimulated || scored.some((b) => b.isSimulated)) &&
           ' Điểm có nhãn Simulated score là điểm giả lập, không phải điểm chấm từ ảnh, nên thứ hạng chỉ để xem thử. Người cài ThumbDesk cho bạn có thể bật agent thật.'}
       </p>

@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import type { Brief, CutoutMethod } from '@thumbdesk/shared';
 import type { DbOrTx } from '../../db/client.js';
 import { agentRuns, benchmarks, evaluations, projects, sourceImages, teamRuns } from '../../db/schema.js';
@@ -136,11 +136,15 @@ export async function setCutout(
     .where(eq(sourceImages.id, sourceImageId));
 }
 
-export async function softDeleteBenchmarks(db: DbOrTx, projectId: string): Promise<void> {
+/**
+ * Takes a project's reference scores off the comparison. `keepIdeaReferences` leaves the
+ * scores of the project's own idea references, which the topic's pictures do not replace.
+ */
+export async function softDeleteBenchmarks(db: DbOrTx, projectId: string, options: { keepIdeaReferences?: boolean } = {}): Promise<void> {
   await db
     .update(benchmarks)
     .set({ deletedAt: new Date(), updatedAt: new Date(), updatedBy: 'system' })
-    .where(and(eq(benchmarks.projectId, projectId), isNull(benchmarks.deletedAt)));
+    .where(and(eq(benchmarks.projectId, projectId), isNull(benchmarks.deletedAt), options.keepIdeaReferences ? ne(benchmarks.source, 'idea') : undefined));
 }
 
 export async function insertBenchmarks(db: DbOrTx, rows: Array<typeof benchmarks.$inferInsert>): Promise<void> {

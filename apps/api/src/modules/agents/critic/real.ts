@@ -48,12 +48,21 @@ export const criticAgent = defineAgent<z.infer<typeof inputSchema>, { evaluation
     const project = await describeProject(ctx);
     if (input.mode === 'score') {
       const rubric = await resolveProjectRubric(ctx.tx, ctx.project.standardId);
-      const benchmarks = await benchmarkImages(ctx);
+      const benchmarks = await benchmarkImages(ctx, { withIdeaReferences: true });
+      // The standards read from the user's idea references, on this same rubric version, as the bar to score against.
+      const bars = ctx.benchmarks
+        .filter((b) => b.source === 'idea' && !b.isSimulated && b.criteria && b.standardVersionId === rubric.standardVersionId)
+        .slice(0, 4)
+        .map((b) => `- "${b.label}": ${b.scoreTotal} of 100. ${(b.criteria ?? []).map((c) => `${c.id} ${c.score}${c.note ? ` (${c.note})` : ''}`).join('; ')}`);
+      const calibration =
+        bars.length > 0
+          ? `\n\nThe user chose these thumbnails of other videos as the bar to reach. The research agent scored them on this same rubric:\n${bars.join('\n')}\nUse them to calibrate: on a criterion where the design is at the same level as a reference, give a similar score; where it is clearly weaker, score it lower and say what the reference does that the design does not.`
+          : '';
       const answer = await getTextProvider().generate({
         purpose: 'critic.score',
         system: `${SYSTEM_BASE}\nYou are the critic agent. You score thumbnails honestly against a fixed rubric; a weak design must get a low score.`,
         images: [...images, ...benchmarks],
-        prompt: `${project}\n\nScore the design on every criterion of ${rubricName(rubric)}, using whole numbers from 0 to the criterion's max, and follow each criterion's guidance for this topic:\n${rubricText(rubric.criteria)}\n\nJudge readability on the phone-size picture. Compare with the reference pictures for "different" when there are any. Give each criterion one short reason in Vietnamese that names what you see, so the user knows what to fix. Return each criterion exactly once.`,
+        prompt: `${project}\n\nScore the design on every criterion of ${rubricName(rubric)}, using whole numbers from 0 to the criterion's max, and follow each criterion's guidance for this topic:\n${rubricText(rubric.criteria)}\n\nJudge readability on the phone-size picture. Compare with the reference pictures for "different" when there are any. Give each criterion one short reason in Vietnamese that names what you see, so the user knows what to fix. Return each criterion exactly once.${calibration}`,
         schema: scoreAnswer,
         effort: 'high',
       });

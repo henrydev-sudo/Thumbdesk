@@ -2,6 +2,7 @@ import {
   AGENT_META,
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
+  type Benchmark,
   type DesignDocument,
   type Layer,
   type TextLayer,
@@ -84,12 +85,27 @@ export async function describeProject(ctx: AgentContext): Promise<string> {
   ].join('\n');
 }
 
-/** Idea references reach agents as written notes only, never as pictures (docs/02 §7). */
+/**
+ * Idea references reach the agents that make the design as words only, never as pictures
+ * (docs/02 §7): the user's own note, and what the idea agent read in the picture.
+ */
 export async function describeIdeaNotes(ctx: AgentContext): Promise<string> {
   const refs = await listIdeaReferences(ctx.tx, ctx.project.id);
-  if (refs.length === 0) return 'Idea references: none.';
-  return `Idea references (notes written by the user about what to learn; you do not see the pictures and must not copy them):\n${refs
-    .map((r, i) => `${i + 1}. ${r.learnNote}`)
+  const lines = refs
+    .map((r) => {
+      const parts = [
+        r.learnNote.trim() ? `the user wants to learn: ${r.learnNote.trim()}` : '',
+        // A simulated reading was not taken from the picture, so it must not steer the design.
+        r.idea && !r.idea.isSimulated
+          ? `hook: ${r.idea.hook}; composition: ${r.idea.composition}; text style: ${r.idea.text}; colour: ${r.idea.color}; emotion: ${r.idea.emotion}; to apply to our video: ${r.idea.takeaways.join(' / ')}`
+          : '',
+      ].filter(Boolean);
+      return parts.length > 0 ? `${r.title ? `"${r.title}" — ` : ''}${parts.join('. ')}` : '';
+    })
+    .filter(Boolean);
+  if (lines.length === 0) return refs.length === 0 ? 'Idea references: none.' : 'Idea references: the user added some, but none has a note or a reading yet.';
+  return `Idea references (thumbnails of other videos the user chose to learn from, given to you as words only; use the ideas and never copy their pictures, people, logos or exact wording):\n${lines
+    .map((line, i) => `${i + 1}. ${line}`)
     .join('\n')}`;
 }
 
@@ -110,9 +126,16 @@ export async function designImages(doc: DesignDocument, ctx: AgentContext, what 
   };
 }
 
-/** Up to `limit` scored reference pictures, best first, with the real results the user entered. */
-export async function benchmarkImages(ctx: AgentContext, limit = 4): Promise<ProviderImage[]> {
-  const picked = [...ctx.benchmarks].sort((a, b) => (b.scoreTotal ?? 0) - (a.scoreTotal ?? 0)).slice(0, limit);
+/**
+ * Up to `limit` scored reference pictures, best first, with the real results the user entered.
+ * The project's idea references are left out unless `withIdeaReferences` is set: only the
+ * critic, which judges and does not design, looks at them (they come first, as the bar the
+ * user chose). Agents that make the design get idea references as words (describeIdeaNotes).
+ */
+export async function benchmarkImages(ctx: AgentContext, options: { limit?: number; withIdeaReferences?: boolean } = {}): Promise<ProviderImage[]> {
+  const usable = ctx.benchmarks.filter((b) => b.source !== 'idea' || options.withIdeaReferences);
+  const rank = (b: Benchmark) => (b.source === 'idea' ? 1000 : 0) + (b.scoreTotal ?? 0);
+  const picked = [...usable].sort((a, b) => rank(b) - rank(a)).slice(0, options.limit ?? 4);
   const out: ProviderImage[] = [];
   for (const b of picked) {
     const { row, data } = await readFileBytes(ctx.tx, ctx.storage, b.thumbnailFileId);
@@ -121,7 +144,7 @@ export async function benchmarkImages(ctx: AgentContext, limit = 4): Promise<Pro
       b.metricKind === 'views_multiple' && b.metricValueBp !== null ? `${(b.metricValueBp / 10000).toFixed(1)}× the channel's usual views` : null,
       b.viewCount !== null ? `${b.viewCount} views` : null,
     ].filter(Boolean);
-    const kind = b.source === 'standard' ? 'topic reference' : b.isSimulated ? 'made-up sample' : b.source === 'tubeiq' ? 'competitor' : 'our channel';
+    const kind = b.source === 'idea' ? 'thumbnail of another video the user chose as the bar to reach' : b.source === 'standard' ? 'topic reference' : b.isSimulated ? 'made-up sample' : b.source === 'tubeiq' ? 'competitor' : 'our channel';
     const mediaType = row.mimeType === 'image/jpeg' || row.mimeType === 'image/webp' ? row.mimeType : 'image/png';
     out.push({ caption: `Reference (${kind}) "${b.label}"${results.length > 0 ? `, ${results.join(', ')}` : ''}:`, mediaType, data });
   }

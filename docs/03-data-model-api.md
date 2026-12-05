@@ -63,7 +63,7 @@ type DesignDocument = { width: 1280; height: 720; layers: Layer[] }; // layers[0
 | `files` | `storage_key`, `mime_type`, `byte_size`, `sha256`, `width`, `height` | Mọi file nhị phân. Không sửa, không ghi đè |
 | `source_images` | `project_id`, `file_id`, `layer_kind` (`character` \| `background` \| `prop`), `original_file_name`, `cutout_file_id`, `mask_file_id` | Ảnh gốc và kết quả tách nền |
 | `benchmarks` | `project_id`, `source` (`standard`; `tubeiq` \| `own_channel` là dòng cũ), `label`, `thumbnail_file_id`, `metric_kind` (`views_multiple` \| `ctr`, null khi chưa nhập), `metric_value_bp`, `score_total`, `criteria` (jsonb: điểm từng tiêu chí), `standard_version_id`, `standard_reference_id`, `channel_title`, `view_count`, `is_simulated` | Ảnh tham chiếu của chủ đề đã được chấm cho dự án. Chỉ số lưu dạng số nguyên phần vạn. `is_simulated` đánh dấu điểm của agent giả |
-| `idea_references` | `project_id`, `file_id`, `learn_note` (bắt buộc) | Mẫu ý tưởng |
+| `idea_references` | `project_id`, `file_id`, `learn_note` (có thể trống), `youtube_video_id`, `title`, `channel_title`, `idea` (jsonb: bảng ý tưởng Idea agent đọc) | Mẫu ý tưởng. Điểm theo 8 tiêu chí nằm ở `benchmarks` (`source = 'idea'`, `idea_reference_id`) |
 | `design_options` | `project_id`, `label` (`A` \| `B` \| `C`), `document` (jsonb), `document_version` | Ba phương án |
 | `design_events` | `option_id`, `seq`, `actor_type` (`user` \| `agent`), `actor_user_id`, `agent_id`, `action`, `summary`, `patch` (jsonb), `approved_by`, `prev_hash`, `hash` | Chỉ thêm, không sửa, không xoá |
 | `agent_runs` | `project_id`, `agent_id`, `status` (`idle` \| `running` \| `done` \| `failed`), `input` (jsonb), `output` (jsonb), `proposal` (jsonb), `decision` (`kept` \| `discarded`), `decided_by`, `error_message`, `started_at`, `finished_at` | Mỗi lần agent chạy |
@@ -94,7 +94,7 @@ qua Zod. Tiền tố `/api`.
 | PATCH | `/projects/:id` | Sửa mô tả, tiêu đề, video, `standardId` (đổi chủ đề: xoá điểm ảnh tham chiếu cũ, bỏ duyệt nếu đã duyệt, ghi lịch sử) |
 | POST | `/projects/:id/source-images` | Tải ảnh gốc (multipart), tham số `layerKind` |
 | DELETE | `/source-images/:id` | Gỡ ảnh khỏi dự án (xoá mềm, file gốc vẫn giữ) |
-| POST | `/projects/:id/idea-references` | Thêm mẫu ý tưởng, bắt buộc `learnNote` |
+| POST | `/projects/:id/idea-references` | Thêm mẫu ý tưởng: `{ fileId }` (ảnh đã tải lên) hoặc `{ url }` (link YouTube, máy chủ tự lấy thumbnail), `learnNote` không bắt buộc |
 | GET | `/projects/:id/benchmarks` | Ảnh tham chiếu đã chấm của dự án |
 
 **Bộ tiêu chuẩn theo chủ đề**

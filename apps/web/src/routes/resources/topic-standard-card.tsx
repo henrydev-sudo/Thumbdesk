@@ -71,10 +71,10 @@ export function TopicStandardCard({ bundle, onResearch, isResearching, canRun }:
   const update = useUpdateProject(projectId);
   const standard = bundle.standard;
   const references = standard?.references ?? [];
-  const scoreOf = new Map(bundle.benchmarks.filter((b) => standard && b.standardVersionId === standard.versionId).map((b) => [b.standardReferenceId, b]));
+  const scoreOf = new Map(bundle.benchmarks.filter((b) => standard && b.source === 'standard' && b.standardVersionId === standard.versionId).map((b) => [b.standardReferenceId, b]));
   const unscored = references.filter((r) => !scoreOf.has(r.id)).length;
   const isSimulated = [...scoreOf.values()].some((b) => b.isSimulated);
-  const earlier = standard ? [] : bundle.benchmarks.filter((b) => b.source !== 'standard');
+  const earlier = standard ? [] : bundle.benchmarks.filter((b) => b.source !== 'standard' && b.source !== 'idea');
   const options = standards.data ?? [];
   const isChosenListed = !standard || options.some((s) => s.id === standard.id);
 

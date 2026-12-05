@@ -47,9 +47,11 @@ export function useRemoveIdeaReference(projectId: string) {
 export function useAddIdeaReference(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ file, learnNote }: { file: File; learnNote: string }) => {
-      const uploaded = await uploadBinary<{ id: string }>('/files?kind=image', file);
-      return api.post<IdeaReference>(`/projects/${projectId}/idea-references`, { fileId: uploaded.id, learnNote });
+    /** A picture the user uploads, or a YouTube link whose thumbnail the server fetches. */
+    mutationFn: async (input: { file: File; learnNote: string } | { url: string; learnNote: string }) => {
+      if ('url' in input) return api.post<IdeaReference>(`/projects/${projectId}/idea-references`, input);
+      const uploaded = await uploadBinary<{ id: string }>('/files?kind=image', input.file);
+      return api.post<IdeaReference>(`/projects/${projectId}/idea-references`, { fileId: uploaded.id, learnNote: input.learnNote });
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: keys.project(projectId) }),
   });

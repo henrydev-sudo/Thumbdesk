@@ -46,8 +46,18 @@ Bốn thẻ, xếp lưới 2 × 2, cột phải là đội agent của bước n
    agent chấm, kênh, lượt xem, CTR nếu đã nhập. Nút "Score references" / "Score again" chạy
    Research agent. Không chọn chủ đề thì chấm bằng bộ tiêu chí mặc định v1, không có ảnh
    tham chiếu. Đổi chủ đề thì điểm cũ hết hiệu lực; dự án đã duyệt phải chấm và duyệt lại.
-4. **Idea references.** Thumbnail mẫu để học ý tưởng. Mỗi mẫu bắt buộc có một dòng ghi
-   "học điều gì" (bố cục, kiểu chữ, màu). AI không được sao chép hình ảnh của mẫu.
+4. **Idea references.** Thumbnail mẫu để học ý tưởng, tối đa 12 mẫu. Thêm mẫu bằng một
+   trong hai cách: dán link video YouTube (ThumbDesk tự lấy thumbnail, tên video và tên
+   kênh) hoặc tải ảnh thumbnail lên. Dòng "học điều gì" không bắt buộc. Chọn một mẫu thì
+   hiện hai bảng, mỗi bảng có nút cho agent AI làm việc:
+   - **Idea from this thumbnail** (nút "Read idea with AI", Idea agent): hook, bố cục, kiểu
+     chữ, màu và ánh sáng, cảm xúc, và những điều áp dụng cho video của mình.
+   - **Standard of this thumbnail** (nút "Score standard with AI", Research agent): điểm của
+     mẫu theo 8 tiêu chí của chủ đề (hoặc bộ mặc định), mỗi tiêu chí một câu nói mẫu làm
+     gì, và tổng điểm. Bảng này là mốc so sánh ở màn Evaluate và Critic agent đọc nó khi
+     chấm thiết kế.
+   AI học ý tưởng, không sao chép hình ảnh của mẫu: các agent dựng thiết kế chỉ nhận phần
+   chữ. "Create with AI" tự đọc ý tưởng của tối đa 4 mẫu chưa đọc trước khi dựng phương án.
 
 **Đội agent bước này:** Brief, Cutout, Research, Idea. Mỗi agent là một thẻ có trạng thái
 (Ready, Working, Done), một dòng mô tả việc hoặc kết quả, và nút Run / Run again.
@@ -72,7 +82,8 @@ duyệt; phương án cũ hơn vẫn được lưu. Một dự án có tối đa
 **Nghiệm thu:**
 - Không bấm được "Create with AI" khi chưa có mô tả hoặc chưa có ảnh nào.
 - Sau khi tải lên, ảnh gốc có sha256 và thời điểm tải trong cơ sở dữ liệu.
-- Mẫu ý tưởng không có dòng "học điều gì" thì không lưu được.
+- Dán link YouTube thì mẫu có ảnh thumbnail, tên video và tên kênh; link không phải YouTube bị từ chối kèm lý do.
+- Bảng Idea và bảng Standard ghi rõ agent nào lập; kết quả giả lập có nhãn Simulated và không được dùng.
 
 ## 3a. Trang Standards (ngoài bốn màn)
 

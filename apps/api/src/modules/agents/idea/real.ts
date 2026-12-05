@@ -16,6 +16,7 @@ import {
 import { buildDocumentFromPlan, mainText } from '../shared/design-helpers.js';
 import { editableLayer, hexOrUndefined, limitWords } from '../shared/patch-guards.js';
 import { insertOptionRound, nextOptionRound } from './create-options.js';
+import { readIdeaWithModel, readReferenceId, requireReference, storeIdea, type ReadIdea } from './read-reference.js';
 
 /** The model always plans one round as A, B and C; the app gives the options their real labels. */
 const PLAN_SLOTS = ['A', 'B', 'C'] as const;
@@ -42,6 +43,7 @@ const directionAnswer = z4.object({
 });
 
 type Prepared =
+  | { step: 'learn'; ideaReferenceId: string; idea: ReadIdea }
   | { step: 'create'; documents: DesignDocument[]; recommendedIndex: number; why: string }
   | { step: 'direction'; patch: DocumentPatch | null; note: string };
 
@@ -53,7 +55,9 @@ function describePhotos(sources: SourceImage[]): string {
  * Real idea agent. Step 1: a model plans three different options (words, colours, photos,
  * side) and the code lays them out. Running step 1 again adds three more options that
  * differ from the ones already made; the earlier ones are kept. Step 2: proposes a different direction for the open
- * option. Idea references reach it as notes only (docs/02 §7).
+ * option. Idea references reach both steps as words only (docs/02 §7). With
+ * `{ mode: 'learn', ideaReferenceId }` it reads one reference thumbnail and writes its ideas
+ * down as those words.
  */
 export const ideaAgent = defineAgent<Record<string, unknown>, { optionIds?: string[] }, Prepared>({
   id: 'idea',
@@ -61,6 +65,8 @@ export const ideaAgent = defineAgent<Record<string, unknown>, { optionIds?: stri
   inputSchema: z.object({ request: z.string().optional() }).passthrough(),
   outputSchema: z.object({ optionIds: z.array(z.string()).optional() }),
   async prepare(input, ctx) {
+    const ideaReferenceId = readReferenceId(input);
+    if (ideaReferenceId) return { step: 'learn', ideaReferenceId, idea: await readIdeaWithModel(ctx, await requireReference(ctx, ideaReferenceId)) };
     const project = await describeProject(ctx);
     const notes = await describeIdeaNotes(ctx);
     const benchmarks = await benchmarkImages(ctx);
@@ -131,6 +137,7 @@ export const ideaAgent = defineAgent<Record<string, unknown>, { optionIds?: stri
     return { step: 'direction', patch: patch.length > 0 ? patch : null, note: answer.note.trim() };
   },
   async run(_input, ctx, prepared) {
+    if (prepared.step === 'learn') return storeIdea(ctx, prepared.ideaReferenceId, prepared.idea, false);
     if (prepared.step === 'create') {
       // The labels are taken here, inside the transaction that stores the options.
       const round = await nextOptionRound(ctx);

@@ -1,21 +1,27 @@
-import { uuidv7, type IdeaReference, type LayerKind, type SourceImage } from '@thumbdesk/shared';
+import { ideaReferenceLabel, parseYoutubeVideoId, uuidv7, youtubeWatchUrl, type IdeaReference, type LayerKind, type SourceImage } from '@thumbdesk/shared';
 import { db } from '../../db/client.js';
 import { storage } from '../../deps.js';
 import { env } from '../../env.js';
 import { AppError, notFound } from '../../lib/app-error.js';
+import { fetchYoutubeThumbnail } from '../../lib/youtube-thumbnail.js';
 import { findFile } from '../files/files.queries.js';
 import { saveImage } from '../files/files.service.js';
 import { appendEvent } from '../history/history.service.js';
-import { listSourceImages, requireProject } from '../projects/projects.service.js';
+import { listSourceImages, requireProject, toIdeaReference } from '../projects/projects.service.js';
 import {
+  countIdeaReferences,
   countZoneImages,
   findIdeaReference,
+  findIdeaReferenceByVideo,
+  softDeleteIdeaBenchmarks,
   findSourceImage,
   insertIdeaReference,
   insertSourceImage,
   softDeleteIdeaReference,
   softDeleteSourceImage,
 } from './resources.queries.js';
+
+const MAX_IDEA_REFERENCES = 12;
 
 const ZONE_LABEL: Record<LayerKind, string> = { character: 'Character', background: 'Background', prop: 'Props' };
 
@@ -76,28 +82,50 @@ export async function removeSourceImage(sourceImageId: string, userId: string): 
   });
 }
 
-export async function addIdeaReference(input: { projectId: string; userId: string; fileId: string; learnNote: string }): Promise<IdeaReference> {
+/**
+ * Adds a thumbnail to learn from: an uploaded picture, or a YouTube link whose public
+ * thumbnail the server fetches. The picture is stored as a file like any other (sha256,
+ * never overwritten). The note is the user's own and may be empty.
+ */
+export async function addIdeaReference(input: { projectId: string; userId: string; fileId?: string; url?: string; learnNote: string }): Promise<IdeaReference> {
   await requireProject(db, input.projectId);
-  const file = await findFile(db, input.fileId);
-  if (!file) throw notFound('File');
+  if ((await countIdeaReferences(db, input.projectId)) >= MAX_IDEA_REFERENCES) {
+    throw new AppError('ZONE_FULL', `Mỗi thumbnail có tối đa ${MAX_IDEA_REFERENCES} mẫu ý tưởng. Bạn gỡ bớt mẫu cũ rồi thêm.`);
+  }
+  let video: { id: string; data: Buffer; title: string | null; channelTitle: string | null } | null = null;
+  if (input.url !== undefined) {
+    const videoId = parseYoutubeVideoId(input.url);
+    if (!videoId) throw new AppError('VALIDATION_FAILED', 'Link này không phải link video YouTube. Bạn dán link dạng youtube.com/watch?v=… hoặc youtu.be/…');
+    if (await findIdeaReferenceByVideo(db, input.projectId, videoId)) throw new AppError('CONFLICT', 'Video này đã có trong danh sách mẫu.');
+    // The network call happens before the transaction opens.
+    video = { id: videoId, ...(await fetchYoutubeThumbnail(videoId)) };
+  } else {
+    const file = input.fileId ? await findFile(db, input.fileId) : undefined;
+    if (!file) throw notFound('File');
+  }
   const row = await db.transaction(async (tx) => {
+    const fileId = video ? (await saveImage(tx, storage, video.data, input.userId)).id : (input.fileId as string);
     const inserted = await insertIdeaReference(tx, {
       id: uuidv7(),
       projectId: input.projectId,
-      fileId: input.fileId,
+      fileId,
       learnNote: input.learnNote,
+      youtubeVideoId: video?.id ?? null,
+      title: video?.title ?? null,
+      channelTitle: video?.channelTitle ?? null,
       updatedBy: input.userId,
     });
+    const from = video ? ` from YouTube (${youtubeWatchUrl(video.id)}${video.channelTitle ? `, channel ${video.channelTitle}` : ''})` : ' (uploaded picture)';
     await appendEvent(tx, {
       projectId: input.projectId,
       actorType: 'user',
       actorUserId: input.userId,
       action: 'idea_reference_added',
-      summary: `Added an idea reference: ${input.learnNote}`,
+      summary: `Added an idea reference${from}: ${ideaReferenceLabel(inserted)}`.slice(0, 400),
     });
     return inserted;
   });
-  return { id: row.id, fileId: row.fileId, learnNote: row.learnNote, createdAt: row.createdAt.toISOString() };
+  return toIdeaReference(row);
 }
 
 /** Takes the reference off the project, so agents no longer read its note. The stored picture stays (soft delete). */
@@ -107,12 +135,14 @@ export async function removeIdeaReference(ideaReferenceId: string, userId: strin
   await requireProject(db, row.projectId);
   await db.transaction(async (tx) => {
     await softDeleteIdeaReference(tx, ideaReferenceId, userId);
+    // Its scores leave the comparison with it.
+    await softDeleteIdeaBenchmarks(tx, ideaReferenceId);
     await appendEvent(tx, {
       projectId: row.projectId,
       actorType: 'user',
       actorUserId: userId,
       action: 'idea_reference_removed',
-      summary: `Removed an idea reference: ${row.learnNote} (picture kept)`,
+      summary: `Removed an idea reference: ${ideaReferenceLabel(row)} (picture kept)`,
     });
   });
 }

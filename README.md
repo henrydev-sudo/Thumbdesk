@@ -93,7 +93,7 @@ pnpm build
 |---|---|---|
 | brief, idea, layout, text, retouch, color, critic, chat router | Claude (text and vision) | `ANTHROPIC_API_KEY`, `CLAUDE_MODEL` |
 | cutout | fal.ai background removal (`FAL_CUTOUT_MODEL`); step-by-step setup in `docs/guide-fal-cutout.md`, check the key with `pnpm check:fal` | `FAL_KEY` |
-| research | Claude (vision) scores the topic standard's reference pictures on the same criteria | `ANTHROPIC_API_KEY`, `CLAUDE_MODEL` |
+| research | Claude (vision) scores the topic standard's reference pictures, and one idea reference at a time with a note per criterion, on the same criteria | `ANTHROPIC_API_KEY`, `CLAUDE_MODEL` |
 | test | YouTube test: real, run by you in YouTube Studio. Take turns: not yet, waits for the Google OAuth decision | — |
 
 Turn them on in `.env`, e.g. `REAL_AGENTS=brief,critic,chat` or `REAL_AGENTS=all`. The API
@@ -109,7 +109,12 @@ How a real agent works (`apps/api/src/modules/agents/<agent>/real.ts`):
   (layer ids exist and are unlocked, colours are hex, word limit from the brief, positions and
   sizes clamped) and builds the patch, which the user then keeps or discards.
 - `run` writes inside the transaction and fails if the design changed while the model worked.
-- Idea references reach models as the user's written notes only, never as pictures.
+- Idea references (a thumbnail the user uploads, or the one fetched from a YouTube link) are
+  read by two agents on request: the idea agent writes what the picture does (hook,
+  composition, text, colour, emotion, what to apply), and the research agent scores it on the
+  project's rubric with a note per criterion. The agents that make the design get the user's
+  note and that reading as words only, never the picture; only the critic sees the picture,
+  as the bar the user chose.
 
 Tests use stub providers (`src/test/real-agents.test.ts`); no test calls a model.
 

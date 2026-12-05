@@ -213,7 +213,9 @@ test('create team: brief, cutout and three options from model answers', async ()
   // Idea references reach the model as notes, never as pictures.
   const ideaRequest = requests.find((r) => r.purpose === 'idea.create');
   assert.ok(ideaRequest?.prompt.includes('Học bố cục: mặt trái, xe phải'));
-  for (const r of requests) for (const image of r.images ?? []) assert.notEqual(sha(image.data), sha(ideaRefBytes), `${r.purpose} saw an idea reference picture`);
+  // Only the reading step looks at the picture; a failed reading (no stub answer here) did not stop the team.
+  for (const r of requests) for (const image of r.images ?? []) if (r.purpose !== 'idea.learn') assert.notEqual(sha(image.data), sha(ideaRefBytes), `${r.purpose} saw an idea reference picture`);
+  assert.equal(requests.filter((r) => r.purpose === 'idea.learn').length, 1, 'the create team tried to read the unread reference');
 });
 
 test('research: the topic reference pictures are scored on its criteria, a failed run keeps the old scores', async () => {

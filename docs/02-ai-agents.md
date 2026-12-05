@@ -101,8 +101,14 @@ giả bằng agent thật mà không đổi giao diện.
 
 ## 7. Ràng buộc
 
-- Agent `idea` và `layout` nhận mẫu ý tưởng dưới dạng ghi chú "học điều gì" và mô tả,
-  không ghép hình ảnh của mẫu vào thiết kế.
+- Mẫu ý tưởng đến các agent dựng thiết kế (`idea`, `layout`, `text`, `color`) chỉ dưới
+  dạng chữ: ghi chú "học điều gì" của người dùng và bảng ý tưởng Idea agent đã đọc. Hình
+  ảnh của mẫu không được ghép vào thiết kế. Hai chỗ duy nhất một mô hình nhìn ảnh mẫu:
+  Idea agent ở chế độ đọc mẫu (`{ mode: 'learn', ideaReferenceId }`, kết quả là chữ, lưu ở
+  `idea_references.idea`), và các agent chấm điểm: Research agent
+  (`{ mode: 'idea_reference', ideaReferenceId }`, lưu thành một dòng `benchmarks` có
+  `source = 'idea'` kèm nhận xét từng tiêu chí) và Critic agent khi so thiết kế với mẫu.
+  Bảng ý tưởng giả lập không được đưa cho agent nào.
 - Agent `cutout` không sửa ảnh gốc; kết quả là file mới trỏ về ảnh gốc. Ảnh PNG hoặc WebP
   người dùng tải lên đã có nền trong suốt (từ 10% điểm ảnh trong suốt) được dùng nguyên làm
   ảnh cắt nền, ghi `cutoutMethod = 'user'` ("Your cut-out"), không gửi cho mô hình. Agent giả

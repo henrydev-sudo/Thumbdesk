@@ -23,7 +23,7 @@ import { AppError, notFound } from '../../lib/app-error.js';
 import { commitPatch } from '../design/design.service.js';
 import { findOption } from '../design/design.queries.js';
 import { appendEvent } from '../history/history.service.js';
-import { listBenchmarks, listSourceImages, requireProject } from '../projects/projects.service.js';
+import { listBenchmarks, listIdeaReferences, listSourceImages, requireProject } from '../projects/projects.service.js';
 import { findLatestEvaluationForVersion } from '../evaluations/evaluations.queries.js';
 import { AgentFailure, type AgentContext } from './agent-types.js';
 import {
@@ -73,6 +73,7 @@ export function toRunDto(row: AgentRunRow): AgentRun {
     proposal: row.proposal ?? null,
     decision: row.decision,
     errorMessage: row.errorMessage,
+    ideaReferenceId: typeof row.input?.ideaReferenceId === 'string' ? row.input.ideaReferenceId : null,
     startedAt: iso(row.startedAt),
     finishedAt: iso(row.finishedAt),
   };
@@ -269,7 +270,11 @@ export async function startAgentRun(input: {
   return toRunDto(run);
 }
 
-type TeamStep = { agentId: AgentId; input: Record<string, unknown> };
+/** `isOptional`: the team goes on when this step fails; its run shows the error. */
+type TeamStep = { agentId: AgentId; input: Record<string, unknown>; isOptional?: boolean };
+
+/** Idea references the create team reads by itself, so a link added without a note still counts. */
+const MAX_TEAM_READINGS = 4;
 
 /** The weak criteria one agent can fix, as lines the agent reads: label, score, the critic's reason. */
 function critiqueFor(criteria: ReadonlyArray<{ label: string; score: number; max: number; reason: string; fixAgent: AgentId | null }>, agentId: AgentId): string {
@@ -302,7 +307,7 @@ async function executeTeam(teamRunId: string, steps: TeamStep[], optionId: strin
       await updateTeamRun(db, teamRunId, { status: 'failed', currentAgentId: null, errorMessage: 'Bạn đã dừng đội agent. Thiết kế không đổi.', finishedAt: new Date(), updatedBy: 'system' });
       return;
     }
-    if (result.status === 'failed' && OPTIONAL_TEAM_STEPS.includes(step.agentId)) continue;
+    if (result.status === 'failed' && (step.isOptional || OPTIONAL_TEAM_STEPS.includes(step.agentId))) continue;
     if (result.status === 'failed') {
       await updateTeamRun(db, teamRunId, {
         status: 'failed',
@@ -367,7 +372,12 @@ export async function startTeamRun(input: { projectId: string; team: TeamId; opt
     if (project.selectedOptionId === null && !images.some((image) => image.layerKind === 'background')) {
       throw new AppError('VALIDATION_FAILED', 'Cần ít nhất một ảnh ở vùng Background để AI dựng phương án. Bạn thêm ảnh nền rồi bấm lại.');
     }
-    steps = TEAMS.create.map((agentId) => ({ agentId, input: {} }));
+    // Before the idea agent makes options it reads the references nobody has read yet.
+    const unread = (await listIdeaReferences(db, input.projectId)).filter((r) => !r.idea).slice(0, MAX_TEAM_READINGS);
+    steps = TEAMS.create.flatMap((agentId): TeamStep[] => [
+      ...(agentId === 'idea' ? unread.map((r): TeamStep => ({ agentId: 'idea', input: { mode: 'learn', ideaReferenceId: r.id }, isOptional: true })) : []),
+      { agentId, input: {} },
+    ]);
   } else {
     optionId = await resolveOptionId(input.projectId, 'text', input.optionId);
     if (!optionId) throw new AppError('VALIDATION_FAILED', 'Chưa chọn phương án.');

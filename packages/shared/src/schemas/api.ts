@@ -81,7 +81,8 @@ export const criterionIdSchema = z.enum(CRITERION_IDS);
  */
 export const benchmarkSchema = z.object({
   id,
-  source: z.enum(['standard', 'tubeiq', 'own_channel']),
+  /** 'idea' is one of the project's idea references, scored on the project's criteria. */
+  source: z.enum(['standard', 'idea', 'tubeiq', 'own_channel']),
   label: z.string(),
   thumbnailFileId: id,
   /** The real result, when known. Null when the user entered none. */
@@ -91,11 +92,13 @@ export const benchmarkSchema = z.object({
   scoreTotal: z.number().int().nullable(),
   rubricVersion: z.number().int().nullable(),
   /** Score per criterion, for the per-criterion comparison; null on older rows. */
-  criteria: z.array(z.object({ id: criterionIdSchema, score: z.number().int() })).nullable(),
+  criteria: z.array(z.object({ id: criterionIdSchema, score: z.number().int(), /** What the picture does on this criterion (idea references). */ note: z.string().optional() })).nullable(),
   /** The topic standard version the score used, and the reference it came from. */
   standardVersionId: z.string().nullable(),
   standardReferenceId: z.string().nullable(),
-  /** The video on YouTube, for benchmarks read from TubeIQ. */
+  /** The idea reference this score belongs to (source 'idea'). */
+  ideaReferenceId: z.string().nullable(),
+  /** The video on YouTube, when the picture is a video's thumbnail. */
   youtubeVideoId: z.string().nullable(),
   channelTitle: z.string().nullable(),
   viewCount: z.number().int().nonnegative().nullable(),
@@ -155,8 +158,42 @@ export type Standard = z.infer<typeof standardSchema>;
 export const standardSummarySchema = z.object({ id, name: z.string(), version: z.number().int(), referenceCount: z.number().int(), updatedAt: isoDate });
 export type StandardSummary = z.infer<typeof standardSummarySchema>;
 
-export const ideaReferenceSchema = z.object({ id, fileId: id, learnNote: z.string(), createdAt: isoDate });
+/**
+ * What the idea agent read in a reference thumbnail: ideas in words, to learn from and not
+ * to copy. Design agents get this text, never the picture.
+ */
+export const referenceIdeaSchema = z.object({
+  hook: z.string(),
+  composition: z.string(),
+  text: z.string(),
+  color: z.string(),
+  emotion: z.string(),
+  /** What to take from it for this video. */
+  takeaways: z.array(z.string()),
+  /** Made up by the simulated agent, not read from the picture. */
+  isSimulated: z.boolean(),
+  readAt: isoDate,
+});
+export type ReferenceIdea = z.infer<typeof referenceIdeaSchema>;
+
+export const ideaReferenceSchema = z.object({
+  id,
+  fileId: id,
+  /** The user's own note on what to learn; may be empty when the idea agent reads the picture. */
+  learnNote: z.string(),
+  /** Set when the thumbnail was fetched from a YouTube link. */
+  youtubeVideoId: z.string().nullable(),
+  title: z.string().nullable(),
+  channelTitle: z.string().nullable(),
+  idea: referenceIdeaSchema.nullable(),
+  createdAt: isoDate,
+});
 export type IdeaReference = z.infer<typeof ideaReferenceSchema>;
+
+/** How a reference is named in lists, history and prompts. */
+export function ideaReferenceLabel(reference: { title: string | null; learnNote: string; youtubeVideoId: string | null }): string {
+  return reference.title?.trim() || reference.learnNote.trim() || (reference.youtubeVideoId ? `YouTube video ${reference.youtubeVideoId}` : 'Uploaded thumbnail');
+}
 
 export const optionLabelSchema = z.enum(OPTION_LABELS);
 export type OptionLabel = z.infer<typeof optionLabelSchema>;
@@ -214,6 +251,8 @@ export const agentRunSchema = z.object({
   proposal: proposalSchema.nullable(),
   decision: z.enum(['kept', 'discarded']).nullable(),
   errorMessage: z.string().nullable(),
+  /** The idea reference the run read or scored, when it was about one. */
+  ideaReferenceId: z.string().nullable(),
   startedAt: isoDate.nullable(),
   finishedAt: isoDate.nullable(),
 });
@@ -440,10 +479,14 @@ export const addStandardReferenceRequestSchema = z.object({
 
 export const updateStandardReferenceRequestSchema = z.object(referenceFields).partial();
 
-export const createIdeaReferenceRequestSchema = z.object({
-  fileId: id,
-  learnNote: z.string().trim().min(3, 'Ghi rõ học điều gì từ mẫu này').max(200),
-});
+/** One of `fileId` (an uploaded thumbnail) or `url` (a YouTube link; the server fetches its thumbnail). */
+export const createIdeaReferenceRequestSchema = z
+  .object({
+    fileId: id.optional(),
+    url: z.string().trim().min(1).max(500).optional(),
+    learnNote: z.string().trim().max(200).default(''),
+  })
+  .refine((v) => Boolean(v.fileId) !== Boolean(v.url), { message: 'Gửi một ảnh hoặc một link YouTube' });
 
 export const runAgentRequestSchema = z.object({
   agentId: activeAgentIdSchema,

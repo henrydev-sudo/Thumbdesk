@@ -218,6 +218,7 @@ export async function listBenchmarks(dbx: DbOrTx, projectId: string): Promise<Be
     criteria: b.criteria,
     standardVersionId: b.standardVersionId,
     standardReferenceId: b.standardReferenceId,
+    ideaReferenceId: b.ideaReferenceId,
     youtubeVideoId: b.youtubeVideoId,
     channelTitle: b.channelTitle,
     viewCount: b.viewCount,
@@ -225,9 +226,22 @@ export async function listBenchmarks(dbx: DbOrTx, projectId: string): Promise<Be
   }));
 }
 
+export function toIdeaReference(row: Awaited<ReturnType<typeof findIdeaReferences>>[number]): IdeaReference {
+  return {
+    id: row.id,
+    fileId: row.fileId,
+    learnNote: row.learnNote,
+    youtubeVideoId: row.youtubeVideoId,
+    title: row.title,
+    channelTitle: row.channelTitle,
+    idea: row.idea ?? null,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
 export async function listIdeaReferences(dbx: DbOrTx, projectId: string): Promise<IdeaReference[]> {
   const rows = await findIdeaReferences(dbx, projectId);
-  return rows.map((r) => ({ id: r.id, fileId: r.fileId, learnNote: r.learnNote, createdAt: r.createdAt.toISOString() }));
+  return rows.map(toIdeaReference);
 }
 
 export async function listUsers(dbx: DbOrTx): Promise<User[]> {

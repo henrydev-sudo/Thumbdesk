@@ -99,8 +99,14 @@ export function ResourcesPage({ bundle }: { bundle: ProjectBundle }) {
         <div className="grid grid-cols-2 gap-4">
           <DescribeCard bundle={bundle} draft={draft} onDraft={setDraft} />
           <SourceImagesCard bundle={bundle} disabled={isBusy} />
-          <TopicStandardCard bundle={bundle} onResearch={() => void run('research')} isResearching={state?.runningAgentId === 'research'} canRun={!isBusy} />
-          <IdeaReferencesCard bundle={bundle} disabled={isBusy} />
+          <TopicStandardCard bundle={bundle} onResearch={() => void run('research')} isResearching={state?.runningAgentId === 'research' && !latestRun(state, 'research')?.ideaReferenceId} canRun={!isBusy} />
+          <IdeaReferencesCard
+            bundle={bundle}
+            state={state}
+            disabled={isBusy}
+            onReadIdea={(ideaReferenceId) => runAgent.mutate({ agentId: 'idea', input: { mode: 'learn', ideaReferenceId } })}
+            onScoreStandard={(ideaReferenceId) => runAgent.mutate({ agentId: 'research', input: { mode: 'idea_reference', ideaReferenceId } })}
+          />
         </div>
       </div>
       <aside className="scrollbar-thin flex w-[320px] shrink-0 flex-col gap-3 overflow-y-auto border-l border-border bg-surface/40 p-4" aria-label="AI team for this step">

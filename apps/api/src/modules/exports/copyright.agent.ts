@@ -4,6 +4,7 @@ import {
   AGENT_META,
   OWNER_NAME,
   slugify,
+  youtubeWatchUrl,
   type AgentId,
   type Manifest,
 } from '@thumbdesk/shared';
@@ -166,11 +167,16 @@ export const copyrightAgent = defineAgent({
     if (selected.has('reference')) {
       const pdf = await renderPdf({ title: 'Reference note', subject: project.fileName }, (w) => {
         w.title('Reference note');
-        w.paragraph(`Các thumbnail mẫu dưới đây chỉ dùng để học ý tưởng. AI nhận ghi chú "học điều gì" bằng chữ, không nhận và không ghép hình ảnh của mẫu vào thiết kế.`);
+        w.paragraph(`Các thumbnail mẫu dưới đây chỉ dùng để học ý tưởng. Idea agent đọc mẫu và ghi ý tưởng lại bằng chữ; các agent dựng thiết kế chỉ nhận phần chữ đó và ghi chú của người dùng. Không hình ảnh nào của mẫu được ghép vào thiết kế.`);
         w.table(
-          ['#', 'Học điều gì', 'Thêm lúc'],
-          references.map((r, i) => [String(i + 1), r.learnNote, fmt(r.createdAt)]),
-          [28, 340, 131],
+          ['#', 'Mẫu', 'Học điều gì', 'Thêm lúc'],
+          references.map((r, i) => [
+            String(i + 1),
+            r.youtubeVideoId ? `${r.title ?? 'Video YouTube'}${r.channelTitle ? ` · ${r.channelTitle}` : ''} · ${youtubeWatchUrl(r.youtubeVideoId)}` : 'Ảnh người dùng tải lên',
+            [r.learnNote, r.idea && !r.idea.isSimulated ? r.idea.takeaways.join(' ') : ''].filter(Boolean).join(' · ') || 'Chưa ghi',
+            fmt(r.createdAt),
+          ]),
+          [24, 170, 205, 100],
         );
         if (references.length === 0) w.muted('Dự án không dùng thumbnail mẫu nào.');
         w.heading('Thumbnail đối chiếu');

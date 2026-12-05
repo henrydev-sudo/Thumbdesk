@@ -10,6 +10,7 @@ import { Banner } from '@/components/ui/feedback';
 import { StatusDot } from '@/components/ui/status';
 import { failedWork, pendingProposal } from '@/data/pending-proposal';
 import { ProposalCard } from '@/components/proposal-card';
+import { StopAgentsButton } from '@/components/stop-agents-button';
 import { useChat } from './useDesignEditor';
 
 const CHIPS = ['Bigger face', 'New wording', 'Make it brighter', 'Swap sides'];
@@ -90,10 +91,13 @@ export function AiTeamPanel({
         {pending ? (
           <ProposalCard projectId={projectId} pending={pending} document={doc} version={version} />
         ) : isWorking ? (
-          <p className="flex items-center gap-2 text-xs text-text-2">
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" aria-hidden />
-            {team?.status === 'running' && team.currentAgentId ? `${AGENT_META[team.currentAgentId].label} đang làm (cả đội: ${team.runIds.length}/4)…` : `${runningLabel ?? 'Agent'} đang làm việc trên canvas…`}
-          </p>
+          <div className="space-y-2">
+            <p className="flex items-center gap-2 text-xs text-text-2">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" aria-hidden />
+              {team?.status === 'running' && team.currentAgentId ? `${AGENT_META[team.currentAgentId].label} đang làm (cả đội: ${team.runIds.length}/4)…` : `${runningLabel ?? 'Agent'} đang làm việc trên canvas…`}
+            </p>
+            <StopAgentsButton projectId={projectId} />
+          </div>
         ) : failed ? (
           <div className="space-y-2">
             <p className="text-sm font-medium text-danger">{failed.agentId ? AGENT_META[failed.agentId].label : 'AI team'} · Failed</p>

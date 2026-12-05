@@ -9,6 +9,7 @@ import { formatDateTime } from '@/lib/format';
 import { Link, navigate, screenPath, SCREENS, standardsPath, useRoute, type Screen } from '@/lib/router';
 import { useRecentProjects } from '@/data/use-project';
 import { keys } from '@/data/keys';
+import { AiStatus } from './ai-status';
 
 const LABELS: Record<Screen, string> = { resources: 'Resources', design: 'Design', evaluate: 'Evaluate', export: 'Export' };
 
@@ -222,6 +223,7 @@ export function AppBar({ projectId, fileName, screen, userInitials, userName }: 
           );
         })}
       </nav>
+      <AiStatus />
       <Link href={standardsPath(null, projectId)} className="flex h-8 items-center rounded px-3 text-sm text-text-2 hover:bg-surface-2 hover:text-text">
         Standards
       </Link>

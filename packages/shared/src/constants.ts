@@ -144,6 +144,7 @@ export function buildRubric(criteria?: ReadonlyArray<{ id: string; max: number; 
 export const ERROR_CODES = [
   'VALIDATION_FAILED',
   'NOT_FOUND',
+  'FORBIDDEN',
   'CONFLICT',
   'DOCUMENT_VERSION_CONFLICT',
   'SCORE_BELOW_THRESHOLD',

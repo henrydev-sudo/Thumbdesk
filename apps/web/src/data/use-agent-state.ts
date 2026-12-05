@@ -58,6 +58,15 @@ export function useRunTeam(projectId: string) {
   });
 }
 
+/** Stops the agent or team that is working. Nothing was written to the design yet, so nothing is undone. */
+export function useStopAgents(projectId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.post<AgentState>(`/projects/${projectId}/agent-runs/stop`),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: keys.agentState(projectId) }),
+  });
+}
+
 /** Keep or Discard. Both are written to the history by the API. */
 export function useDecide(projectId: string) {
   const queryClient = useQueryClient();

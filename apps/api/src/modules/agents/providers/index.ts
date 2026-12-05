@@ -1,5 +1,6 @@
 import { env } from '../../../env.js';
-import { createBridgeProvider } from '../../model-bridge/model-bridge.service.js';
+import { createBridgeProvider } from '../../ai-gateway/ai-gateway.service.js';
+import { canWorkerAnswer } from '../../ai-gateway/ai-gateway.worker.js';
 import { createClaudeProvider } from './claude.js';
 import { createFalProvider } from './fal.js';
 import type { ImageProvider } from './image-provider.js';
@@ -10,7 +11,7 @@ let imageProvider: ImageProvider | undefined;
 
 export function getTextProvider(): TextProvider {
   if (!textProvider && env.TEXT_PROVIDER === 'mcp-bridge') {
-    textProvider = createBridgeProvider({ timeoutMs: env.MODEL_BRIDGE_TIMEOUT_MS });
+    textProvider = createBridgeProvider({ timeoutMs: env.MODEL_BRIDGE_TIMEOUT_MS, connectGraceMs: env.AI_GATEWAY_CONNECT_GRACE_MS, canAnswerUnattended: canWorkerAnswer });
   }
   if (!textProvider) {
     if (!env.CLAUDE_MODEL) throw new Error('CLAUDE_MODEL is not set');

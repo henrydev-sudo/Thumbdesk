@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { chatRequestSchema, decisionRequestSchema, runAgentRequestSchema, runTeamRequestSchema } from '@thumbdesk/shared';
 import { ok, parse } from '../../lib/http.js';
-import { chat, decideRun, decideTeamRun, getAgentRun, getAgentState, getTeamRun, startAgentRun, startTeamRun } from './agents.service.js';
+import { chat, decideRun, decideTeamRun, getAgentRun, getAgentState, getTeamRun, startAgentRun, startTeamRun, stopAgents } from './agents.service.js';
 
 const idParams = z.object({ id: z.string().uuid() });
 
@@ -24,6 +24,11 @@ export async function agentsRoutes(app: FastifyInstance): Promise<void> {
   app.get('/projects/:id/agent-state', async (request) => {
     const { id } = parse(idParams, request.params);
     return ok(await getAgentState(id));
+  });
+
+  app.post('/projects/:id/agent-runs/stop', async (request) => {
+    const { id } = parse(idParams, request.params);
+    return ok(await stopAgents(id, request.userId));
   });
 
   app.get('/agent-runs/:id', async (request) => {

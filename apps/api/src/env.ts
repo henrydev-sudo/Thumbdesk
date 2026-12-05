@@ -19,6 +19,8 @@ const realAgentsSchema = z
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   API_PORT: z.coerce.number().int().positive().default(3001),
+  /** The API listens on this machine only; the web app reaches it through its own server. */
+  API_HOST: z.string().min(1).default('localhost'),
   DATABASE_URL: z.string().url(),
   STORAGE_DIR: z.string().min(1).default('./storage'),
   DEV_USER_NAME: z.string().min(1).default('Henry'),
@@ -33,12 +35,30 @@ const envSchema = z.object({
   REAL_AGENTS: z.preprocess((v) => (v === 'all' ? REAL_AGENT_CHOICES.join(',') : v), realAgentsSchema),
   /**
    * Where Claude agents get their answers. claude-api: the Claude API with ANTHROPIC_API_KEY.
-   * mcp-bridge: requests wait until a Claude session connected through the ThumbDesk MCP
-   * server answers them (development only, no key needed).
+   * mcp-bridge: requests wait in the AI gateway until an AI client connected over MCP
+   * answers them; no key needed (docs/07-mcp-gateway.md).
    */
   TEXT_PROVIDER: z.enum(['claude-api', 'mcp-bridge']).default('claude-api'),
-  /** How long a bridged request waits for an answer. */
+  /** How long a gateway request waits for an answer. */
   MODEL_BRIDGE_TIMEOUT_MS: z.coerce.number().int().min(1000).default(15 * 60 * 1000),
+  /** How long a gateway request waits for any AI client before the run fails with "not connected". */
+  AI_GATEWAY_CONNECT_GRACE_MS: z.coerce.number().int().min(100).default(45 * 1000),
+  /**
+   * Secret that AI clients send as a bearer token to the gateway. The Mac installer writes
+   * one. Without it the gateway is open to programs on this machine (development only).
+   */
+  AI_GATEWAY_TOKEN: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(24).optional()),
+  /**
+   * auto: when a request waits and no AI session is listening, the API starts Claude Code
+   * by itself (headless, signed in with the user's Claude account) to answer it. off: never.
+   */
+  AI_WORKER: z.enum(['auto', 'off']).default('auto'),
+  /** Path of the Claude Code program. Empty: looked up in PATH and the usual install folders. */
+  AI_WORKER_COMMAND: optionalText,
+  /** Model for the worker. Empty: the default of the Claude Code install. */
+  AI_WORKER_MODEL: optionalText,
+  /** The longest one worker run may take. */
+  AI_WORKER_TIMEOUT_MS: z.coerce.number().int().min(1000).default(5 * 60 * 1000),
   /** Read by the Anthropic SDK. Required when a Claude agent is in REAL_AGENTS. */
   ANTHROPIC_API_KEY: optionalText,
   /** Claude model id. Required when a Claude agent is in REAL_AGENTS; no default on purpose. */
@@ -57,8 +77,8 @@ const envSchema = z.object({
   if (usesClaudeApi && !v.CLAUDE_MODEL) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['CLAUDE_MODEL'], message: 'required when REAL_AGENTS includes a Claude agent' });
   }
-  if (v.TEXT_PROVIDER === 'mcp-bridge' && v.NODE_ENV === 'production') {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['TEXT_PROVIDER'], message: 'mcp-bridge is for development only' });
+  if (v.TEXT_PROVIDER === 'mcp-bridge' && v.NODE_ENV === 'production' && !v.AI_GATEWAY_TOKEN) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['AI_GATEWAY_TOKEN'], message: 'required when TEXT_PROVIDER is mcp-bridge in production' });
   }
   if (v.REAL_AGENTS.includes('cutout') && !v.FAL_KEY) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['FAL_KEY'], message: 'required when REAL_AGENTS includes cutout' });
@@ -67,9 +87,14 @@ const envSchema = z.object({
 
 export type Env = z.infer<typeof envSchema>;
 
-/** The model bridge serves the Claude agents in mcp-bridge mode. */
+/** The AI gateway serves the Claude agents in mcp-bridge mode. */
 export function usesModelBridge(v: Pick<Env, 'TEXT_PROVIDER'>): boolean {
   return v.TEXT_PROVIDER === 'mcp-bridge';
+}
+
+/** Whether any agent asks a language model at all (the rest are simulated or call fal.ai). */
+export function usesModelAgents(v: Pick<Env, 'REAL_AGENTS'>): boolean {
+  return v.REAL_AGENTS.some((a) => CLAUDE_AGENTS.includes(a));
 }
 
 function load(): Env {

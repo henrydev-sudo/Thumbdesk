@@ -3,6 +3,7 @@ import type { ErrorCode } from '@thumbdesk/shared';
 const STATUS: Record<ErrorCode, number> = {
   VALIDATION_FAILED: 400,
   NOT_FOUND: 404,
+  FORBIDDEN: 403,
   CONFLICT: 409,
   DOCUMENT_VERSION_CONFLICT: 409,
   SCORE_BELOW_THRESHOLD: 422,

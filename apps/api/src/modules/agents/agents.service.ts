@@ -47,9 +47,19 @@ import {
 } from './agents.queries.js';
 import { keywordRouter, modelRouter, type MessageRouter } from './chat-router.js';
 import { handlerFor } from './registry.js';
+import { runScope } from './run-scope.js';
+import { cancelBridgeRequests } from '../ai-gateway/ai-gateway.service.js';
 
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 const BUSY_MESSAGE = 'Một agent khác đang chạy. Chờ agent đó xong rồi thử lại.';
+const STOPPED_MESSAGE = 'Bạn đã dừng agent. Thiết kế không đổi.';
+
+/** Runs and team runs the user asked to stop. The code working on them checks this set. */
+const stopRequested = new Set<string>();
+
+function throwIfStopped(runId: string): void {
+  if (stopRequested.has(runId)) throw new AgentFailure(STOPPED_MESSAGE);
+}
 
 export function toRunDto(row: AgentRunRow): AgentRun {
   return {
@@ -114,6 +124,7 @@ async function executeRun(runId: string, userId: string, document?: DesignDocume
     if (!started) throw new Error('Run disappeared');
     const handler = handlerFor(started.agentId);
     if (handler.isFake) await delay(env.FAKE_AGENT_DELAY_MS);
+    throwIfStopped(runId);
     const input = handler.inputSchema.parse(started.input);
     let prepared: unknown;
     let preparedVersion: number | undefined;
@@ -121,7 +132,9 @@ async function executeRun(runId: string, userId: string, document?: DesignDocume
       const readCtx = await buildContext(db, started, userId, document);
       if (handler.needsOption && (!readCtx.option || !readCtx.document)) throw new AgentFailure('Chưa chọn phương án để làm việc.');
       preparedVersion = readCtx.option?.documentVersion;
-      prepared = await handler.prepare(input, readCtx);
+      // The scope tags the model requests this run makes, so stopping the run can drop them.
+      prepared = await runScope.run({ projectId: started.projectId, runId }, () => handler.prepare?.(input, readCtx));
+      throwIfStopped(runId);
     }
     return await db.transaction(async (tx) => {
       const run = await findAgentRun(tx, runId);
@@ -176,6 +189,8 @@ async function executeRun(runId: string, userId: string, document?: DesignDocume
           : 'Agent gặp lỗi không mong muốn. Thử chạy lại.';
     if (!(error instanceof AgentFailure)) console.error(`agent run ${runId} failed`, error);
     return updateAgentRun(db, runId, { status: 'failed', errorMessage: message, finishedAt: new Date(), updatedBy: 'system' });
+  } finally {
+    stopRequested.delete(runId);
   }
 }
 
@@ -268,6 +283,10 @@ async function executeTeam(teamRunId: string, steps: TeamStep[], optionId: strin
     runIds.push(run.id);
     await updateTeamRun(db, teamRunId, { runIds: [...runIds], updatedBy: 'system' });
     const result = await executeRun(run.id, userId, document);
+    if (stopRequested.delete(teamRunId)) {
+      await updateTeamRun(db, teamRunId, { status: 'failed', currentAgentId: null, errorMessage: 'Bạn đã dừng đội agent. Thiết kế không đổi.', finishedAt: new Date(), updatedBy: 'system' });
+      return;
+    }
     if (result.status === 'failed' && OPTIONAL_TEAM_STEPS.includes(step.agentId)) continue;
     if (result.status === 'failed') {
       await updateTeamRun(db, teamRunId, {
@@ -462,6 +481,33 @@ export async function decideTeamRun(teamRunId: string, decision: 'kept' | 'disca
   return toTeamDto(result);
 }
 
+/**
+ * Stops whatever agent work is running in a project. Nothing has been written to the design
+ * yet at that point (agents only propose), so stopping never leaves a half-made change.
+ * The stop is the user's decision and goes into the history.
+ */
+export async function stopAgents(projectId: string, userId: string): Promise<AgentState> {
+  await requireProject(db, projectId);
+  const [team, run] = await Promise.all([findRunningTeamRun(db, projectId), findRunningAgentRun(db, projectId)]);
+  if (!team && !run) return getAgentState(projectId);
+  if (team) stopRequested.add(team.id);
+  if (run) stopRequested.add(run.id);
+  await db.transaction((tx) =>
+    appendEvent(tx, {
+      projectId,
+      optionId: run?.optionId ?? null,
+      actorType: 'user',
+      actorUserId: userId,
+      agentId: run?.agentId,
+      action: 'stopped',
+      summary: `Stopped ${team ? `the ${team.team} team` : run ? AGENT_META[run.agentId].label : 'the agent'} before it finished`,
+    }),
+  );
+  // A run waiting on the AI gateway ends at once; other work ends at its next checkpoint.
+  cancelBridgeRequests({ projectId }, new AgentFailure(STOPPED_MESSAGE));
+  return getAgentState(projectId);
+}
+
 export async function getAgentRun(runId: string): Promise<AgentRun> {
   const run = await findAgentRun(db, runId);
   if (!run) throw notFound('Agent run');
@@ -498,7 +544,7 @@ export async function chat(input: { projectId: string; optionId: string; message
   await ensureIdle(input.projectId);
   let agentId: ProposalAgentId;
   try {
-    agentId = await router(input.message);
+    agentId = await runScope.run({ projectId: input.projectId }, () => router(input.message));
   } catch (error) {
     // The model router is a convenience; when it fails, the keyword rules still route.
     if (router === keywordRouter) throw error;

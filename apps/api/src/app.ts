@@ -1,7 +1,7 @@
 import type { Health } from '@thumbdesk/shared';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { db } from './db/client.js';
-import { env, usesModelBridge } from './env.js';
+import { env } from './env.js';
 import { abTestsRoutes } from './modules/ab-tests/ab-tests.routes.js';
 import { hasRunningRuns } from './modules/agents/agents.queries.js';
 import { agentsRoutes } from './modules/agents/agents.routes.js';
@@ -9,7 +9,7 @@ import { designRoutes } from './modules/design/design.routes.js';
 import { evaluationsRoutes } from './modules/evaluations/evaluations.routes.js';
 import { exportsRoutes } from './modules/exports/exports.routes.js';
 import { filesRoutes } from './modules/files/files.routes.js';
-import { modelBridgeRoutes } from './modules/model-bridge/model-bridge.routes.js';
+import { aiGatewayRoutes, mcpEndpoint } from './modules/ai-gateway/ai-gateway.routes.js';
 import { projectsRoutes } from './modules/projects/projects.routes.js';
 import { resourcesRoutes } from './modules/resources/resources.routes.js';
 import { standardsRoutes } from './modules/standards/standards.routes.js';
@@ -49,9 +49,10 @@ export async function buildApp(options: { logger?: boolean } = {}): Promise<Fast
       await api.register(evaluationsRoutes);
       await api.register(abTestsRoutes);
       await api.register(exportsRoutes);
-      if (usesModelBridge(env)) await api.register(modelBridgeRoutes);
+      await api.register(aiGatewayRoutes);
     },
     { prefix: '/api' },
   );
+  await app.register(mcpEndpoint);
   return app;
 }

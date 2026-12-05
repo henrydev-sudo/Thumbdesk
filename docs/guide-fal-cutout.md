@@ -57,7 +57,7 @@ cd /Volumes/MacSSD1/Claude_CODE/THUMBDESK && export PATH="$HOME/.thumbdesk/bin:$
 Trong `.env`, thêm `cutout` vào dòng `REAL_AGENTS`. Ví dụ:
 
 ```
-REAL_AGENTS=brief,cutout,research,idea,layout,text,retouch,color,critic,chat
+REAL_AGENTS=brief,cutout,research,idea,layout,text,retouch,color,critic,coach,chat
 ```
 
 Lưu file. Ở cửa sổ Terminal đang chạy ThumbDesk, bấm Ctrl+C để tắt, rồi chạy lại script

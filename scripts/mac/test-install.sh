@@ -139,7 +139,7 @@ link_becomes_a_reference() {
 }
 check "a YouTube link becomes an idea reference with the video's thumbnail" link_becomes_a_reference
 echo "Idea reference: $(head -c 400 "$REFERENCE" 2>/dev/null)"
-check "a new install runs the Research agent for real" has_text "^REAL_AGENTS=brief,research,idea," "$TARGET/.env"
+check "a new install runs the Research and Coach agents for real" has_text "^REAL_AGENTS=brief,research,idea,.*,coach,chat$" "$TARGET/.env"
 thumbdesk status
 
 echo "::group::2. The service comes back after its API stops"

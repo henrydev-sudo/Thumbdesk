@@ -92,17 +92,23 @@ Anh Henry duyệt thêm trang này ngoài phạm vi bốn màn của `CLAUDE.md`
 
 **Việc:** giữ bộ tiêu chuẩn chấm thumbnail cho từng chủ đề.
 
-- Cột trái: danh sách chủ đề (tên, phiên bản, số ảnh tham chiếu) và ô "New topic".
+- Cột trái: danh sách chủ đề (tên, phiên bản, số ảnh tham chiếu) và ô "New topic". Mỗi dòng
+  có nút bút để sửa tên tại chỗ và nút thùng rác để xoá. Phần đầu trang của chủ đề đang mở
+  cũng có "Rename" và "Delete topic".
 - **Scoring criteria:** luôn đủ 8 tiêu chí của mục 5, nhãn không đổi. Mỗi chủ đề đặt điểm
-  tối đa riêng (tổng phải bằng 100) và một câu hướng dẫn chấm riêng. Critic agent và
-  Research agent đọc hướng dẫn khi chấm. Nút chính "Save as version N" lưu thành phiên bản
-  mới; phiên bản cũ không bao giờ đổi, nên mỗi lần chấm luôn trỏ đúng bộ điểm đã dùng. Điểm
-  chấm theo phiên bản cũ hiện là "đã cũ, chấm lại".
+  tối đa riêng (tổng phải bằng 100) và ghi tiêu chuẩn của từng tiêu chí thành ba dòng:
+  "What to look at" (xem gì), "Full points when" (thế nào thì trọn điểm) và "Low points
+  when" (thế nào thì điểm thấp). Chủ đề mới có sẵn câu mẫu cho cả ba dòng; chủ đề cũ còn
+  thiếu thì có nút "Fill empty lines with defaults". Critic agent và Research agent đọc cả
+  ba dòng khi chấm, và màn Evaluate hiện lại dưới từng tiêu chí ("Standard for this
+  criterion"). Nút chính "Save as version N" lưu thành phiên bản mới; phiên bản cũ không
+  bao giờ đổi, nên mỗi lần chấm luôn trỏ đúng bộ điểm đã dùng. Điểm chấm theo phiên bản cũ
+  hiện là "đã cũ, chấm lại".
 - **Reference pictures:** tối đa 24 thumbnail tốt của chủ đề do người dùng tải lên. Mỗi ảnh
   có tên, và kênh, lượt xem, CTR không bắt buộc. Không nhập thì cột Real result ở màn
   Evaluate để trống.
-- Bỏ một chủ đề khỏi danh sách: dự án đã chọn chủ đề đó vẫn đọc được, nhưng không chọn mới
-  được nữa.
+- Xoá một chủ đề: nó rời khỏi danh sách; dự án đã chọn chủ đề đó vẫn đọc được, nhưng không
+  chọn mới được nữa.
 
 **Nghiệm thu:**
 - Không lưu được bộ tiêu chí có tổng khác 100 hoặc thiếu tiêu chí, kể cả khi gọi thẳng API.

@@ -156,17 +156,66 @@ export const DEFAULT_GUIDANCE: Record<CriterionId, string> = {
   technical: '1280 × 720, nét, không bị nhãn thời lượng che chữ hay mặt.',
 };
 
-/** One criterion as a design is scored on it: the fixed label and fix agent, the topic's max and guidance. */
-export type RubricCriterion = { id: CriterionId; label: string; max: number; guidance: string; fixAgent: AgentId | null };
+/**
+ * Starting wording for the two ends of each criterion's scale: what earns the points and what
+ * loses them. The user rewrites both per topic; they are stored with the criteria version.
+ */
+export const DEFAULT_LEVELS: Record<CriterionId, { high: string; low: string }> = {
+  focal_point: {
+    high: 'Nhìn một giây là biết chủ thể chính. Chủ thể chiếm khoảng một phần ba khung trở lên và không có chi tiết nào khác giành sự chú ý.',
+    low: 'Có hai, ba thứ to ngang nhau, hoặc chủ thể nhỏ và lẫn vào nền.',
+  },
+  phone_readable: {
+    high: 'Ở cỡ điện thoại vẫn đọc hết chữ trong một lần nhìn và nhận ra ngay chủ thể.',
+    low: 'Chữ nhỏ, mảnh hoặc dài nên phải nheo mắt; chi tiết quan trọng biến mất khi thu nhỏ.',
+  },
+  curiosity: {
+    high: 'Ảnh và chữ gợi ra một câu hỏi mà tiêu đề chưa trả lời, người xem muốn bấm để biết kết quả.',
+    low: 'Chữ chỉ lặp lại tiêu đề, hoặc ảnh đã cho thấy hết kết quả.',
+  },
+  contrast: {
+    high: 'Chủ thể và chữ tách hẳn khỏi nền nhờ sáng tối hoặc màu đối nhau.',
+    low: 'Chủ thể cùng tông với nền, chữ chìm vào ảnh.',
+  },
+  face_emotion: {
+    high: 'Có một khuôn mặt chiếm khoảng một phần tư khung trở lên, cảm xúc rõ, ánh mắt hướng về điều đáng chú ý.',
+    low: 'Không có mặt người, hoặc mặt quá nhỏ, bị che, vô cảm.',
+  },
+  different: {
+    high: 'Đặt cạnh các thumbnail cùng chủ đề vẫn nhận ra ngay nhờ màu, bố cục hoặc góc nhìn riêng.',
+    low: 'Dùng đúng màu, bố cục và kiểu chữ mà các kênh cùng chủ đề đang dùng.',
+  },
+  channel_style: {
+    high: 'Đúng font, màu chữ, kiểu viền và cách đặt chữ trong nhận diện của kênh.',
+    low: 'Font hoặc màu khác hẳn các thumbnail khác của kênh.',
+  },
+  technical: {
+    high: 'Đúng 1280 × 720, ảnh nét, cắt nền sạch, góc dưới phải trống cho nhãn thời lượng.',
+    low: 'Ảnh mờ hoặc vỡ, viền cắt nham nhở, chữ hay mặt bị nhãn thời lượng che.',
+  },
+};
+
+/** The criteria a new topic standard starts with: rubric v1's points and the default wording. */
+export function defaultStandardCriteria(): Array<{ id: CriterionId; max: number; guidance: string; high: string; low: string }> {
+  return RUBRIC_V1.map((c) => ({ id: c.id, max: c.max, guidance: DEFAULT_GUIDANCE[c.id], ...DEFAULT_LEVELS[c.id] }));
+}
+
+/**
+ * One criterion as a design is scored on it: the fixed label and fix agent, and the topic's
+ * max, guidance and the two ends of its scale (`high`: what earns the points, `low`: what
+ * loses them; empty when the topic has not written them).
+ */
+export type RubricCriterion = { id: CriterionId; label: string; max: number; guidance: string; high: string; low: string; fixAgent: AgentId | null };
 
 /**
  * The rubric a design is scored on. With no topic standard it is rubric v1 as built in;
  * with one, the same 8 criteria take the standard's max points and guidance.
  */
-export function buildRubric(criteria?: ReadonlyArray<{ id: string; max: number; guidance: string }> | null): RubricCriterion[] {
+export function buildRubric(criteria?: ReadonlyArray<{ id: string; max: number; guidance: string; high?: string; low?: string }> | null): RubricCriterion[] {
   return RUBRIC_V1.map((c) => {
     const own = criteria?.find((x) => x.id === c.id);
-    return { id: c.id, label: c.label, max: own ? own.max : c.max, guidance: own ? own.guidance : '', fixAgent: c.fixAgent };
+    // Versions saved before the scale ends existed have none; they are never filled in afterwards.
+    return { id: c.id, label: c.label, max: own ? own.max : c.max, guidance: own ? own.guidance : '', high: own?.high ?? '', low: own?.low ?? '', fixAgent: c.fixAgent };
   });
 }
 

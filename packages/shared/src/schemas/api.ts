@@ -113,6 +113,9 @@ export const standardCriterionSchema = z.object({
   id: criterionIdSchema,
   max: z.number().int().min(0).max(RUBRIC_TOTAL),
   guidance: z.string().trim().max(600),
+  /** What earns the criterion's points, and what loses them. Empty on versions saved before these existed. */
+  high: z.string().trim().max(400).default(''),
+  low: z.string().trim().max(400).default(''),
 });
 export type StandardCriterion = z.infer<typeof standardCriterionSchema>;
 

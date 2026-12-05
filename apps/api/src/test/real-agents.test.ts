@@ -145,10 +145,13 @@ test('create team: brief, cutout and three options from model answers', async ()
   // A topic standard with its own points and guidance, and three reference pictures.
   standard = (await call<Standard>('POST', '/standards', { name: 'Car restoration', description: 'Xe cũ nổ máy lại' })).json.data;
   assert.equal(standard.version, 1);
+  assert.ok(standard.criteria.every((c) => c.high === shared.DEFAULT_LEVELS[c.id].high && c.low === shared.DEFAULT_LEVELS[c.id].low), 'a new topic starts with both ends of every scale written');
   const criteria = standard.criteria.map((c) => ({
     id: c.id,
     max: c.id === 'focal_point' ? 30 : c.id === 'phone_readable' ? 10 : c.max,
     guidance: c.id === 'focal_point' ? 'Khói từ ống xả là điểm nhìn' : c.guidance,
+    high: c.high,
+    low: c.id === 'focal_point' ? 'Khói nhỏ, lẫn vào nền' : c.low,
   }));
   standard = (await call<Standard>('POST', `/standards/${standard.id}/versions`, { criteria })).json.data;
   assert.equal(standard.version, 2);
@@ -272,6 +275,8 @@ test('critic: scores are clamped, the total is their sum, a missing reason fails
   assert.equal(latest.standardVersionId, standard.versionId, 'the score names the standard version it used');
   const scoring = [...requests].reverse().find((r) => r.purpose === 'critic.score');
   assert.ok(scoring?.prompt.includes('Khói từ ống xả là điểm nhìn'), 'the critic reads the topic guidance');
+  assert.ok(scoring?.prompt.includes(`Near 30 points when: ${shared.DEFAULT_LEVELS.focal_point.high}`), 'the critic reads what earns the points');
+  assert.ok(scoring?.prompt.includes('Near 0 points when: Khói nhỏ, lẫn vào nền'), 'the critic reads what loses them');
 
   answers.set('critic.score', () => ({ criteria: shared.RUBRIC_V1.slice(1).map((c) => ({ id: c.id, score: 1, reason: 'x' })) }));
   const failed = await runAgent(pid, { agentId: 'critic', optionId: optionA.id, input: { mode: 'score' } });

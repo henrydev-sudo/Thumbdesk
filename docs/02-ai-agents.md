@@ -119,7 +119,7 @@ giả bằng agent thật mà không đổi giao diện.
   dù tổng điểm là bao nhiêu.
 - Agent `research` không lấy ảnh hay số liệu ở đâu cả: ảnh tham chiếu và kết quả thật
   (kênh, lượt xem, CTR) do người dùng đưa vào bộ tiêu chuẩn của chủ đề. Mô hình chỉ chấm
-  ảnh theo 8 tiêu chí với điểm tối đa và hướng dẫn của chủ đề, không được xem tên ảnh và
+  ảnh theo 8 tiêu chí với điểm tối đa, hướng dẫn và hai mức điểm cao, thấp của chủ đề, không được xem tên ảnh và
   số liệu. Code giữ điểm trong khoảng 0 đến tối đa; ảnh thiếu tiêu chí không có tổng. Điểm
   của agent giả ghi rõ là giả lập (`isSimulated`).
 - `critic` chấm theo bộ tiêu chuẩn của dự án ở phiên bản mới nhất và ghi `standardVersionId`

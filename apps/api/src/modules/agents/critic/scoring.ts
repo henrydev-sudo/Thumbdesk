@@ -56,7 +56,7 @@ export function scoreDocument(label: OptionLabel, doc: DesignDocument, sources: 
   reasons.push('1280 × 720, dưới 2 MB khi xuất JPG, không bị nhãn thời lượng che.');
 
   return RUBRIC_V1.map((v1, i) => {
-    const c = rubric.find((r) => r.id === v1.id) ?? { ...v1, guidance: '' };
+    const c = rubric.find((r) => r.id === v1.id) ?? { ...v1, guidance: '', high: '', low: '' };
     const onV1 = Math.max(0, Math.min(v1.max, base[i] ?? 0));
     return { id: c.id, label: c.label, max: c.max, score: Math.round((onV1 / v1.max) * c.max), reason: reasons[i] ?? '—', fixAgent: c.fixAgent };
   });

@@ -1,9 +1,8 @@
 import {
   buildRubric,
   ACCEPTED_IMAGE_TYPES,
-  DEFAULT_GUIDANCE,
+  defaultStandardCriteria,
   MAX_REFERENCES_PER_STANDARD,
-  RUBRIC_V1,
   uuidv7,
   type RubricCriterion,
   type Standard,
@@ -103,7 +102,7 @@ export async function listStandards(): Promise<StandardSummary[]> {
   );
 }
 
-/** Starts at version 1 with rubric v1's points and the default guidance; the user adjusts both per topic. */
+/** Starts at version 1 with rubric v1's points and the default wording; the user adjusts both per topic. */
 export async function createStandard(userId: string, input: z.infer<typeof createStandardRequestSchema>): Promise<Standard> {
   const id = await db.transaction(async (tx) => {
     const row = await insertStandard(tx, { id: uuidv7(), name: input.name, description: input.description, updatedBy: userId });
@@ -111,7 +110,7 @@ export async function createStandard(userId: string, input: z.infer<typeof creat
       id: uuidv7(),
       standardId: row.id,
       version: 1,
-      criteria: RUBRIC_V1.map((c) => ({ id: c.id, max: c.max, guidance: DEFAULT_GUIDANCE[c.id] })),
+      criteria: defaultStandardCriteria(),
       updatedBy: userId,
     });
     return row.id;
@@ -132,7 +131,7 @@ export async function removeStandard(standardId: string, userId: string): Promis
 }
 
 function sameCriteria(a: StandardCriterion[], b: StandardCriterion[]): boolean {
-  return a.length === b.length && a.every((c) => b.some((d) => d.id === c.id && d.max === c.max && d.guidance === c.guidance));
+  return a.length === b.length && a.every((c) => b.some((d) => d.id === c.id && d.max === c.max && d.guidance === c.guidance && (d.high ?? '') === c.high && (d.low ?? '') === c.low));
 }
 
 /**

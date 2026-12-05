@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { DEFAULT_GUIDANCE, RUBRIC_V1, uuidv7 } from '@thumbdesk/shared';
+import { defaultStandardCriteria, uuidv7 } from '@thumbdesk/shared';
 import { storage } from '../deps.js';
 import { env } from '../env.js';
 import { barnPhoto, mechanicPhoto, thumbnailCard, truckPhoto } from '../lib/placeholder-images.js';
@@ -46,7 +46,7 @@ await db.insert(standardVersions).values({
   id: uuidv7(),
   standardId,
   version: 1,
-  criteria: RUBRIC_V1.map((c) => ({ id: c.id, max: c.max, guidance: DEFAULT_GUIDANCE[c.id] })),
+  criteria: defaultStandardCriteria(),
   updatedBy: userId,
 });
 

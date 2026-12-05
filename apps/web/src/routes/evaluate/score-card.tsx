@@ -1,4 +1,4 @@
-import { APPROVAL_THRESHOLD, isCriterionGood, type CriterionResult, type Evaluation, type FixAgentId, type OptionLabel, type Standard } from '@thumbdesk/shared';
+import { APPROVAL_THRESHOLD, isCriterionGood, type CriterionResult, type Evaluation, type FixAgentId, type OptionLabel, type RubricCriterion, type Standard } from '@thumbdesk/shared';
 import { Loader2, Wand2 } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { Button } from '@/components/ui/button';
@@ -6,7 +6,30 @@ import { Card } from '@/components/ui/card';
 import { Banner, ProgressBar, SkeletonRows } from '@/components/ui/feedback';
 import { StatusDot } from '@/components/ui/status';
 
-function CriterionRow({ c, onFix, canFix, isFixing, referenceAverage }: { c: CriterionResult; onFix: () => void; canFix: boolean; isFixing: boolean; referenceAverage: number | undefined }) {
+/** The topic's wording for one criterion, shown on request under the critic's reason. */
+function CriterionStandard({ rule }: { rule: RubricCriterion }) {
+  const lines = [
+    { label: 'Xem gì', text: rule.guidance },
+    { label: 'Trọn điểm khi', text: rule.high },
+    { label: 'Điểm thấp khi', text: rule.low },
+  ].filter((l) => l.text.trim());
+  if (lines.length === 0) return null;
+  return (
+    <details className="mt-1.5 text-xs text-text-3">
+      <summary className="cursor-pointer select-none hover:text-text-2">Standard for this criterion</summary>
+      <dl className="mt-1 space-y-0.5 rounded bg-surface-2/60 px-2 py-1.5">
+        {lines.map((l) => (
+          <div key={l.label} className="flex gap-2">
+            <dt className="w-24 shrink-0 text-text-3">{l.label}</dt>
+            <dd className="min-w-0 flex-1 text-text-2">{l.text}</dd>
+          </div>
+        ))}
+      </dl>
+    </details>
+  );
+}
+
+function CriterionRow({ c, rule, onFix, canFix, isFixing, referenceAverage }: { c: CriterionResult; rule: RubricCriterion | undefined; onFix: () => void; canFix: boolean; isFixing: boolean; referenceAverage: number | undefined }) {
   const ratio = c.max === 0 ? 0 : c.score / c.max;
   const isGood = isCriterionGood(c);
   return (
@@ -32,6 +55,7 @@ function CriterionRow({ c, onFix, canFix, isFixing, referenceAverage }: { c: Cri
           </Button>
         )}
       </div>
+      {rule && <CriterionStandard rule={rule} />}
     </li>
   );
 }
@@ -64,6 +88,8 @@ export function ScoreCard({
   const total = evaluation?.total ?? 0;
   const isPass = total >= APPROVAL_THRESHOLD;
   const isSimulated = Boolean(evaluation?.isSimulated);
+  // The wording is shown only for the version the score was made on, so it is what the critic read.
+  const rules = standard && evaluation && evaluation.standardVersionId === standard.versionId ? standard.criteria : [];
   return (
     <Card className="flex min-h-0 flex-col">
       <header className="flex items-start justify-between gap-3">
@@ -129,7 +155,7 @@ export function ScoreCard({
       ) : (
         <ul className={cn('scrollbar-thin mt-2 min-h-0 flex-1 divide-y divide-border overflow-y-auto pr-1', isScoring && 'opacity-60')}>
           {evaluation.criteria.map((c) => (
-            <CriterionRow key={c.id} c={c} referenceAverage={isCurrent ? referenceAverages.get(c.id) : undefined} canFix={canAct && isCurrent} isFixing={fixingAgent === c.fixAgent} onFix={() => onFix(c.fixAgent as FixAgentId)} />
+            <CriterionRow key={c.id} c={c} rule={rules.find((r) => r.id === c.id)} referenceAverage={isCurrent ? referenceAverages.get(c.id) : undefined} canFix={canAct && isCurrent} isFixing={fixingAgent === c.fixAgent} onFix={() => onFix(c.fixAgent as FixAgentId)} />
           ))}
         </ul>
       )}

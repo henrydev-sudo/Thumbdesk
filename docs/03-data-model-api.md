@@ -58,7 +58,7 @@ type DesignDocument = { width: 1280; height: 720; layers: Layer[] }; // layers[0
 | `channels` | `name`, `youtube_channel_id`, `style_notes` | Kênh đang làm thumbnail |
 | `projects` | `channel_id`, `file_name`, `description`, `video_title`, `youtube_video_id`, `standard_id`, `brief` (jsonb), `selected_option_id`, `approved_at`, `approved_by` | Một dự án là một thumbnail. `standard_id` null nghĩa là bộ tiêu chí mặc định v1 |
 | `standards` | `name`, `description`, `deleted_at` | Bộ tiêu chuẩn của một chủ đề |
-| `standard_versions` | `standard_id`, `version`, `criteria` (jsonb: 8 × `{ id, max, guidance }`, tổng `max` = 100) | Không sửa, không xoá (trigger chặn). Lưu tiêu chí mới là thêm một phiên bản |
+| `standard_versions` | `standard_id`, `version`, `criteria` (jsonb: 8 × `{ id, max, guidance, high, low }`, tổng `max` = 100; `high` và `low` là hai đầu thang điểm, trống ở phiên bản cũ) | Không sửa, không xoá (trigger chặn). Lưu tiêu chí mới là thêm một phiên bản |
 | `standard_references` | `standard_id`, `file_id`, `label`, `channel_title`, `view_count`, `ctr_bp`, `deleted_at` | Ảnh tham chiếu người dùng tải lên; kênh, lượt xem, CTR không bắt buộc |
 | `files` | `storage_key`, `mime_type`, `byte_size`, `sha256`, `width`, `height` | Mọi file nhị phân. Không sửa, không ghi đè |
 | `source_images` | `project_id`, `file_id`, `layer_kind` (`character` \| `background` \| `prop`), `original_file_name`, `cutout_file_id`, `mask_file_id` | Ảnh gốc và kết quả tách nền |

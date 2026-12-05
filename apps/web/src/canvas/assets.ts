@@ -58,13 +58,20 @@ export async function loadAssets(fileIds: string[]): Promise<Map<string, ImageBi
 
 const fontCache = new Map<string, Promise<unknown>>();
 
+/**
+ * One letter from each part a web font is split into (latin, latin-ext, Vietnamese; see
+ * fonts.css). The browser loads only the parts the sample text needs, and a canvas does not
+ * wait for a missing part: it draws those letters in another font, so every part is asked for.
+ */
+const FONT_PARTS_SAMPLE = 'Aa Āā ổịđ';
+
 /** Text is drawn on a canvas, so its web font must be loaded before the first draw. */
 export function loadFonts(families: string[]): Promise<unknown> {
   return Promise.all(
     families.map((family) => {
       let pending = fontCache.get(family);
       if (!pending) {
-        pending = document.fonts.load(`64px "${family}"`).catch(() => undefined);
+        pending = document.fonts.load(`64px "${family}"`, FONT_PARTS_SAMPLE).catch(() => undefined);
         fontCache.set(family, pending);
       }
       return pending;

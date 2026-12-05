@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { loadAssets } from '@/canvas/assets';
 import { layerBounds, renderDocument } from '@/canvas/render';
 import { useDocumentAssets } from '@/canvas/use-document-assets';
-import { meanColor, type Pixels, type Rgb } from './pixel-checks';
+import { meanColor, parseHexColor, type Pixels, type Rgb, type TextColors } from './pixel-checks';
 import type { TextBox } from './placements';
 
 /** Pictures are checked at this width: enough for edges, colour and grey spread, and fast. */
@@ -29,7 +29,7 @@ function pixelsOf(draw: (ctx: OffscreenCanvasRenderingContext2D, width: number, 
   return { data: ctx.getImageData(0, 0, width, height).data, width, height };
 }
 
-export type ThumbnailFacts = { texts: TextBox[]; pixels: Pixels | null; allText: string };
+export type ThumbnailFacts = { texts: TextBox[]; pixels: Pixels | null; allText: string; textColors: TextColors[] };
 
 /** What the checks read from the design: its text boxes and a small render of the picture. */
 export function useThumbnailFacts(doc: DesignDocument | null): { facts: ThumbnailFacts | null; error: string | null; retry: () => void } {
@@ -40,7 +40,15 @@ export function useThumbnailFacts(doc: DesignDocument | null): { facts: Thumbnai
     visibleTexts(doc.layers, layers);
     const texts: TextBox[] = layers.map((l) => ({ id: l.id, name: l.name, text: l.text, bounds: layerBounds(l, assets), capHeight: l.fontSize * CAP_HEIGHT * Math.abs(l.transform.scaleY) }));
     const pixels = pixelsOf((ctx, width) => renderDocument(ctx, doc, assets, { scale: width / CANVAS_WIDTH, background: '#000000' }), CHECK_WIDTH);
-    return { texts, pixels, allText: layers.map((l) => l.text).join(' ') };
+    const k = CHECK_WIDTH / CANVAS_WIDTH;
+    const textColors = layers.flatMap((l, i): TextColors[] => {
+      const fill = parseHexColor(l.fill);
+      const box = texts[i]?.bounds;
+      if (!fill || !box) return [];
+      const stroke = l.strokeColor && (l.strokeWidth ?? 0) > 0 ? parseHexColor(l.strokeColor) : null;
+      return [{ name: l.name, fill, stroke, box: { left: box.left * k, top: box.top * k, right: box.right * k, bottom: box.bottom * k } }];
+    });
+    return { texts, pixels, allText: layers.map((l) => l.text).join(' '), textColors };
   }, [doc, assets]);
   return { facts, error, retry };
 }

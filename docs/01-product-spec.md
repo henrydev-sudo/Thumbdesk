@@ -424,6 +424,9 @@ Bên phải là bốn tab:
   - chữ lặp tiêu đề
   - mép ảnh lẫn vào nền tối hoặc sáng (tương phản dưới 1,6:1)
   - ảnh phẳng khi chuyển xám
+  - chữ lẫn vào nền với người mù màu: so màu chữ (và viền chữ) với nền ngay sau chữ, sau
+    khi mô phỏng mù màu đỏ, xanh lá, xanh dương. Chỉ báo chữ người thường thấy rõ mà
+    người mù màu không thấy
   - tông màu giống phần lớn ảnh tham chiếu
 
   "Test by hand" gồm: test 1 giây, ảnh không hứa điều video không có, hợp với kênh, A/B
@@ -444,7 +447,9 @@ Bên phải là bốn tab:
   Điều khiển:
   - Thiết bị: tên kèm số chỗ có vấn đề.
   - Dark hoặc Light.
-  - Normal, Blur hoặc Grayscale.
+  - Normal, Blur, Grayscale, Red-blind, Green-blind hoặc Blue-blind. Ba kiểu mù màu dùng
+    ma trận màu của Machado, Oliveira và Fernandes (2009) ở mức nặng nhất, áp lên cả ảnh
+    lẫn lớp YouTube; kiểm tra tự động dùng cùng ma trận.
   - Nút "Watched and hover".
 
   Cỡ là gần đúng.

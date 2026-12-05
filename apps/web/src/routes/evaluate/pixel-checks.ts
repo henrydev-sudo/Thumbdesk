@@ -80,3 +80,76 @@ export function colorDistance(a: Rgb, b: Rgb): number {
 
 /** Below this distance two thumbnails read as the same colour in a feed. */
 export const SAME_COLOR_DISTANCE = 90;
+
+export type ColorBlindness = 'protanopia' | 'deuteranopia' | 'tritanopia';
+
+/**
+ * How each kind of colour blindness sees colour, as 3 × 3 matrices on linear RGB (Machado,
+ * Oliveira and Fernandes 2009, full severity). The same numbers drive the SVG filters on screen.
+ */
+export const COLOR_BLINDNESS: Record<ColorBlindness, { label: string; matrix: number[] }> = {
+  protanopia: { label: 'Red-blind', matrix: [0.152286, 1.052583, -0.204868, 0.114503, 0.786281, 0.099216, -0.003882, -0.048116, 1.051998] },
+  deuteranopia: { label: 'Green-blind', matrix: [0.367322, 0.860646, -0.227968, 0.280085, 0.672501, 0.047413, -0.01182, 0.04294, 0.968881] },
+  tritanopia: { label: 'Blue-blind', matrix: [1.255528, -0.076749, -0.178779, -0.078411, 0.930809, 0.147602, 0.004733, 0.691367, 0.3039] },
+};
+
+const toLinear = (v: number) => {
+  const c = v / 255;
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+};
+const toSrgb = (v: number) => {
+  const c = Math.min(1, Math.max(0, v));
+  return Math.round(255 * (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055));
+};
+
+/** A colour as a viewer with this colour blindness sees it. */
+export function simulateColorBlindness(color: Rgb, kind: ColorBlindness): Rgb {
+  const m = COLOR_BLINDNESS[kind].matrix;
+  const [r, g, b] = color.map(toLinear) as Rgb;
+  const at = (i: number) => m[i] ?? 0;
+  return [toSrgb(at(0) * r + at(1) * g + at(2) * b), toSrgb(at(3) * r + at(4) * g + at(5) * b), toSrgb(at(6) * r + at(7) * g + at(8) * b)];
+}
+
+/** #rgb or #rrggbb; null for anything else. */
+export function parseHexColor(value: string): Rgb | null {
+  const hex = value.trim().replace(/^#/, '');
+  const full = hex.length === 3 ? [...hex].map((c) => c + c).join('') : hex;
+  if (!/^[0-9a-f]{6}$/i.test(full)) return null;
+  return [parseInt(full.slice(0, 2), 16), parseInt(full.slice(2, 4), 16), parseInt(full.slice(4, 6), 16)];
+}
+
+/** Text as the colour check sees it: its colours and its box in the checked picture's pixels. */
+export type TextColors = { name: string; fill: Rgb; stroke: Rgb | null; box: { left: number; top: number; right: number; bottom: number } };
+
+/**
+ * Text that stands out from what is behind it for most viewers but melts into it for a
+ * colour-blind viewer. The background is the mean of the pixels in the text's box that are
+ * neither its fill nor its outline. Text that is already weak for everyone is left to the
+ * other checks.
+ */
+export function colorBlindRisks(p: Pixels, texts: TextColors[]): Array<{ layer: string; kinds: ColorBlindness[] }> {
+  const risks: Array<{ layer: string; kinds: ColorBlindness[] }> = [];
+  for (const t of texts) {
+    let sum: Rgb = [0, 0, 0];
+    let n = 0;
+    const top = Math.max(0, Math.floor(t.box.top));
+    const bottom = Math.min(p.height, Math.ceil(t.box.bottom));
+    const left = Math.max(0, Math.floor(t.box.left));
+    const right = Math.min(p.width, Math.ceil(t.box.right));
+    for (let y = top; y < bottom; y += 1) {
+      for (let x = left; x < right; x += 1) {
+        const c = pixelAt(p, x, y);
+        if (colorDistance(c, t.fill) < 60 || (t.stroke && colorDistance(c, t.stroke) < 60)) continue;
+        sum = [sum[0] + c[0], sum[1] + c[1], sum[2] + c[2]];
+        n += 1;
+      }
+    }
+    if (n === 0) continue;
+    const background: Rgb = [sum[0] / n, sum[1] / n, sum[2] / n];
+    const separation = (see: (c: Rgb) => Rgb) => Math.max(colorDistance(see(t.fill), see(background)), t.stroke ? colorDistance(see(t.stroke), see(background)) : 0);
+    if (separation((c) => c) < SAME_COLOR_DISTANCE) continue;
+    const kinds = (Object.keys(COLOR_BLINDNESS) as ColorBlindness[]).filter((k) => separation((c) => simulateColorBlindness(c, k)) < SAME_COLOR_DISTANCE);
+    if (kinds.length > 0) risks.push({ layer: t.name, kinds });
+  }
+  return risks;
+}

@@ -6,11 +6,42 @@ import { DocumentView } from '@/canvas/document-view';
 import { Card } from '@/components/ui/card';
 import { Segmented } from '@/components/ui/field';
 import { StatusDot } from '@/components/ui/status';
+import { COLOR_BLINDNESS, type ColorBlindness } from './pixel-checks';
 import { ToggleButton } from './toggle-button';
 import { checkPlacement, DEVICE_LABEL, overlayZones, PLACEMENTS, type Box, type Device, type Placement, type PlacementCheck } from './placements';
 import type { ThumbnailFacts } from './use-thumbnail-facts';
 
 type Theme = 'dark' | 'light';
+type Look = 'normal' | 'blur' | 'gray' | ColorBlindness;
+
+/** CSS filter per look; the colour-blind ones point at the SVG filters below. */
+const LOOK_FILTER: Record<Look, string | undefined> = {
+  normal: undefined,
+  blur: undefined,
+  gray: 'grayscale(1)',
+  protanopia: 'url(#cvd-protanopia)',
+  deuteranopia: 'url(#cvd-deuteranopia)',
+  tritanopia: 'url(#cvd-tritanopia)',
+};
+
+/** SVG colour matrices for the colour-blind looks, in linear RGB like the pixel check. */
+function ColorBlindFilters() {
+  return (
+    <svg width="0" height="0" className="absolute" aria-hidden focusable="false">
+      <defs>
+        {(Object.keys(COLOR_BLINDNESS) as ColorBlindness[]).map((k) => {
+          const m = COLOR_BLINDNESS[k].matrix;
+          const row = (i: number) => `${m[i * 3]} ${m[i * 3 + 1]} ${m[i * 3 + 2]} 0 0`;
+          return (
+            <filter key={k} id={`cvd-${k}`} colorInterpolationFilters="linearRGB">
+              <feColorMatrix type="matrix" values={`${row(0)} ${row(1)} ${row(2)} 0 0 0 1 0`} />
+            </filter>
+          );
+        })}
+      </defs>
+    </svg>
+  );
+}
 /** YouTube's own page colours, so the picture is judged against what viewers see around it. */
 const THEME: Record<Theme, { page: string; text: string; sub: string; chip: string; bubble: string }> = {
   dark: { page: '#0f0f0f', text: '#f1f1f1', sub: '#aaaaaa', chip: '#272727', bubble: '#272727' },
@@ -19,7 +50,7 @@ const THEME: Record<Theme, { page: string; text: string; sub: string; chip: stri
 
 /** A topic reference picture placed in the feed test. */
 export type FeedReference = { id: string; fileId: string; label: string; source: string };
-type Options = { isWatched: boolean; isHovered: boolean; isBlurred: boolean; isGray: boolean };
+type Options = { isWatched: boolean; isHovered: boolean; isBlurred: boolean; look: Look };
 
 function px(box: Box, ratio: number): CSSProperties {
   return { left: box.left * ratio, top: box.top * ratio, width: (box.right - box.left) * ratio, height: (box.bottom - box.top) * ratio };
@@ -32,8 +63,8 @@ function Thumb({ doc, placement, options, title, channel }: { doc: DesignDocumen
   const zones = overlayZones(placement, options);
   const radius = placement.width >= 300 && placement.layout !== 'embed' ? 12 : placement.layout === 'embed' ? 0 : 8;
   return (
-    <div className="relative shrink-0 overflow-hidden" style={{ width, height: Math.round(CANVAS_HEIGHT * ratio), borderRadius: radius }}>
-      <div style={{ filter: options.isGray ? 'grayscale(1)' : undefined }}>
+    <div className="relative shrink-0 overflow-hidden" style={{ width, height: Math.round(CANVAS_HEIGHT * ratio), borderRadius: radius, filter: LOOK_FILTER[options.look] }}>
+      <div>
         <DocumentView document={doc} width={width} blur={options.isBlurred ? Math.max(1.5, width / 110) : 0} className="rounded-none" ariaLabel={`Thumbnail in ${DEVICE_LABEL[placement.device]} · ${placement.label}`} />
       </div>
       {zones.map((z) => {
@@ -189,12 +220,14 @@ const DEVICES: Array<{ value: Device; label: string }> = [
   { value: 'outside', label: 'Outside YouTube' },
 ];
 
-type Look = 'normal' | 'blur' | 'gray';
 
 const LOOK_HINT: Record<Look, string> = {
   normal: 'Cỡ là gần đúng vì YouTube đổi bố cục theo cửa sổ và theo thời gian.',
   blur: 'Làm mờ như khi lướt nhanh: vẫn nhận ra chủ thể và chữ thì thumbnail đủ rõ.',
-  gray: 'Ảnh xám cho thấy sáng tối, giống người mù màu nhìn: chữ và chủ thể vẫn tách nền là đạt.',
+  gray: 'Ảnh xám chỉ còn sáng tối: chữ và chủ thể vẫn tách nền là đạt.',
+  protanopia: 'Mù màu đỏ (protanopia), khoảng 1% nam giới: đỏ thành nâu tối, dễ lẫn với xanh lá và nâu.',
+  deuteranopia: 'Mù màu xanh lá (deuteranopia và dạng nhẹ), khoảng 6% nam giới: đỏ, cam, xanh lá thành cùng một tông vàng nâu.',
+  tritanopia: 'Mù màu xanh dương (tritanopia), rất hiếm: xanh dương lẫn với xanh lá, vàng ngả hồng.',
 };
 
 /** The thumbnail in every place YouTube and others show it, at the size it is drawn there. */
@@ -203,7 +236,7 @@ export function YoutubePlacements({ document: doc, facts, title, channel }: { do
   const [theme, setTheme] = useState<Theme>('dark');
   const [look, setLook] = useState<Look>('normal');
   const [hasOverlays, setHasOverlays] = useState(false);
-  const options = { isWatched: hasOverlays, isHovered: hasOverlays, isBlurred: look === 'blur', isGray: look === 'gray' };
+  const options = { isWatched: hasOverlays, isHovered: hasOverlays, isBlurred: look === 'blur', look };
 
   const checks = useMemo(() => new Map(PLACEMENTS.map((p) => [p.id, checkPlacement(p, facts?.texts ?? [], { isWatched: hasOverlays, isHovered: hasOverlays })])), [facts, hasOverlays]);
   const shown = PLACEMENTS.filter((p) => p.device === device);
@@ -211,6 +244,7 @@ export function YoutubePlacements({ document: doc, facts, title, channel }: { do
 
   return (
     <Card>
+      <ColorBlindFilters />
       <h2 className="text-lg font-semibold">Where viewers see it</h2>
       <p className="text-xs text-text-2">Thumbnail ở cỡ thật tại {PLACEMENTS.length} chỗ hiển thị, có các lớp YouTube vẽ đè lên. Dưới mỗi ảnh là cỡ chữ trên màn hình và chữ nào bị che.</p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -232,6 +266,7 @@ export function YoutubePlacements({ document: doc, facts, title, channel }: { do
             { value: 'normal', label: 'Normal' },
             { value: 'blur', label: 'Blur' },
             { value: 'gray', label: 'Grayscale' },
+            ...(Object.keys(COLOR_BLINDNESS) as ColorBlindness[]).map((k) => ({ value: k, label: COLOR_BLINDNESS[k].label })),
           ]}
         />
         <ToggleButton isOn={hasOverlays} onChange={setHasOverlays}>

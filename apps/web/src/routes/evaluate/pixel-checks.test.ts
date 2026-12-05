@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { blendsInto, colorDistance, greySpread, meanColor, SAME_COLOR_DISTANCE, type Pixels, type Rgb } from './pixel-checks';
+import { blendsInto, colorBlindRisks, colorDistance, greySpread, meanColor, parseHexColor, SAME_COLOR_DISTANCE, simulateColorBlindness, type Pixels, type Rgb } from './pixel-checks';
 
 function solid(width: number, height: number, color: Rgb, inner?: Rgb): Pixels {
   const data = new Uint8ClampedArray(width * height * 4);
@@ -34,4 +34,23 @@ test('mean colour and colour distance tell similar thumbnails apart', () => {
   assert.deepEqual(red, [200, 30, 30]);
   assert.ok(colorDistance([200, 30, 30], [190, 40, 35]) < SAME_COLOR_DISTANCE);
   assert.ok(colorDistance([200, 30, 30], [30, 90, 200]) > SAME_COLOR_DISTANCE);
+});
+
+test('red text on green is lost for green-blind viewers; white on red is not', () => {
+  const red: Rgb = [210, 40, 40];
+  const green: Rgb = [70, 140, 40];
+  const sim = simulateColorBlindness(red, 'deuteranopia');
+  assert.ok(colorDistance(sim, simulateColorBlindness(green, 'deuteranopia')) < SAME_COLOR_DISTANCE);
+  assert.deepEqual(simulateColorBlindness([255, 255, 255], 'protanopia'), [255, 255, 255]);
+  const pictureOf = (bg: Rgb, text: Rgb) => solid(32, 18, bg, text);
+  const box = { left: 0, top: 0, right: 32, bottom: 18 };
+  const risky = colorBlindRisks(pictureOf(green, red), [{ name: 'Title', fill: red, stroke: null, box }]);
+  assert.equal(risky[0]?.layer, 'Title');
+  // Red-blind viewers see this red as dark, so it still parts from the green; blue-blind viewers see both.
+  assert.deepEqual(risky[0]?.kinds, ['deuteranopia']);
+  assert.deepEqual(colorBlindRisks(pictureOf(red, [255, 255, 255]), [{ name: 'Title', fill: [255, 255, 255], stroke: null, box }]), []);
+  // A dark outline keeps red text readable on green for everyone.
+  assert.deepEqual(colorBlindRisks(pictureOf(green, red), [{ name: 'Title', fill: red, stroke: [0, 0, 0], box }]), []);
+  assert.deepEqual(parseHexColor('#f80'), [255, 136, 0]);
+  assert.equal(parseHexColor('linear-gradient(red, blue)'), null);
 });

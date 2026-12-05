@@ -1,7 +1,7 @@
 import { Card } from '@/components/ui/card';
 import { ErrorState, SkeletonRows } from '@/components/ui/feedback';
 import { StatusDot, type Tone } from '@/components/ui/status';
-import { blendsInto, colorDistance, greySpread, meanColor, SAME_COLOR_DISTANCE } from './pixel-checks';
+import { blendsInto, COLOR_BLINDNESS, colorBlindRisks, colorDistance, greySpread, meanColor, SAME_COLOR_DISTANCE } from './pixel-checks';
 import { checkPlacement, PLACEMENTS, smallestReadableWidth, titleRepeat } from './placements';
 import type { ThumbnailFacts } from './use-thumbnail-facts';
 
@@ -69,6 +69,19 @@ export function runChecks(facts: ThumbnailFacts, title: string, referenceColors:
         ? { id: 'grey', tone: 'warning', label: 'Flat in grayscale', reason: 'Bỏ màu đi thì sáng tối gần như đều nhau: người mù màu và người lướt nhanh khó tách chủ thể. Bạn tăng chênh sáng tối giữa chủ thể và nền.' }
         : { id: 'grey', tone: 'success', label: 'Holds up in grayscale', reason: 'Sáng tối đủ chênh để tách chủ thể khi bỏ màu.' },
     );
+    if (facts.textColors.length > 0) {
+      const risks = colorBlindRisks(facts.pixels, facts.textColors);
+      checks.push(
+        risks.length === 0
+          ? { id: 'colorblind', tone: 'success', label: 'Text holds for colour-blind viewers', reason: 'Mô phỏng mù màu đỏ, xanh lá và xanh dương: chữ vẫn tách khỏi nền phía sau.' }
+          : {
+              id: 'colorblind',
+              tone: 'warning',
+              label: `Text melts for colour-blind viewers · ${risks.length}`,
+              reason: `${risks.map((r) => `${r.layer} (${r.kinds.map((k) => COLOR_BLINDNESS[k].label.toLowerCase()).join(', ')})`).join('; ')}. Khoảng 8% nam giới khó phân biệt đỏ và xanh lá. Bạn đổi màu chữ cho chênh sáng tối với nền, hoặc thêm viền tối. Xem bằng nút mù màu ở Where viewers see it.`,
+            },
+      );
+    }
     if (referenceColors === null) {
       checks.push({ id: 'color', tone: 'muted', label: 'Checking colour against references…', reason: 'Đang tải ảnh tham chiếu.' });
     } else if (referenceColors.length === 0) {
@@ -120,7 +133,7 @@ export function ThumbnailChecks({ checks, error, onRetry }: { checks: Check[] | 
         <h2 className="text-lg font-semibold">Checks</h2>
         {checks && <StatusDot tone={issues.length === 0 ? 'success' : 'warning'} label={issues.length === 0 ? `All ${checks.length} checks pass` : `${issues.length} to look at · ${passed.length} pass`} />}
       </div>
-      <p className="text-xs text-text-2">Máy đo trên thiết kế: chữ bị che, cỡ chữ, số chữ, trùng tiêu đề, mép ảnh trên nền YouTube, ảnh xám, màu so với tham chiếu.</p>
+      <p className="text-xs text-text-2">Máy đo trên thiết kế: chữ bị che, cỡ chữ, số chữ, trùng tiêu đề, mép ảnh trên nền YouTube, ảnh xám, chữ với người mù màu, màu so với tham chiếu.</p>
       {error ? (
         <ErrorState className="mt-2" message={`Không đo được vì không tải được ảnh của thiết kế: ${error}`} onRetry={onRetry} />
       ) : !checks ? (

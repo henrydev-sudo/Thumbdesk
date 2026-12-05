@@ -26,8 +26,11 @@ curl -fsSL https://raw.githubusercontent.com/henrydev-sudo/Thumbdesk/claude/comp
 After that:
 
 - **Open:** the ThumbDesk icon in Applications (drag it to the Dock), or http://localhost:5280.
-  The icon waits until the app answers, opens the browser, and opens a Claude Code window
-  for the agents when `.env` uses the MCP model bridge and none is answering.
+  The icon waits until the app answers and opens the browser.
+- **AI for the agents:** ThumbDesk calls Claude Code in the background, signed in with the
+  person's Claude account; no API key and no window to keep open. The installer installs
+  Claude Code when it is missing and opens the sign-in once. The app bar shows the state
+  ("AI ready", "AI not connected", …). See `docs/07-mcp-gateway.md`.
 - **Runs in the background:** a launchd agent (`com.diginovate.thumbdesk`) starts ThumbDesk
   at login and restarts it if it stops. No Terminal window to keep open. It starts Docker
   Desktop when needed and waits for the install folder if that is on an external disk.
@@ -110,23 +113,28 @@ How a real agent works (`apps/api/src/modules/agents/<agent>/real.ts`):
 
 Tests use stub providers (`src/test/real-agents.test.ts`); no test calls a model.
 
-### Trying the real agents without an API key: the MCP model bridge
+### Real agents without an API key: the AI gateway (MCP)
 
-`.env.example` starts in this mode, with the Claude agents switched on. Empty `REAL_AGENTS`
-to try the app with fake agents only.
+`.env.example` starts in this mode (`TEXT_PROVIDER=mcp-bridge`), with the Claude agents
+switched on. Empty `REAL_AGENTS` to try the app with simulated agents only. The design is in
+`docs/07-mcp-gateway.md`; in short:
 
-With `TEXT_PROVIDER=mcp-bridge` (development only) the API does not call the Claude API.
-Each agent request waits in a queue until a Claude session answers it through the
-ThumbDesk MCP server (`apps/api/src/mcp/model-bridge-server.ts`, registered in `.mcp.json`
-as `thumbdesk-model-bridge`).
+- Each agent request waits in the gateway until an AI client reads it over MCP and answers.
+  Tools: `wait_for_model_request`, `list_model_requests`, `get_model_request` (system text,
+  pictures of the design, prompt and the answer's JSON Schema), `answer_model_request` (a
+  wrong answer is refused with the reasons and the request keeps waiting).
+- The API starts Claude Code by itself for each request (`claude -p`, headless, signed in
+  with the user's Claude account, no built-in tools, only the two gateway tools). Nothing to
+  open. `AI_WORKER=off` turns this off.
+- The MCP endpoint is `POST /mcp` on the API; `.mcp.json` also registers a stdio server
+  (`thumbdesk-model-bridge`) for a Claude session you open yourself in this repository.
+- The gateway answers only on this machine, only to callers with `AI_GATEWAY_TOKEN` (when
+  set; the Mac installer sets it), and refuses other sites' pages.
+- With nothing connected a run fails after 45 seconds with a message that says so. The app
+  bar shows the connection state, and a running agent can be stopped.
 
-Run `pnpm dev`, then open Claude Code in this repository (it offers to enable the server from `.mcp.json`),
-start an agent in the app, and ask Claude to answer the ThumbDesk requests. Its tools:
-`wait_for_model_request`, `get_model_request` (system text, pictures of the design, prompt and
-the answer's JSON Schema), `answer_model_request` (a wrong answer is refused with the reasons
-and the request keeps waiting), `list_model_requests`. A request nobody answers within
-`MODEL_BRIDGE_TIMEOUT_MS` fails the run. The answers come from whichever Claude session is
-connected; this is for trying the agents, not for production.
+Answers count against the Claude account signed in on that machine. `TEXT_PROVIDER=claude-api`
+with `ANTHROPIC_API_KEY` and `CLAUDE_MODEL` remains for a company API key.
 
 ### Topic standards
 

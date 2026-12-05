@@ -66,6 +66,27 @@ check "opening ThumbDesk.app works" open "$APP"
 check "the install printed the version" has_text "Bản: *$HEAD_COMMIT" "$OUT/install-1.log"
 check "a new install is recorded under the Mac account's name" has_text "^DEV_USER_NAME=\"$(id -F)\"$" "$TARGET/.env"
 check "launchd could read the folder, so the install stayed in it" test "$(sed -n 's/^ROOT="\(.*\)"$/\1/p' "$STATE/service.sh")" = "$TARGET"
+
+# The AI gateway (docs/07-mcp-gateway.md). No Claude account is signed in here, so the checks
+# stop at "the app found Claude Code and would call it"; answers are tested in the API tests.
+gateway_token() { sed -n 's/^AI_GATEWAY_TOKEN=//p' "$TARGET/.env" | tail -1; }
+mcp_code() { curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:3001/mcp -H 'content-type: application/json' "$@" -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}'; }
+mcp_refuses() { [ "$(mcp_code "$@")" = "403" ]; }
+mcp_accepts() { [ "$(mcp_code -H "authorization: Bearer $(gateway_token)")" = "200" ]; }
+gateway_status() { curl -fs http://localhost:3001/api/ai-gateway/status; }
+worker_found_claude() { gateway_status | grep -Eq '"worker":\{"state":"(ready|working|error)"'; }
+stdio_lists_requests() {
+  printf '%s\n%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_model_requests","arguments":{}}}' \
+    | (cd "$TARGET" && node_modules/.bin/tsx apps/api/src/mcp/model-bridge-server.ts 2>/dev/null) | grep -q 'No requests are waiting'
+}
+check "the install made a gateway token" test "$(gateway_token | wc -c | tr -d ' ')" -ge 40
+check "the gateway refuses a caller without the token" mcp_refuses
+check "the gateway refuses another site's page" mcp_refuses -H "authorization: Bearer $(gateway_token)" -H 'origin: https://example.com'
+check "the gateway answers a caller with the token" mcp_accepts
+check "the installer put Claude Code on this Mac" test -x "$HOME/.local/bin/claude"
+check "the background service found Claude Code" wait_for 20 worker_found_claude
+check "the stdio MCP server reaches the gateway with the token from .env" stdio_lists_requests
+echo "AI gateway: $(gateway_status)"
 thumbdesk status
 
 echo "::group::2. The service comes back after its API stops"

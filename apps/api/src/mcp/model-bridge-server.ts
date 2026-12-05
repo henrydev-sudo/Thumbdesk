@@ -121,9 +121,13 @@ async function handle(raw: string): Promise<void> {
   }
 }
 
+const inFlight = new Set<Promise<void>>();
 const lines = createInterface({ input: process.stdin });
 lines.on('line', (line) => {
-  if (line.trim()) void handle(line);
+  if (!line.trim()) return;
+  const work = handle(line).finally(() => inFlight.delete(work));
+  inFlight.add(work);
 });
-lines.on('close', () => process.exit(0));
+// The client closed its side: finish the calls already under way, then leave.
+lines.on('close', () => void Promise.allSettled([...inFlight]).then(() => process.exit(0)));
 process.stderr.write(`ThumbDesk AI gateway (stdio) ready, app at ${API_URL}\n`);

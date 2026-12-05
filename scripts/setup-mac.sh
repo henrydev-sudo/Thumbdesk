@@ -238,7 +238,7 @@ fi
 step "8/8 Bật ThumbDesk trong cửa sổ này"
 launchctl bootout "gui/$(id -u)/com.diginovate.thumbdesk" >/dev/null 2>&1 && echo "Đã tạm dừng dịch vụ ThumbDesk chạy nền. Bấm biểu tượng ThumbDesk để bật lại sau."
 port_busy "$WEB_PORT" && fail "Cổng $WEB_PORT đang bận. Đổi WEB_PORT trong $TARGET/.env rồi chạy lại script."
-port_busy "$API_PORT" && fail "Cổng $API_PORT đang bận. Đổi API_PORT trong $TARGET/.env (và THUMBDESK_API_URL trong .mcp.json) rồi chạy lại script."
+port_busy "$API_PORT" && fail "Cổng $API_PORT đang bận. Đổi API_PORT trong $TARGET/.env rồi chạy lại script."
 
 # Open the browser once the app answers.
 (
@@ -251,14 +251,12 @@ port_busy "$API_PORT" && fail "Cổng $API_PORT đang bận. Đổi API_PORT tro
   done
 ) &
 
-# Claude agents answer through the MCP bridge: open Claude Code next to the app if it is installed.
+# The agents get their AI through the AI gateway: the app calls Claude Code by itself.
 if grep -qE '^TEXT_PROVIDER=mcp-bridge' .env && grep -qE '^REAL_AGENTS=.+' .env; then
-  if command -v claude >/dev/null 2>&1; then
-    osascript -e "tell application \"Terminal\" to do script \"cd '$TARGET' && claude 'Trả lời các yêu cầu ThumbDesk: dùng wait_for_model_request, get_model_request rồi answer_model_request, lặp lại cho đến khi tôi bảo dừng.'\"" >/dev/null || true
-    echo "Đã mở Claude Code ở cửa sổ Terminal khác. Đồng ý bật thumbdesk-model-bridge khi được hỏi."
+  if command -v claude >/dev/null 2>&1 || [ -x "$HOME/.local/bin/claude" ]; then
+    echo "Các agent dùng Claude Code trên máy này (đăng nhập bằng tài khoản Claude của bạn, không cần khóa API)."
   else
-    echo "Chưa có Claude Code, nên các agent Claude sẽ chờ mà không ai trả lời."
-    echo "Muốn dùng agent giả: sửa REAL_AGENTS= (để trống) trong $TARGET/.env rồi chạy lại script."
+    echo "Chưa có Claude Code nên các agent chưa có AI trả lời. Mục AI trên thanh trên cùng của ThumbDesk báo cách kết nối."
   fi
 fi
 

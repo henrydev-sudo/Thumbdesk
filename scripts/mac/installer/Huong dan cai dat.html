@@ -65,10 +65,15 @@
   </ul>
 
   <h2>Các agent AI</h2>
-  <p>Các agent (Brief, Idea, Layout, Text, Retouch, Color, Critic, Chat) trả lời qua <b>Claude Code</b> trên chính máy bạn. Khi bạn bấm biểu tượng ThumbDesk, một cửa sổ Terminal chạy Claude Code tự mở; bạn giữ cửa sổ đó mở trong lúc dùng agent và đồng ý bật <code>thumbdesk-model-bridge</code> khi được hỏi.</p>
+  <p>Các agent (Brief, Idea, Layout, Text, Retouch, Color, Critic, Chat) dùng AI qua <b>Claude Code</b> trên chính máy bạn, bằng tài khoản Claude của bạn. Không cần khóa API và không cần mở cửa sổ nào: khi agent cần, ThumbDesk tự gọi Claude Code chạy ngầm.</p>
+  <ul>
+    <li><b>Việc duy nhất bạn làm, một lần:</b> đăng nhập Claude Code. Bước cài tự cài Claude Code nếu máy chưa có, rồi mở một cửa sổ Terminal để bạn đăng nhập tài khoản Claude. Đăng nhập xong bạn đóng cửa sổ đó.</li>
+    <li><b>Xem trạng thái:</b> mục <b>AI</b> trên thanh trên cùng của ThumbDesk. <b>AI ready</b> là dùng được. <b>AI not connected</b> là chưa có AI; bấm vào đó để xem cách sửa.</li>
+    <li><b>Dừng agent:</b> bấm <b>Stop</b> khi agent đang chạy. Thiết kế không đổi.</li>
+  </ul>
   <div class="note">
-    <p>Máy chưa có Claude Code, hoặc chưa đăng nhập Claude Code, thì agent sẽ chờ mà không có ai trả lời. Bạn cài và đăng nhập Claude Code trước, rồi bấm biểu tượng ThumbDesk lần nữa.</p>
-    <p>Muốn thử phần mềm với agent giả lập: mở file <code>~/THUMBDESK/.env</code>, sửa dòng <code>REAL_AGENTS=</code> thành để trống, rồi khởi động lại máy hoặc chạy lại bước cài. Kết quả giả lập được ghi rõ là giả lập trong phần mềm.</p>
+    <p>Câu trả lời của AI tính vào hạn mức sử dụng của tài khoản Claude đang đăng nhập trên máy đó.</p>
+    <p>Nếu agent báo Claude Code chưa đăng nhập: mở Terminal, gõ <code>claude</code>, đăng nhập, rồi chạy lại agent.</p>
   </div>
 
   <h2>Cần biết</h2>

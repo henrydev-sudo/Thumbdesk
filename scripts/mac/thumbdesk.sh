@@ -102,6 +102,56 @@ rotate_log() {
   return 0
 }
 
+# ----- AI gateway (docs/07-mcp-gateway.md) -----
+
+gateway_wanted() {
+  [ "$(env_value TEXT_PROVIDER)" = "mcp-bridge" ] && [ -n "$(env_value REAL_AGENTS)" ]
+}
+
+# The AI gateway answers only to programs that hold this token. Each install makes its own;
+# it stays in .env on this Mac.
+ensure_gateway_token() {
+  [ -f "$ROOT/.env" ] || return 0
+  [ -n "$(env_value AI_GATEWAY_TOKEN)" ] && return 0
+  local token
+  token="$(openssl rand -hex 24 2>/dev/null || true)"
+  [ -n "$token" ] || token="$(uuidgen | tr -d '-')$(uuidgen | tr -d '-')"
+  printf '\n# Secret of the AI gateway on this Mac (made by scripts/mac/thumbdesk.sh). Do not share it.\nAI_GATEWAY_TOKEN=%s\n' "$token" >> "$ROOT/.env"
+  log "made the AI gateway token"
+}
+
+# Claude Code answers the agents (signed in with the user's Claude account, no API key).
+find_claude() {
+  local dir
+  for dir in "$(dirname "$(command -v claude 2>/dev/null || echo /nonexistent/x)")" "$HOME/.local/bin" "$HOME/.claude/local" /opt/homebrew/bin /usr/local/bin; do
+    [ -x "$dir/claude" ] && { printf '%s' "$dir/claude"; return 0; }
+  done
+  return 1
+}
+
+# Installs Claude Code when it is missing and asks the user to sign in when needed. Never
+# stops the install: without it the app still opens and says "AI not connected".
+ensure_claude() {
+  gateway_wanted || return 0
+  local claude
+  if ! claude="$(find_claude)"; then
+    if [ "${THUMBDESK_SKIP_CLAUDE_INSTALL:-}" = "1" ]; then return 0; fi
+    echo "Cài Claude Code (AI trả lời các agent, dùng tài khoản Claude của bạn, không cần khóa API)"
+    curl -fsSL https://claude.ai/install.sh | bash >/dev/null 2>&1 || true
+    if ! claude="$(find_claude)"; then
+      echo "Chưa cài được Claude Code. ThumbDesk vẫn mở được; mục AI trên thanh trên cùng sẽ báo cách kết nối."
+      return 0
+    fi
+    echo "Đã cài Claude Code: $claude"
+  fi
+  if "$claude" auth status >/dev/null 2>&1; then
+    echo "  AI:        Claude Code đã đăng nhập; ThumbDesk tự gọi khi agent cần"
+  else
+    echo "  AI:        Claude Code chưa đăng nhập. Một cửa sổ Terminal mở ra: bạn đăng nhập tài khoản Claude một lần rồi đóng cửa sổ."
+    [ "${THUMBDESK_SKIP_CLAUDE_INSTALL:-}" = "1" ] || osascript -e "tell application \"Terminal\" to do script \"'$claude' auth login\"" >/dev/null 2>&1 || true
+  fi
+}
+
 # ----- run: the service launchd keeps alive -----
 
 # Stops a process and everything it started, children first.
@@ -148,6 +198,7 @@ cmd_run() {
     exit 1
   fi
 
+  ensure_gateway_token
   APP_VERSION="$(git rev-parse --short HEAD)"
   APP_BUILT_AT="$(cat "$STATE/built-at" 2>/dev/null || true)"
   export APP_VERSION APP_BUILT_AT WEB_PORT API_PORT
@@ -222,10 +273,6 @@ cmd_update() {
 
 # ----- open: the ThumbDesk icon -----
 
-bridge_wanted() {
-  [ "$(env_value TEXT_PROVIDER)" = "mcp-bridge" ] && [ -n "$(env_value REAL_AGENTS)" ]
-}
-
 cmd_open() {
   if ! is_loaded "$LABEL" && [ -f "$LAUNCH_AGENTS/$LABEL.plist" ]; then
     launchctl bootstrap "$(domain)" "$LAUNCH_AGENTS/$LABEL.plist" >/dev/null 2>&1 || true
@@ -242,9 +289,9 @@ cmd_open() {
     done
   fi
   open "$URL"
-  # The Claude agents answer through a Claude Code session: open one if none is answering.
-  if bridge_wanted && ! pgrep -f "wait_for_model_request" >/dev/null 2>&1; then
-    open -a Terminal "$ROOT/scripts/mac/claude-bridge.command" >/dev/null 2>&1 || true
+  # The app calls Claude Code by itself; say so only when it cannot.
+  if gateway_wanted && curl -fs "http://localhost:$API_PORT/api/ai-gateway/status" 2>/dev/null | grep -q '"state":"not_connected"'; then
+    notify_once "ai" "ThumbDesk chưa kết nối được AI. Bấm vào mục AI trên thanh trên cùng của ThumbDesk để xem cách sửa."
   fi
 }
 
@@ -272,7 +319,7 @@ EOF
 # The folders of the tools the service needs, as found by the shell running the installer.
 service_path() {
   local out="$STATE/bin" tool dir
-  for tool in node git docker; do
+  for tool in node git docker claude; do
     dir="$(dirname "$(command -v "$tool" 2>/dev/null || echo /usr/bin/x)")"
     case ":$out:" in *":$dir:"*) ;; *) out="$out:$dir" ;; esac
   done
@@ -403,6 +450,7 @@ stop_foreground_run() {
 cmd_install() {
   [ "$(uname)" = "Darwin" ] || { echo "The installed form is for macOS." >&2; exit 1; }
   [ -f "$ROOT/.env" ] || cp "$ROOT/.env.example" "$ROOT/.env"
+  ensure_gateway_token >/dev/null
   mkdir -p "$LAUNCH_AGENTS"
   unload
   if ! ports_free 5; then
@@ -435,6 +483,7 @@ cmd_install() {
   echo "  Chạy nền:  tự bật khi bạn đăng nhập máy, không cần giữ cửa sổ Terminal"
   echo "  Cập nhật:  tự kiểm tra GitHub mỗi $((UPDATE_EVERY_SECONDS / 60)) phút và tự cài bản mới"
   echo "  Nhật ký:   $LOGS"
+  ensure_claude
   cmd_open
 }
 

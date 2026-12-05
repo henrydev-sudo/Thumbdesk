@@ -185,11 +185,12 @@ const TEXT_ALIGN_BUTTONS: Array<{ id: TextAlign; label: string; icon: LucideIcon
 function ImageFields({ layer, onEdit, isReadOnly }: { layer: ImageLayer } & Omit<Props, 'layer' | 'onLive'>) {
   const cuts = layer.cuts?.length ?? 0;
   const smooths = layer.smooths?.length ?? 0;
-  if (cuts === 0 && smooths === 0) return null;
+  const clones = layer.clones?.length ?? 0;
+  if (cuts === 0 && smooths === 0 && clones === 0) return null;
   return (
     <div className="space-y-1.5">
       <p className="text-xs text-text-2">
-        Layer này có {[cuts > 0 ? `${cuts} nét xoá hoặc vùng cắt` : '', smooths > 0 ? `${smooths} nét làm mịn` : ''].filter(Boolean).join(' và ')} do bạn làm tay. Ảnh gốc vẫn nguyên.
+        Layer này có {[cuts > 0 ? `${cuts} nét xoá hoặc vùng cắt` : '', smooths > 0 ? `${smooths} nét làm mịn` : '', clones > 0 ? `${clones} nét sao chép` : ''].filter(Boolean).join(', ')} do bạn làm tay. Ảnh gốc vẫn nguyên.
       </p>
       <div className="flex flex-wrap gap-1.5">
         {cuts > 0 && (
@@ -200,6 +201,11 @@ function ImageFields({ layer, onEdit, isReadOnly }: { layer: ImageLayer } & Omit
         {smooths > 0 && (
           <Button size="sm" variant="outline" disabled={isReadOnly} onClick={() => onEdit([{ op: 'updateLayer', layerId: layer.id, changes: { smooths: [] } }], `Removed the smoothing of ${layer.name}`)}>
             Remove smoothing
+          </Button>
+        )}
+        {clones > 0 && (
+          <Button size="sm" variant="outline" disabled={isReadOnly} onClick={() => onEdit([{ op: 'updateLayer', layerId: layer.id, changes: { clones: [] } }], `Removed the cloned patches of ${layer.name}`)}>
+            Remove cloned patches
           </Button>
         )}
       </div>

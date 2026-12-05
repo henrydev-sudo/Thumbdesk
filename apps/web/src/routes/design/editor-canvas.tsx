@@ -76,6 +76,7 @@ export function EditorCanvas({
   onPickColor,
   strokeLook,
   onStroke,
+  clone,
   outline,
   penAnchors,
   onPenPoint,
@@ -109,6 +110,8 @@ export function EditorCanvas({
   strokeLook: StrokeLook | null;
   /** The finished freehand line as x,y pairs in design units. */
   onStroke: (points: number[]) => void;
+  /** Retouch in Clone mode: where the sample comes from, and how to pick it (Alt + click, or a click while picking). */
+  clone: { isPicking: boolean; source: Point | null; offset: Point | null; onPick: (point: Point) => void } | null;
   /** A finished Lasso or Pen outline to show. */
   outline: { points: number[]; isClosed: boolean } | null;
   /** The points the Pen has placed so far (empty when the Pen is not in use). */
@@ -287,6 +290,10 @@ export function EditorCanvas({
               if (isStrokeTool) {
                 const p = pointer();
                 if (!p || e.evt.button !== 0) return;
+                if (clone && (clone.isPicking || e.evt.altKey)) {
+                  clone.onPick(p);
+                  return;
+                }
                 stroking.current = [p.x, p.y];
                 setStroke(stroking.current);
                 return;
@@ -330,7 +337,7 @@ export function EditorCanvas({
               } else if (tool === 'pen' && pulling.current) {
                 const p = pointer();
                 if (p) onPenHandle(p);
-              } else if (isPenOpen) {
+              } else if (isPenOpen || clone) {
                 setHover(pointer());
               } else if (tool === 'picker') {
                 const color = sample();
@@ -441,6 +448,22 @@ export function EditorCanvas({
                 <Line points={outline.points} closed={outline.isClosed} stroke="#E8ECF1" strokeWidth={1 / scale} dash={[6 / scale, 4 / scale]} lineJoin="round" fill={outline.isClosed ? 'rgba(224,64,200,0.12)' : undefined} />
               </KonvaLayer>
             )}
+            {clone && (clone.offset || clone.source) && (() => {
+              // Where the sample comes from: the picked spot, then the same distance from the brush.
+              // Before the first line ends, the distance is from where that line started to the picked spot.
+              const offset = clone.offset ?? (stroke && clone.source ? { x: clone.source.x - (stroke[0] ?? 0), y: clone.source.y - (stroke[1] ?? 0) } : null);
+              const at = stroke && offset ? { x: (stroke.at(-2) ?? 0) + offset.x, y: (stroke.at(-1) ?? 0) + offset.y } : offset && hover ? { x: hover.x + offset.x, y: hover.y + offset.y } : clone.source;
+              if (!at) return null;
+              const r = 9 / scale;
+              return (
+                <KonvaLayer listening={false}>
+                  <Circle x={at.x} y={at.y} radius={r} stroke="rgba(15,20,25,0.85)" strokeWidth={3 / scale} />
+                  <Circle x={at.x} y={at.y} radius={r} stroke="#E040C8" strokeWidth={1.5 / scale} />
+                  <Line points={[at.x - r * 1.6, at.y, at.x + r * 1.6, at.y]} stroke="#E040C8" strokeWidth={1 / scale} />
+                  <Line points={[at.x, at.y - r * 1.6, at.x, at.y + r * 1.6]} stroke="#E040C8" strokeWidth={1 / scale} />
+                </KonvaLayer>
+              );
+            })()}
             {penPreview && (
               <KonvaLayer listening={false}>
                 <Line points={penPreview} stroke="rgba(15,20,25,0.85)" strokeWidth={3 / scale} lineJoin="round" />

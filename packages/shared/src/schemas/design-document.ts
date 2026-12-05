@@ -81,14 +81,29 @@ export type Cut = z.infer<typeof cutSchema>;
 export const smoothSchema = z.object({ points: pointListSchema(2), width: z.number().min(0.5).max(4000), blur: z.number().min(0.5).max(400) });
 export type Smooth = z.infer<typeof smoothSchema>;
 
+/**
+ * A line along which a photo layer is painted over with another part of the same photo
+ * (the Retouch tool's Clone mode): each point on the line shows the photo `dx`, `dy` away,
+ * in whole photo pixels. Used to cover a scratch, a spot or a stray object with what is
+ * next to it.
+ */
+export const cloneSchema = z.object({
+  points: pointListSchema(2),
+  width: z.number().min(0.5).max(4000),
+  dx: z.number().int().min(-20000).max(20000),
+  dy: z.number().int().min(-20000).max(20000),
+});
+export type Clone = z.infer<typeof cloneSchema>;
+
 export const imageLayerSchema = z.object({
   ...layerBaseShape,
   kind: z.literal('image'),
   fileId: z.string().min(1),
   maskFileId: z.string().min(1).optional(),
-  /** Parts removed by hand, applied in order after the cut-out mask and the smoothing. */
+  /** Parts removed by hand, applied after the cut-out mask, the smoothing and the cloning. */
   cuts: z.array(cutSchema).max(MAX_MARKS_PER_LAYER).optional(),
   smooths: z.array(smoothSchema).max(MAX_MARKS_PER_LAYER).optional(),
+  clones: z.array(cloneSchema).max(MAX_MARKS_PER_LAYER).optional(),
 });
 
 export const TEXT_ALIGNS = ['left', 'center', 'right'] as const;
@@ -250,6 +265,7 @@ export const layerChangesSchema = z
     hue: z.number().min(-180).max(180),
     cuts: z.array(cutSchema).max(MAX_MARKS_PER_LAYER),
     smooths: z.array(smoothSchema).max(MAX_MARKS_PER_LAYER),
+    clones: z.array(cloneSchema).max(MAX_MARKS_PER_LAYER),
     align: z.enum(TEXT_ALIGNS),
     letterSpacing: z.number().min(-20).max(200),
     lineHeight: z.number().min(0.6).max(3),
@@ -323,7 +339,7 @@ function applyOp(layers: Layer[], op: PatchOp): Layer[] {
 }
 
 const OPTIONAL_KEYS: Record<Layer['kind'], string[]> = {
-  image: ['maskFileId', 'cuts', 'smooths'],
+  image: ['maskFileId', 'cuts', 'smooths', 'clones'],
   text: ['strokeColor', 'strokeWidth', 'shadow', 'align', 'letterSpacing', 'lineHeight', 'cuts'],
   shape: ['points', 'cuts'],
   adjustment: ['region'],

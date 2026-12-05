@@ -74,7 +74,7 @@ export function describeLayers(doc: DesignDocument, ctx: AgentContext): string {
     if (layer.kind === 'shape') {
       return { ...base, shape: layer.shape, fill: layer.isFilled ? layer.fill : null, strokeColor: layer.strokeWidth > 0 ? layer.strokeColor : null, strokeWidth: layer.strokeWidth, hasHandErasedParts: Boolean(layer.cuts?.length) };
     }
-    if (layer.kind === 'image') return { ...base, scale: layer.transform.scaleX, isCutOut: Boolean(layer.maskFileId), hasHandErasedParts: Boolean(layer.cuts?.length) };
+    if (layer.kind === 'image') return { ...base, scale: layer.transform.scaleX, isCutOut: Boolean(layer.maskFileId), hasHandErasedParts: Boolean(layer.cuts?.length), hasHandRetouchedParts: Boolean(layer.smooths?.length || layer.clones?.length) };
     if (layer.kind === 'paint') return { ...base, note: 'freehand brush drawing by the user' };
     return base;
   });

@@ -30,13 +30,16 @@ type LayerBase = {
 };
 
 // Sửa tay trên ảnh là dữ liệu của layer, tính theo đơn vị riêng của layer (điểm ảnh của file
-// gốc, trước transform); file ảnh không đổi. Thứ tự vẽ: mask cắt nền → smooths → cuts.
+// gốc, trước transform); file ảnh không đổi. Thứ tự vẽ: mask cắt nền → smooths → clones → cuts.
 // points là dãy x, y nối tiếp. Mỗi layer tối đa 120 nét, mỗi nét tối đa 240 điểm.
 type Cut =
   | { type: 'stroke'; points: number[]; width: number }      // một nét tẩy
   | { type: 'area'; points: number[]; isKept: boolean };      // vùng khép kín: giữ phần trong, hoặc xoá phần trong
 type Smooth = { points: number[]; width: number; blur: number }; // một nét làm mịn
-type ImageLayer = LayerBase & { kind: 'image'; fileId: string; maskFileId?: string; cuts?: Cut[]; smooths?: Smooth[] };
+// Một nét sao chép (Retouch, Clone): dọc nét, ảnh hiện phần ảnh cách đó dx, dy điểm ảnh (số nguyên).
+// Các nét liền nhau cùng dx, dy dùng chung một bản chụp của ảnh.
+type Clone = { points: number[]; width: number; dx: number; dy: number };
+type ImageLayer = LayerBase & { kind: 'image'; fileId: string; maskFileId?: string; cuts?: Cut[]; smooths?: Smooth[]; clones?: Clone[] };
 type TextLayer = LayerBase & {
   kind: 'text'; text: string; fontFamily: string; fontSize: number; fill: string;
   strokeColor?: string; strokeWidth?: number; shadow?: { color: string; blur: number; x: number; y: number };

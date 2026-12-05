@@ -101,6 +101,25 @@ export function retouchStroke(target: Layer | undefined, raw: readonly number[],
   return { patch: [{ op: 'updateLayer', layerId: target.id, changes: { smooths: [...smooths, mark] } }], summary: `Smoothed part of ${target.name}` };
 }
 
+/**
+ * A Clone line on the selected photo layer: along the line the photo shows what is
+ * `offset` away (canvas units), e.g. clean skin next to a spot.
+ */
+export function cloneStroke(target: Layer | undefined, raw: readonly number[], size: number, offset: { x: number; y: number }): HandResult {
+  if (!target || target.kind !== 'image') return { notice: 'Bạn chọn một layer ảnh ở cột Layers rồi kéo qua chỗ cần che.' };
+  const why = blocked(target);
+  if (why) return { notice: why };
+  const clones = target.clones ?? [];
+  if (clones.length >= MAX_MARKS_PER_LAYER) return { notice: `Layer này đã có ${MAX_MARKS_PER_LAYER} nét sao chép, là mức tối đa. Bạn bấm Remove cloned patches rồi làm lại.` };
+  const line = simplifyPoints(raw, LINE_TOLERANCE);
+  const start = { x: line[0] ?? 0, y: line[1] ?? 0 };
+  // The offset in the photo's own pixels, whole pixels so every renderer moves it the same way.
+  const [ax = 0, ay = 0, bx = 0, by = 0] = pointsToLocal(target.transform, [start.x, start.y, start.x + offset.x, start.y + offset.y]);
+  const mark = { points: pointsToLocal(target.transform, line), width: round1(size * localPerCanvasUnit(target.transform)), dx: Math.round(bx - ax), dy: Math.round(by - ay) };
+  if (mark.dx === 0 && mark.dy === 0) return { notice: 'Chỗ lấy mẫu trùng chỗ bạn vẽ. Bạn giữ Alt (Option trên Mac) rồi bấm vào một chỗ khác để lấy mẫu.' };
+  return { patch: [{ op: 'updateLayer', layerId: target.id, changes: { clones: [...clones, mark] } }], summary: `Cloned over part of ${target.name}` };
+}
+
 /** The freehand Lasso line as a closed outline, or null for a stray click. */
 export function lassoOutline(raw: readonly number[]): number[] | null {
   const points = simplifyPoints(raw, OUTLINE_TOLERANCE);

@@ -108,7 +108,7 @@ Sửa tay (thêm 12/2026):
 
 - Layer Drawing (nét cọ) và hình tạo từ Lasso hoặc Pen được ghi thành layer ảnh thường, như
   các hình vẽ khác.
-- Phần xoá tay và vùng làm mịn trên một layer ảnh được áp thẳng vào điểm ảnh của layer đó
+- Phần xoá tay, vùng làm mịn và vùng sao chép trên một layer ảnh được áp thẳng vào điểm ảnh của layer đó
   trong PSD, và phần xoá cũng nằm trong mask cắt nền khi bật "Keep masks". Ảnh chưa sửa vẫn
   có trong nhóm `Originals` và thư mục `originals/`.
 - Layer chữ sửa được có phần xoá tay: chữ giữ nguyên, phần xoá thành layer mask (trắng là

@@ -1,4 +1,4 @@
-import { MAX_MARK_POINTS, type Cut, type Layer, type PaintStroke, type Transform } from '../schemas/design-document.js';
+import { MAX_MARK_POINTS, type Clone, type Cut, type Layer, type PaintStroke, type Transform } from '../schemas/design-document.js';
 
 /**
  * Geometry for marks drawn by hand: brush lines, eraser lines, lasso and pen outlines.
@@ -234,4 +234,24 @@ export function penLine(anchors: readonly PenAnchor[], isClosed: boolean): numbe
   // A closed line ends where it started; the outline closes itself.
   if (isClosed && out.length > 2 && Math.hypot((out.at(-2) ?? 0) - first.x, (out.at(-1) ?? 0) - first.y) < 0.01) out.splice(-2, 2);
   return out;
+}
+
+/**
+ * Clone lines in runs that copy from the same offset. Both renderers take one copy of the
+ * photo per run and paint it through all the run's lines, so they agree on what a line that
+ * crosses an earlier one in the same run shows.
+ */
+export function cloneRuns(clones: readonly Clone[]): Array<{ dx: number; dy: number; lines: Clone[] }> {
+  const runs: Array<{ dx: number; dy: number; lines: Clone[] }> = [];
+  for (const c of clones) {
+    const last = runs.at(-1);
+    if (last && last.dx === c.dx && last.dy === c.dy) last.lines.push(c);
+    else runs.push({ dx: c.dx, dy: c.dy, lines: [c] });
+  }
+  return runs;
+}
+
+/** True when a photo layer has hand edits the renderers must apply. */
+export function hasPhotoEdits(layer: { cuts?: readonly unknown[]; smooths?: readonly unknown[]; clones?: readonly unknown[] }): boolean {
+  return Boolean(layer.cuts?.length || layer.smooths?.length || layer.clones?.length);
 }

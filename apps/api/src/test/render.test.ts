@@ -261,3 +261,24 @@ test('cuts on text, shapes and drawings: erased parts are gone and follow a resi
   assert.ok(bottom.last > bottom.first, 'the bottom of the text is still there');
   assert.ok(grey(await pixel(png, 850, 620)) && (await pixel(png, 950, 620))[0] > 200, 'left half of the drawing cut away');
 });
+
+test('cloning paints a photo over with another part of it; runs with one offset share a copy', async () => {
+  // Left half red, right half blue.
+  const half = await sharp({ create: { width: 400, height: 200, channels: 4, background: '#0000FF' } })
+    .composite([{ input: await solid(200, 200, '#FF0000'), left: 0, top: 0 }])
+    .png()
+    .toBuffer();
+  const load = mapLoader(new Map([['half', half]]));
+  const photo = { ...base, id: 'p', name: 'Photo', kind: 'image' as const, fileId: 'half', transform: { ...base.transform, x: 100, y: 100 } };
+  const cloned = { ...photo, clones: [{ points: [300, 60, 360, 60], width: 30, dx: -200, dy: 0 }] };
+  const before = await renderDocumentPng(doc([photo as Layer]), load);
+  const after = await renderDocumentPng(doc([cloned as Layer]), load);
+  assert.deepEqual(await pixel(before, 430, 160), [0, 0, 255]);
+  const [r, , b] = await pixel(after, 430, 160);
+  assert.ok(r > 240 && b < 15, `the middle of the line shows the red from 200 px to the left (${r}, ${b})`);
+  assert.deepEqual(await pixel(after, 430, 260), [0, 0, 255], 'away from the line nothing changes');
+  assert.deepEqual(await pixel(after, 150, 160), [255, 0, 0], 'the sampled part itself is unchanged');
+  // Sampling from outside the photo paints nothing.
+  const outside = { ...photo, clones: [{ points: [300, 60, 360, 60], width: 30, dx: 0, dy: -500 }] };
+  assert.deepEqual(await pixel(await renderDocumentPng(doc([outside as Layer]), load), 430, 160), [0, 0, 255]);
+});

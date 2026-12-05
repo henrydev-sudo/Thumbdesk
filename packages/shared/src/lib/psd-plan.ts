@@ -120,8 +120,8 @@ function entryFor(layer: Layer, input: PsdPlanInput): PsdPlanEntry[] {
     const photo = source ? `Ảnh ${baseName(source.originalFileName)}` : 'Ảnh do AI tạo';
     const hasMask = Boolean(layer.maskFileId);
     const separate = hasMask && input.psdOptions.keepMasks;
-    const byHand = [layer.cuts?.length ? 'phần xoá tay' : '', layer.smooths?.length ? 'vùng làm mịn' : ''].filter(Boolean);
-    const handNote = byHand.length > 0 ? ` · ${byHand.join(' và ')} đã áp vào ảnh` : '';
+    const byHand = [layer.cuts?.length ? 'phần xoá tay' : '', layer.smooths?.length ? 'vùng làm mịn' : '', layer.clones?.length ? 'vùng sao chép' : ''].filter(Boolean);
+    const handNote = byHand.length > 0 ? ` · ${byHand.join(', ')} đã áp vào ảnh` : '';
     return [
       {
         ...common,

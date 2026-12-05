@@ -3,7 +3,9 @@ import {
   adjustPixels,
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
+  cloneRuns,
   cutScale,
+  hasPhotoEdits,
   DEFAULT_TEXT_LINE_HEIGHT,
   pointsPath,
   regionPixels,
@@ -72,7 +74,8 @@ const LINE = 'fill="none" stroke-linecap="round" stroke-linejoin="round"';
 
 /**
  * The user's hand edits on a photo, like handEdited in the web renderer: softened along
- * the Retouch lines, then the erased and cut-away parts removed, in order.
+ * the Retouch lines, painted over along the Clone lines, then the erased and cut-away parts
+ * removed, in order.
  */
 async function applyHandEdits(pixels: Buffer, width: number, height: number, layer: ImageLayer): Promise<Buffer> {
   let out: Buffer = pixels;
@@ -87,6 +90,21 @@ async function applyHandEdits(pixels: Buffer, width: number, height: number, lay
     // Half the radius as sigma is about what shrinking and enlarging by the radius gives in the browser.
     const soft = await sharp(out).blur(Math.max(0.3, blur / 2)).composite([{ input: svgSheet(width, height, lines), blend: 'dest-in' }]).png().toBuffer();
     out = await sharp(out).composite([{ input: soft }]).png().toBuffer();
+  }
+  for (const run of cloneRuns(layer.clones ?? [])) {
+    const lines = SMOOTH_PASSES.map((pass) =>
+      run.lines.map((c) => `<path d="${pointsPath(c.points, false)}" ${LINE} stroke="#fff" stroke-opacity="${pass.alpha}" stroke-width="${num(c.width * pass.widthShare)}"/>`).join(''),
+    ).join('');
+    // The photo moved so each pixel shows the one dx, dy away: pad it with transparency, then cut the window out.
+    const padX = Math.abs(run.dx);
+    const padY = Math.abs(run.dy);
+    const padded = await sharp(out)
+      .extend({ left: padX, right: padX, top: padY, bottom: padY, background: { r: 0, g: 0, b: 0, alpha: 0 } })
+      .png()
+      .toBuffer();
+    const moved = await sharp(padded).extract({ left: padX + run.dx, top: padY + run.dy, width, height }).png().toBuffer();
+    const stamp = await sharp(moved).composite([{ input: svgSheet(width, height, lines), blend: 'dest-in' }]).png().toBuffer();
+    out = await sharp(out).composite([{ input: stamp }]).png().toBuffer();
   }
   for (const cut of layer.cuts ?? []) {
     const shape =
@@ -136,8 +154,8 @@ function cutsMask(layer: TextLayer | ShapeLayer | PaintLayer, id: number): { def
 
 /** The photo, oriented like the browser shows it, with its cut-out mask applied. */
 async function embedImage(layer: ImageLayer, load: LoadFile, cache: Map<string, Promise<EmbeddedImage>>): Promise<EmbeddedImage> {
-  const hasHandEdits = Boolean(layer.cuts?.length || layer.smooths?.length);
-  const key = `${layer.fileId}|${layer.maskFileId ?? ''}|${hasHandEdits ? JSON.stringify([layer.smooths ?? [], layer.cuts ?? []]) : ''}`;
+  const hasHandEdits = hasPhotoEdits(layer);
+  const key = `${layer.fileId}|${layer.maskFileId ?? ''}|${hasHandEdits ? JSON.stringify([layer.smooths ?? [], layer.clones ?? [], layer.cuts ?? []]) : ''}`;
   let hit = cache.get(key);
   if (!hit) {
     hit = (async () => {

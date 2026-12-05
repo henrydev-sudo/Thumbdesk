@@ -1,8 +1,10 @@
 import {
   adjustPixels,
   CANVAS_HEIGHT,
-  cutScale,
   CANVAS_WIDTH,
+  cloneRuns,
+  cutScale,
+  hasPhotoEdits,
   DEFAULT_TEXT_LINE_HEIGHT,
   regionPixels,
   shapeGeometry,
@@ -237,12 +239,12 @@ const MAX_HAND_EDIT_SIDE = 2560;
 const handEditCache = new WeakMap<object, { key: string; canvas: OffscreenCanvas }>();
 
 /**
- * The photo with the user's hand edits: softened along the Retouch lines, then with the
- * erased and cut-away parts removed. The stored photo is not changed; this copy is made
+ * The photo with the user's hand edits: softened along the Retouch lines, painted over
+ * along the Clone lines, then with the erased and cut-away parts removed. The stored photo is not changed; this copy is made
  * again whenever the edits change.
  */
 function handEdited(source: ImageBitmap | OffscreenCanvas, width: number, height: number, layer: ImageLayer): OffscreenCanvas {
-  const key = JSON.stringify([layer.smooths ?? [], layer.cuts ?? []]);
+  const key = JSON.stringify([layer.smooths ?? [], layer.clones ?? [], layer.cuts ?? []]);
   const hit = handEditCache.get(source);
   if (hit && hit.key === key) return hit.canvas;
   const f = Math.min(1, MAX_HAND_EDIT_SIDE / Math.max(width, height));
@@ -273,6 +275,28 @@ function handEdited(source: ImageBitmap | OffscreenCanvas, width: number, height
     soft.ctx.drawImage(small.canvas, 0, 0, canvas.width, canvas.height);
     ctx.drawImage(soft.canvas, 0, 0);
   }
+  // Cloning: the photo as it is now, moved by the run's offset, shown only along its lines
+  // with the same soft edge as the smoothing.
+  for (const run of cloneRuns(layer.clones ?? [])) {
+    const copy = workCanvas(canvas.width, canvas.height);
+    copy.ctx.drawImage(canvas, 0, 0);
+    const stamp = workCanvas(canvas.width, canvas.height);
+    stamp.ctx.lineCap = 'round';
+    stamp.ctx.lineJoin = 'round';
+    stamp.ctx.scale(f, f);
+    for (const pass of SMOOTH_PASSES) {
+      stamp.ctx.strokeStyle = `rgba(255,255,255,${pass.alpha})`;
+      for (const line of run.lines) {
+        stamp.ctx.lineWidth = line.width * pass.widthShare;
+        tracePoints(stamp.ctx, line.points, false);
+        stamp.ctx.stroke();
+      }
+    }
+    stamp.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    stamp.ctx.globalCompositeOperation = 'source-in';
+    stamp.ctx.drawImage(copy.canvas, -run.dx * f, -run.dy * f);
+    ctx.drawImage(stamp.canvas, 0, 0);
+  }
   ctx.scale(f, f);
   cutAway(ctx, layer.cuts ?? []);
   handEditCache.set(source, { key, canvas });
@@ -284,7 +308,7 @@ function drawImageLayer(ctx: Ctx, layer: ImageLayer, assets: Assets, scale: numb
   if (!img) return;
   const mask = layer.maskFileId ? assets.get(layer.maskFileId) : undefined;
   const masked = mask && opts.applyMask ? maskedImage(img, mask) : img;
-  const hasHandEdits = Boolean(layer.cuts?.length || layer.smooths?.length);
+  const hasHandEdits = hasPhotoEdits(layer);
   const source = hasHandEdits ? handEdited(masked, img.width, img.height, layer) : masked;
   ctx.save();
   ctx.globalAlpha *= layer.opacity;
@@ -538,7 +562,7 @@ export function maskPixels(layer: ImageLayer, assets: Assets): LayerPixels | nul
   const mask = assets.get(layer.maskFileId);
   if (!mask) return null;
   // The hand-erased parts are hidden by the mask too; softening only concerns the picture.
-  const asLayer: ImageLayer = { ...layer, fileId: layer.maskFileId, maskFileId: undefined, smooths: undefined };
+  const asLayer: ImageLayer = { ...layer, fileId: layer.maskFileId, maskFileId: undefined, smooths: undefined, clones: undefined };
   const assetsWithMask = new Map(assets);
   // Mask alpha → grey on black, the way PSD masks are stored (red channel is read).
   const canvas = new OffscreenCanvas(mask.width, mask.height);

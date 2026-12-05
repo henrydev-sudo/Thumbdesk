@@ -217,9 +217,15 @@ Bố cục từ trái sang phải:
     thành dữ liệu trên layer; file ảnh gốc không đổi (quy tắc tin cậy số 1), chữ vẫn sửa được
     và hình vẫn đổi cỡ được. Phần đã xoá đi theo chữ khi đổi cỡ chữ và theo hình khi đổi cỡ
     hình. Nút "Restore erased parts" ở cột Layers trả lại toàn bộ phần đã xoá.
-  - **Retouch:** chọn một layer ảnh rồi kéo qua chỗ cần làm mịn (vết xước, nếp nhăn, chi tiết
-    thừa), ba mức Soft, Medium, Strong. Đây là cọ làm mịn, không phải công cụ sao chép vùng
-    ảnh. Vùng làm mịn cũng là dữ liệu trên layer; "Remove smoothing" bỏ hết.
+  - **Retouch:** chọn một layer ảnh, rồi chọn một trong hai cách:
+    - "Smooth": kéo qua chỗ cần làm mịn (nếp nhăn, da sần), ba mức Soft, Medium, Strong.
+      "Remove smoothing" bỏ hết.
+    - "Clone": giữ Alt (Option trên Mac) và bấm vào chỗ ảnh đẹp để lấy mẫu, hoặc bấm "Pick
+      source" rồi bấm vào ảnh. Sau đó kéo qua vết xước, đốm hay chi tiết thừa: chỗ đó được
+      vẽ lại bằng phần ảnh ở chỗ lấy mẫu, mép mềm. Nét đầu tiên chốt khoảng cách tới chỗ lấy
+      mẫu, các nét sau giữ khoảng cách đó (vòng ngắm màu nhấn cho thấy đang lấy mẫu ở đâu).
+      Lấy mẫu lại thì khoảng cách tính lại. "Remove cloned patches" bỏ hết.
+    - Cả hai đều là dữ liệu trên layer; file ảnh gốc không đổi.
   - **Lasso:** kéo một đường tự do quanh một vùng. Sau đó chọn "Keep inside" (layer ảnh đang
     chọn chỉ còn phần trong đường vẽ), "Erase inside" (xoá phần trong đường vẽ), hoặc "Make a
     shape" (tạo một layer hình có viền đúng đường vừa vẽ, tô màu đang chọn). Cắt được layer

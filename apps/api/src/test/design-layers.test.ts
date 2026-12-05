@@ -284,7 +284,7 @@ test('hand tools save layer data: a brush drawing, erased and softened parts of 
     baseVersion: option.documentVersion,
     patch: [
       { op: 'addLayer', layer: drawing, index: 0 },
-      { op: 'updateLayer', layerId: photo.id, changes: { cuts: [{ type: 'stroke', points: [0, 300, 4000, 300], width: 200 }, { type: 'area', points: [0, 0, 300, 0, 300, 300, 0, 300], isKept: false }], smooths: [{ points: [100, 500, 600, 500], width: 120, blur: 12 }] } },
+      { op: 'updateLayer', layerId: photo.id, changes: { cuts: [{ type: 'stroke', points: [0, 300, 4000, 300], width: 200 }, { type: 'area', points: [0, 0, 300, 0, 300, 300, 0, 300], isKept: false }], smooths: [{ points: [100, 500, 600, 500], width: 120, blur: 12 }], clones: [{ points: [200, 200, 260, 220], width: 40, dx: -30, dy: 12 }] } },
       { op: 'updateLayer', layerId: text.id, changes: { align: 'center', letterSpacing: 6, lineHeight: 1 } },
     ],
     summary: 'Drew, erased and set the text layout',
@@ -293,7 +293,7 @@ test('hand tools save layer data: a brush drawing, erased and softened parts of 
   const doc = saved.json.data.option.document;
   assert.deepEqual(doc.layers.find((l) => l.id === drawingId)?.provenance, { origin: 'user' }, 'a drawing made by hand is the user\'s');
   const edited = doc.layers.find((l) => l.id === photo.id);
-  assert.ok(edited?.kind === 'image' && edited.cuts?.length === 2 && edited.smooths?.length === 1);
+  assert.ok(edited?.kind === 'image' && edited.cuts?.length === 2 && edited.smooths?.length === 1 && edited.clones?.length === 1);
   assert.equal(edited.fileId, photo.fileId, 'the layer still points at the same stored photo');
   assert.equal(edited.provenance.origin, 'user_photo');
   assert.ok(edited.provenance.editedBy?.includes('user'));
@@ -309,11 +309,17 @@ test('hand tools save layer data: a brush drawing, erased and softened parts of 
     summary: 'x',
   });
   assert.equal(tooMany.json.error?.code, 'VALIDATION_FAILED');
+  const halfPixel = await call('POST', `/design-options/${option.id}/patches`, {
+    baseVersion: saved.json.data.option.documentVersion,
+    patch: [{ op: 'updateLayer', layerId: photo.id, changes: { clones: [{ points: [0, 0, 5, 5], width: 3, dx: 0.5, dy: 0 }] } }],
+    summary: 'x',
+  });
+  assert.equal(halfPixel.json.error?.code, 'VALIDATION_FAILED', 'clone offsets are whole photo pixels');
 
   // Undo takes all of it back in one step.
   const undone = await call<{ option: DesignOption }>('POST', `/design-options/${option.id}/undo`);
   const back = undone.json.data.option.document.layers.find((l) => l.id === photo.id);
-  assert.ok(back?.kind === 'image' && back.cuts === undefined && back.smooths === undefined);
+  assert.ok(back?.kind === 'image' && back.cuts === undefined && back.smooths === undefined && back.clones === undefined);
   assert.ok(!undone.json.data.option.document.layers.some((l) => l.id === drawingId));
 });
 

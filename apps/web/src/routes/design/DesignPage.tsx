@@ -12,7 +12,7 @@ import { StatusDot } from '@/components/ui/status';
 import { errorMessage } from '@/lib/api';
 import { AiTeamPanel } from './ai-team-panel';
 import { defaultCrop, EditorCanvas, isMovable, type CropRect, type LayerMove, type StrokeLook } from './editor-canvas';
-import { brushStroke, eraserStroke, lassoOutline, outlineCut, outlineShape, RETOUCH_STRENGTHS, retouchStroke, type HandResult, type RetouchStrength } from './hand-tools';
+import { brushStroke, cloneStroke, eraserStroke, lassoOutline, outlineCut, outlineShape, RETOUCH_STRENGTHS, retouchStroke, type HandResult, type RetouchStrength } from './hand-tools';
 import { HistoryList } from './history-panel';
 import { LayerName } from './layer-name';
 import { LayersPanel } from './layers-panel';
@@ -109,6 +109,12 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
   const [eraserSize, setEraserSize] = useState(48);
   const [retouchSize, setRetouchSize] = useState(64);
   const [retouchStrength, setRetouchStrength] = useState<RetouchStrength>('medium');
+  /** Retouch: soften, or paint over with another part of the photo. */
+  const [retouchMode, setRetouchMode] = useState<'smooth' | 'clone'>('smooth');
+  /** Clone: where the sample is taken (canvas units), and once the first line is drawn, how far from the line it is. */
+  const [cloneSource, setCloneSource] = useState<{ x: number; y: number } | null>(null);
+  const [cloneOffset, setCloneOffset] = useState<{ x: number; y: number } | null>(null);
+  const [isPickingSource, setIsPickingSource] = useState(false);
   /** A finished Lasso or Pen outline, in design units, waiting for the user to say what to do with it. */
   const [outline, setOutline] = useState<number[] | null>(null);
   /** The points the Pen has placed so far; a point dragged out has a handle and makes a curve. */
@@ -225,7 +231,22 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
     if (tool === 'lasso') setOutline(lassoOutline(points));
     else if (tool === 'brush') applyHand(brushStroke(selected, points, shapeColor, brushSize));
     else if (tool === 'eraser') applyHand(eraserStroke(selected, points, eraserSize));
-    else if (tool === 'retouch') applyHand(retouchStroke(selected, points, retouchSize, retouchStrength));
+    else if (tool === 'retouch' && retouchMode === 'clone') {
+      if (!cloneSource) {
+        setNotice('Bạn giữ Alt (Option trên Mac) rồi bấm vào chỗ ảnh đẹp để lấy mẫu, hoặc bấm Pick source rồi bấm vào ảnh. Sau đó kéo qua chỗ cần che.');
+        return;
+      }
+      // The first line fixes the distance to the sample; later lines keep it, so the sample moves along with the brush.
+      const offset = cloneOffset ?? { x: cloneSource.x - (points[0] ?? 0), y: cloneSource.y - (points[1] ?? 0) };
+      if (applyHand(cloneStroke(selected, points, retouchSize, offset))) setCloneOffset(offset);
+    } else if (tool === 'retouch') applyHand(retouchStroke(selected, points, retouchSize, retouchStrength));
+  };
+
+  const pickCloneSource = (p: { x: number; y: number }) => {
+    setCloneSource(p);
+    setCloneOffset(null);
+    setIsPickingSource(false);
+    setNotice(null);
   };
 
   const closePen = useCallback(() => {
@@ -564,13 +585,29 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
         )}
         {tool === 'eraser' && !isReadOnly && <SizeField id="eraser-size" label="Size" value={eraserSize} min={4} max={300} onChange={setEraserSize} />}
         {tool === 'retouch' && !isReadOnly && (
-          <div className="flex items-center gap-1.5" role="group" aria-label="Smoothing">
+          <div className="flex items-center gap-1.5" role="group" aria-label="Retouch">
+            <TextButton isActive={retouchMode === 'smooth'} onClick={() => setRetouchMode('smooth')}>
+              Smooth
+            </TextButton>
+            <TextButton isActive={retouchMode === 'clone'} onClick={() => setRetouchMode('clone')}>
+              Clone
+            </TextButton>
+            <span className="mx-1 h-4 w-px bg-border" aria-hidden />
             <SizeField id="retouch-size" label="Size" value={retouchSize} min={8} max={300} onChange={setRetouchSize} />
-            {RETOUCH_STRENGTHS.map((s) => (
-              <TextButton key={s.id} isActive={s.id === retouchStrength} onClick={() => setRetouchStrength(s.id)}>
-                {s.label}
-              </TextButton>
-            ))}
+            {retouchMode === 'smooth' &&
+              RETOUCH_STRENGTHS.map((s) => (
+                <TextButton key={s.id} isActive={s.id === retouchStrength} onClick={() => setRetouchStrength(s.id)}>
+                  {s.label}
+                </TextButton>
+              ))}
+            {retouchMode === 'clone' && (
+              <>
+                <Button size="sm" variant="outline" aria-pressed={isPickingSource} onClick={() => setIsPickingSource((on) => !on)} title="Bấm nút này rồi bấm vào chỗ ảnh đẹp để lấy mẫu. Cũng làm được bằng Alt + bấm (Option + bấm trên Mac).">
+                  Pick source
+                </Button>
+                <span className="text-xs text-text-2">{cloneSource ? 'Đã có chỗ lấy mẫu' : 'Chưa có chỗ lấy mẫu'}</span>
+              </>
+            )}
           </div>
         )}
         {(tool === 'lasso' || tool === 'pen') && !isReadOnly && (
@@ -729,6 +766,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
               onLive={(moves) => setLive(moves ? moves.map((m) => ({ layerId: m.layerId, changes: { transform: m.transform } })) : null)}
               strokeLook={strokeLook}
               onStroke={finishStroke}
+              clone={tool === 'retouch' && retouchMode === 'clone' ? { isPicking: isPickingSource, source: cloneSource, offset: cloneOffset, onPick: pickCloneSource } : null}
               outline={shownOutline}
               penAnchors={tool === 'pen' ? penAnchors : []}
               onPenPoint={addPenPoint}

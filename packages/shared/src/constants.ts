@@ -44,7 +44,7 @@ export const AGENT_META: Record<AgentId, { label: string; job: string }> = {
   retouch: { label: 'Retouch agent', job: 'Chỉnh mặt, biểu cảm.' },
   color: { label: 'Color agent', job: 'Màu và ánh sáng.' },
   critic: { label: 'Critic agent', job: 'Chấm 8 tiêu chí, kiểm tra ở cỡ điện thoại.' },
-  test: { label: 'Test agent', job: 'Chạy A/B trên kênh.' },
+  test: { label: 'Test agent', job: 'Chuẩn bị ảnh cho YouTube test. Take turns đang là mô phỏng.' },
   export: { label: 'Export agent', job: 'Đóng gói file, dựng PSD theo layer, kiểm tra kích thước.' },
   copyright: { label: 'Copyright agent', job: 'Lập hồ sơ: lịch sử, nguồn từng layer, tuyên bố sở hữu.' },
   upload: { label: 'Upload agent', job: 'Đã gỡ khỏi phần mềm. Chỉ còn trong lịch sử cũ.' },

@@ -46,6 +46,7 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
   const runTeam = useRunTeam(projectId);
   const select = useSelectOption(projectId);
   const autoScored = useRef(new Set<string>());
+  const abTestCard = useRef<HTMLDivElement>(null);
 
   const state = agentState.data;
   const pending = pendingProposal(state, option?.id);
@@ -105,6 +106,11 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
     if (id === 'critic') score.mutate(option.id);
     else if (id === 'text' || id === 'color') runAgent.mutate({ agentId: id, optionId: option.id, input: { mode: 'fix' } });
     else if (id === 'research') runAgent.mutate({ agentId: 'research' });
+    else if (id === 'test') {
+      // The Test agent works from the A/B test card, where the user picks the method and the options.
+      abTestCard.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      abTestCard.current?.focus({ preventScroll: true });
+    }
   };
 
   const primary = isApproved ? (
@@ -149,7 +155,7 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
         {STRIP.map((id) => {
           const r = latestRun(state, id);
           const status = agentStatus(r, state?.runningAgentId === id);
-          const runLabel = id === 'critic' ? (r ? 'Score again' : 'Score') : id === 'research' ? 'Refresh' : id === 'test' ? undefined : 'Fix';
+          const runLabel = id === 'critic' ? (r ? 'Score again' : 'Score') : id === 'research' ? 'Refresh' : id === 'test' ? 'Open A/B test' : 'Fix';
           return (
             <AgentCard
               key={id}
@@ -158,9 +164,9 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
               status={status}
               compact
               runLabel={runLabel}
-              canRun={canAct}
+              canRun={canAct || id === 'test'}
               disabledReason={pending ? 'Giữ hoặc bỏ đề xuất trước' : undefined}
-              onRun={id === 'test' ? undefined : () => runStrip(id)}
+              onRun={() => runStrip(id)}
             />
           );
         })}
@@ -249,7 +255,9 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
             onRefresh={() => runAgent.mutate({ agentId: 'research' })}
             canRefresh={canAct}
           />
-          <AbTestCard projectId={projectId} options={bundle.options} scoreOf={scoreOf} isScoreSimulated={isScoreSimulated} currentOptionId={option.id} canStart={canAct} testRun={latestRun(state, 'test')} onUseOption={(id) => select.mutate(id)} />
+          <div ref={abTestCard} tabIndex={-1} className="rounded-card focus:outline-none focus:ring-2 focus:ring-accent/60">
+            <AbTestCard projectId={projectId} options={bundle.options} scoreOf={scoreOf} isScoreSimulated={isScoreSimulated} currentOptionId={option.id} canStart={canAct} testRun={latestRun(state, 'test')} onUseOption={(id) => select.mutate(id)} />
+          </div>
         </div>
       </div>
     </div>

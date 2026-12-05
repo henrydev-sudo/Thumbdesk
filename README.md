@@ -37,6 +37,12 @@ After that:
   "ThumbDesk vừa được cập nhật" with a Reload button. It never updates over files changed by
   hand in the install folder or over local commits; it tells you instead. If the build
   fails, the old version keeps running.
+- **External disks:** macOS does not let background programs read an external disk (or
+  Desktop, Documents and Downloads) unless you allow it, and the service then fails with
+  "Operation not permitted". The install command asks launchd to read the folder first. When
+  it cannot, ThumbDesk is installed in your home folder under the same name instead, with
+  `.env` and the projects' files copied over; the old folder is left as it is and the
+  database in Docker stays the same.
 - **Run the install command again** when the app shows an old version. It puts files edited
   in the install folder into a git stash so the new version installs, stops a ThumbDesk
   that still runs in a Terminal window (the earlier `pnpm dev` way), and prints the

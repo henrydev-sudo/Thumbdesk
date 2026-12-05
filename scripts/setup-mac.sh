@@ -3,6 +3,10 @@
 #
 #   bash setup-mac.sh [folder] [--foreground]
 #
+# When macOS does not let background programs read [folder] (an external disk, usually), the
+# app is installed in the home folder under the same name instead, with the settings and the
+# projects' files copied over.
+#
 # Installs what is missing (Homebrew, Node 22, Git, Docker Desktop), downloads or updates
 # ThumbDesk in [folder] (default: ~/THUMBDESK), starts PostgreSQL in Docker and prepares the
 # database. Then it installs ThumbDesk as an app (scripts/mac/thumbdesk.sh): a background
@@ -30,6 +34,79 @@ step() { printf '\n\033[1;35m==> %s\033[0m\n' "$1"; }
 fail() { printf '\n\033[1;31mLỗi: %s\033[0m\n' "$1" >&2; exit 1; }
 
 [ "$(uname)" = "Darwin" ] || fail "Script này dành cho macOS."
+
+# macOS keeps background programs away from external disks, and from Desktop, Documents and
+# Downloads, until the user allows it, and often never asks: the service then fails with
+# "Operation not permitted". The Terminal running this script is allowed, so only launchd can
+# tell: a one-off job tries to read a file in the folder.
+xml_text() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
+background_can_read() {
+  [ "${THUMBDESK_TEST_BACKGROUND_BLOCKED:-}" = "1" ] && return 1   # for scripts/mac/test-install.sh
+  local dir="$1" state="$HOME/.thumbdesk" label="com.diginovate.thumbdesk.probe" i=0 answer
+  mkdir -p "$state"
+  rm -f "$state/probe.out"
+  echo ok > "$dir/.thumbdesk-probe"
+  cat > "$state/probe.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$label</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>-c</string>
+    <string>if /bin/cat "\$0" &gt;/dev/null 2&gt;&amp;1; then echo yes; else echo no; fi &gt; "\$1"</string>
+    <string>$(xml_text "$dir/.thumbdesk-probe")</string>
+    <string>$(xml_text "$state/probe.out")</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+</dict>
+</plist>
+PLIST
+  launchctl bootout "gui/$(id -u)/$label" >/dev/null 2>&1 || true
+  launchctl bootstrap "gui/$(id -u)" "$state/probe.plist" >/dev/null 2>&1 || true
+  # Half a minute, in case macOS asks the user and waits for the answer.
+  while [ ! -s "$state/probe.out" ] && [ "$i" -lt 30 ]; do sleep 1; i=$((i + 1)); done
+  answer="$(cat "$state/probe.out" 2>/dev/null || true)"
+  launchctl bootout "gui/$(id -u)/$label" >/dev/null 2>&1 || true
+  rm -f "$state/probe.plist" "$state/probe.out" "$dir/.thumbdesk-probe"
+  [ "$answer" = "yes" ]
+}
+
+# The installed app runs in the background, so it must live where background programs may
+# read. When they may not read [folder], ThumbDesk goes into the home folder under the same
+# name instead, and takes the settings and the projects' files along. The same name keeps the
+# same database in Docker. Nothing in the old folder is changed.
+MOVED_FROM=""
+if [ "$FOREGROUND" = "0" ]; then
+  mkdir -p "$TARGET"
+  TARGET="$(cd "$TARGET" && pwd)"
+  IN_HOME="$HOME/$(basename "$TARGET")"
+  if [ "$(cat "$HOME/.thumbdesk/moved-from" 2>/dev/null || true)" = "$TARGET" ] && [ -d "$IN_HOME/.git" ]; then
+    MOVED_FROM="$TARGET"
+    echo "ThumbDesk đã được chuyển từ $MOVED_FROM về $IN_HOME ở lần cài trước. Cập nhật ở đó."
+  else
+    echo "Kiểm tra chương trình chạy nền có đọc được $TARGET không. Nếu macOS hỏi quyền, bạn bấm Allow."
+    if ! background_can_read "$TARGET"; then
+      [ "$TARGET" != "$IN_HOME" ] || fail "macOS không cho chương trình chạy nền đọc $TARGET. Mở System Settings > Privacy & Security > Files and Folders, cho phép bash, rồi chạy lại."
+      MOVED_FROM="$TARGET"
+      echo "macOS không cho chương trình chạy nền đọc $MOVED_FROM (thường vì đó là ổ đĩa ngoài)."
+      echo "ThumbDesk sẽ được cài vào $IN_HOME, kèm cài đặt và file của các dự án. Thư mục cũ giữ nguyên."
+    fi
+  fi
+  if [ -n "$MOVED_FROM" ]; then
+    FILES="$MOVED_FROM/apps/api/storage"
+    if [ -d "$FILES" ]; then
+      need_kb=$(( $(du -sk "$FILES" | cut -f1) + 3145728 ))
+      free_kb="$(df -k "$HOME" | tail -1 | awk '{print $4}')"
+      [ "$free_kb" -ge "$need_kb" ] || fail "Ổ đĩa trong máy còn $((free_kb / 1048576)) GB trống, cần khoảng $((need_kb / 1048576 + 1)) GB để chuyển ThumbDesk về $IN_HOME. Bạn dọn bớt ổ đĩa rồi chạy lại."
+    fi
+    mkdir -p "$HOME/.thumbdesk"
+    printf '%s' "$MOVED_FROM" > "$HOME/.thumbdesk/moved-from"
+    TARGET="$IN_HOME"
+  fi
+fi
 
 # 1. Homebrew: installs the rest.
 step "1/8 Kiểm tra Homebrew"
@@ -120,6 +197,16 @@ corepack enable --install-directory "$SHIMS" pnpm
 export PATH="$SHIMS:$PATH"
 PNPM=(pnpm)
 "${PNPM[@]}" install
+if [ -n "$MOVED_FROM" ]; then
+  # Settings and the projects' files from the folder ThumbDesk moved out of. Files are stored
+  # under their sha256 and never overwritten, so only missing ones are copied.
+  if [ ! -f .env ] && [ -f "$MOVED_FROM/.env" ]; then cp "$MOVED_FROM/.env" .env; fi
+  if [ -d "$MOVED_FROM/apps/api/storage" ]; then
+    mkdir -p apps/api/storage
+    rsync -a --ignore-existing "$MOVED_FROM/apps/api/storage/" apps/api/storage/
+    echo "Đã chép file của các dự án từ $MOVED_FROM."
+  fi
+fi
 [ -f .env ] || cp .env.example .env
 env_value() { grep -E "^$1=" .env | tail -1 | cut -d= -f2- || true; }
 WEB_PORT="$(env_value WEB_PORT)"; WEB_PORT="${WEB_PORT:-5280}"

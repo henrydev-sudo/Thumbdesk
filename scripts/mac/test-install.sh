@@ -64,6 +64,7 @@ check "ThumbDesk.app has a valid Info.plist" plutil -lint "$APP/Contents/Info.pl
 check "ThumbDesk.app has its icon" test -s "$APP/Contents/Resources/ThumbDesk.icns"
 check "opening ThumbDesk.app works" open "$APP"
 check "the install printed the version" has_text "Bản: *$HEAD_COMMIT" "$OUT/install-1.log"
+check "launchd could read the folder, so the install stayed in it" test "$(sed -n 's/^ROOT="\(.*\)"$/\1/p' "$STATE/service.sh")" = "$TARGET"
 thumbdesk status
 
 echo "::group::2. The service comes back after its API stops"
@@ -110,6 +111,33 @@ check "the old foreground run is gone" wait_for 30 dev_run_is_gone
 check "launchd runs the service" wait_for 60 service_runs
 check "the app answers with the new version" wait_for 150 runs_version "$HEAD_COMMIT"
 check "the web app answers" wait_for 60 web_answers
+echo "::endgroup::"
+
+echo "::group::5. Background programs may not read the folder: ThumbDesk moves into the home folder"
+OLD="$TARGET"
+MOVED="$HOME/$(basename "$OLD")"
+echo "# kept setting" >> "$OLD/.env"
+mkdir -p "$OLD/apps/api/storage/zz"
+echo picture > "$OLD/apps/api/storage/zz/kept-file"
+THUMBDESK_TEST_BACKGROUND_BLOCKED=1 /bin/bash "$SETUP" "$OLD" 2>&1 | tee "$OUT/install-3.log"
+code="${PIPESTATUS[0]}"
+if [ "$code" = "0" ]; then pass "the install finished"; else fail "the install stopped with code $code"; fi
+TARGET="$MOVED"
+check "the install said where ThumbDesk goes" has_text "sẽ được cài vào $MOVED" "$OUT/install-3.log"
+check "ThumbDesk is in the home folder ($MOVED)" test -d "$MOVED/.git"
+check "the service runs from there" test "$(sed -n 's/^ROOT="\(.*\)"$/\1/p' "$STATE/service.sh")" = "$MOVED"
+check "the settings came along" has_text "# kept setting" "$MOVED/.env"
+check "the projects' files came along" test -f "$MOVED/apps/api/storage/zz/kept-file"
+check "the old folder still has its files" test -f "$OLD/apps/api/storage/zz/kept-file"
+check "launchd runs the service" wait_for 60 service_runs
+check "the app answers with the installed version" wait_for 150 runs_version "$HEAD_COMMIT"
+check "the web app answers" wait_for 60 web_answers
+/bin/bash "$SETUP" "$OLD" 2>&1 | tee "$OUT/install-4.log"
+code="${PIPESTATUS[0]}"
+if [ "$code" = "0" ]; then pass "the same command again finished"; else fail "the same command again stopped with code $code"; fi
+check "it updated the folder ThumbDesk moved to" has_text "đã được chuyển từ $OLD về $MOVED" "$OUT/install-4.log"
+check "the service still runs from the home folder" test "$(sed -n 's/^ROOT="\(.*\)"$/\1/p' "$STATE/service.sh")" = "$MOVED"
+check "the app answers" wait_for 150 runs_version "$HEAD_COMMIT"
 echo "::endgroup::"
 
 echo "::group::Logs"

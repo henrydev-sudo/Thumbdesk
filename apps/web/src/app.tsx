@@ -1,6 +1,6 @@
 import { useMutation } from '@tanstack/react-query';
 import { lazy, Suspense, useEffect } from 'react';
-import { api, errorMessage } from '@/lib/api';
+import { api, ApiError, errorMessage } from '@/lib/api';
 import { navigate, screenPath, useRoute, type Screen } from '@/lib/router';
 import { useProject, useRecentProjects } from '@/data/use-project';
 import { AppBar, Logo } from '@/components/app-bar';
@@ -90,6 +90,17 @@ function Home() {
 
 function ProjectShell({ projectId, screen }: { projectId: string; screen: Screen }) {
   const bundle = useProject(projectId);
+  // A removed project, or a link to one that never existed: nothing to retry.
+  if (bundle.error instanceof ApiError && bundle.error.code === 'NOT_FOUND') {
+    return (
+      <FullScreenMessage>
+        <div className="space-y-3 text-center">
+          <p className="text-sm text-text-2">Không tìm thấy dự án này. Có thể dự án đã được gỡ. Bạn mở dự án gần nhất để làm tiếp.</p>
+          <Button onClick={() => navigate('/')}>Open recent project</Button>
+        </div>
+      </FullScreenMessage>
+    );
+  }
   if (bundle.isError) {
     return (
       <FullScreenMessage>

@@ -1,5 +1,6 @@
 import {
   isSameChannelName,
+  visibleOptions,
   uuidv7,
   type Benchmark,
   type Channel,
@@ -33,6 +34,7 @@ import {
   findUsers,
   insertChannel,
   insertProject,
+  softDeleteProject,
   updateProjectRow,
   type ChannelRow,
   type OptionRow,
@@ -168,6 +170,21 @@ export async function updateProject(
   return toProjectDto(row);
 }
 
+/** Takes the project out of the recent list. Originals, files and history rows are kept. */
+export async function removeProject(projectId: string, userId: string): Promise<void> {
+  const project = await requireProject(db, projectId);
+  await db.transaction(async (tx) => {
+    await softDeleteProject(tx, projectId, userId);
+    await appendEvent(tx, {
+      projectId,
+      actorType: 'user',
+      actorUserId: userId,
+      action: 'project_removed',
+      summary: `Removed the project "${project.fileName}" (photos, files and history kept)`,
+    });
+  });
+}
+
 export async function listSourceImages(dbx: DbOrTx, projectId: string): Promise<SourceImage[]> {
   const rows = await findSourceImagesWithFiles(dbx, projectId);
   return rows.map(({ image, file }) => ({
@@ -232,6 +249,8 @@ export async function getProjectBundle(projectId: string, userId: string): Promi
   if (!channel) throw notFound('Channel');
   const me = users.find((u) => u.id === userId);
   if (!me) throw notFound('User');
+  // Every option stays stored; the screens list the newest ones and the one being worked on.
+  const shown = visibleOptions(options, [project.selectedOptionId, project.approvedOptionId]);
   return {
     project: toProjectDto(project),
     channel: toChannelDto(channel),
@@ -241,7 +260,8 @@ export async function getProjectBundle(projectId: string, userId: string): Promi
     standard,
     benchmarks,
     ideaReferences,
-    options: options.map(toOptionDto),
+    options: shown.map(toOptionDto),
+    olderOptionCount: options.length - shown.length,
     limits: { maxImageBytes: env.MAX_IMAGE_BYTES, maxImagesPerZone: env.MAX_IMAGES_PER_ZONE },
   };
 }

@@ -44,6 +44,12 @@ export async function updateProjectRow(
   return row;
 }
 
+/** Removes the project from the user's lists. Its files and history rows stay. */
+export async function softDeleteProject(db: DbOrTx, id: string, userId: string): Promise<void> {
+  const now = new Date();
+  await db.update(projects).set({ deletedAt: now, updatedAt: now, updatedBy: userId }).where(eq(projects.id, id));
+}
+
 export async function findFirstChannel(db: DbOrTx): Promise<ChannelRow | undefined> {
   const [row] = await db.select().from(channels).orderBy(asc(channels.createdAt)).limit(1);
   return row;

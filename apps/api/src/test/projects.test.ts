@@ -134,3 +134,34 @@ test('the channel suggestions are the channels projects are on', async () => {
   await call('PATCH', `/projects/${project.id}`, { channelName: 'Channel A' });
   assert.ok(!(await channelNames()).includes('Only here'));
 });
+
+test('a project is renamed and removed; removing keeps what was stored', async () => {
+  const project = await newProject('Old name');
+  const renamed = await call<Project>('PATCH', `/projects/${project.id}`, { fileName: '  Barn first start  ' });
+  assert.equal(renamed.json.data.fileName, 'Barn first start');
+  assert.equal((await call('PATCH', `/projects/${project.id}`, { fileName: '   ' })).status, 400, 'a project needs a name');
+  const recent = async () => (await call<Summary[]>('GET', '/projects')).json.data;
+  assert.equal((await recent()).find((p) => p.id === project.id)?.fileName, 'Barn first start');
+
+  await call('PATCH', `/projects/${project.id}`, { channelName: 'Removed with its project' });
+  const removed = await call('DELETE', `/projects/${project.id}`);
+  assert.equal(removed.status, 204);
+  assert.ok(!(await recent()).some((p) => p.id === project.id), 'gone from the recent list');
+  const opened = await call('GET', `/projects/${project.id}`);
+  assert.equal(opened.status, 404);
+  assert.equal(opened.json.error?.code, 'NOT_FOUND');
+  assert.equal((await call('PATCH', `/projects/${project.id}`, { fileName: 'Back' })).status, 404);
+  assert.equal((await call('DELETE', `/projects/${project.id}`)).status, 404, 'already removed');
+  assert.ok(!(await channelNames()).includes('Removed with its project'), 'its channel is no longer suggested');
+
+  // Soft delete: the row stays with deleted_at and who removed it, and so does the history.
+  const [row] = await sqlClient.unsafe(`SELECT deleted_at IS NOT NULL AS is_removed, updated_by FROM projects WHERE id = '${project.id}'`);
+  assert.equal(row?.is_removed, true);
+  assert.notEqual(row?.updated_by, 'system');
+  const kept = await sqlClient.unsafe(`SELECT action FROM design_events WHERE project_id = '${project.id}' ORDER BY seq`);
+  assert.equal(kept.at(-1)?.action, 'project_removed');
+
+  // A new project does not continue on the channel of a removed one.
+  const next = await newProject();
+  assert.notEqual((await bundleOf(next.id)).channel.name, 'Removed with its project');
+});

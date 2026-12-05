@@ -1,12 +1,12 @@
 import { useHealth, versionLabel } from '@/data/use-health';
 import type { ProjectSummary } from '@thumbdesk/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, ChevronRight, Plus } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { ChevronDown, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, errorMessage } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { formatDateTime } from '@/lib/format';
-import { Link, navigate, screenPath, SCREENS, standardsPath, type Screen } from '@/lib/router';
+import { Link, navigate, screenPath, SCREENS, standardsPath, useRoute, type Screen } from '@/lib/router';
 import { useRecentProjects } from '@/data/use-project';
 import { keys } from '@/data/keys';
 
@@ -38,6 +38,53 @@ function RecentMenu({ fileName }: { fileName: string }) {
       navigate(screenPath(project.id, 'resources'));
     },
   });
+  // One row at a time is being renamed or waits for the remove confirmation.
+  const [rowAction, setRowAction] = useState<{ id: string; kind: 'rename' | 'remove' } | null>(null);
+  const [nameDraft, setNameDraft] = useState('');
+  const route = useRoute();
+  const currentId = route.name === 'project' ? route.projectId : null;
+  const rename = useMutation({
+    mutationFn: ({ id, name }: { id: string; name: string }) => api.patch<{ id: string }>(`/projects/${id}`, { fileName: name }),
+    onSuccess: (project) => {
+      void queryClient.invalidateQueries({ queryKey: keys.projects });
+      void queryClient.invalidateQueries({ queryKey: keys.project(project.id) });
+      setRowAction(null);
+    },
+  });
+  const remove = useMutation({
+    mutationFn: (id: string) => api.delete<void>(`/projects/${id}`),
+    onSuccess: (_result, id) => {
+      // Out of the list right away, so "/" does not open the project that was just removed.
+      queryClient.setQueryData<ProjectSummary[]>(keys.projects, (list) => list?.filter((p) => p.id !== id));
+      void queryClient.invalidateQueries({ queryKey: keys.projects });
+      setRowAction(null);
+      if (id === currentId) {
+        setIsOpen(false);
+        navigate('/');
+      }
+    },
+  });
+
+  const startRename = (p: ProjectSummary) => {
+    rename.reset();
+    setNameDraft(p.fileName);
+    setRowAction({ id: p.id, kind: 'rename' });
+  };
+  const startRemove = (p: ProjectSummary) => {
+    remove.reset();
+    setRowAction({ id: p.id, kind: 'remove' });
+  };
+  const submitRename = (e: FormEvent, p: ProjectSummary) => {
+    e.preventDefault();
+    const name = nameDraft.trim();
+    if (!name) return;
+    if (name === p.fileName) return setRowAction(null);
+    rename.mutate({ id: p.id, name });
+  };
+
+  useEffect(() => {
+    if (!isOpen) setRowAction(null);
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -66,22 +113,77 @@ function RecentMenu({ fileName }: { fileName: string }) {
         <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden />
       </button>
       {isOpen && (
-        <div role="menu" className="absolute left-0 top-9 z-50 w-72 rounded-card border border-border bg-surface p-1 shadow-none">
+        <div role="menu" className="absolute left-0 top-9 z-50 w-96 rounded-card border border-border bg-surface p-1 shadow-none">
           <p className="px-2 pb-1 pt-1.5 text-xs text-text-3">Recent</p>
           {recent.isLoading && <p className="px-2 py-1.5 text-xs text-text-2">Loading…</p>}
           {recent.isError && <p className="px-2 py-1.5 text-xs text-danger">{errorMessage(recent.error)}</p>}
-          {recent.data?.map((p: ProjectSummary) => (
-            <Link
-              key={p.id}
-              role="menuitem"
-              href={screenPath(p.id, 'resources')}
-              onClick={() => setIsOpen(false)}
-              className="flex items-center justify-between gap-2 rounded px-2 py-1.5 text-sm hover:bg-surface-2"
-            >
-              <span className="num truncate">{p.fileName}</span>
-              <span className="shrink-0 text-xs text-text-3">{formatDateTime(p.updatedAt)}</span>
-            </Link>
-          ))}
+          {recent.data?.length === 0 && <p className="px-2 py-1.5 text-xs text-text-2">Chưa có dự án nào. Bạn bấm New project để bắt đầu.</p>}
+          {recent.data?.map((p: ProjectSummary) =>
+            rowAction?.id === p.id && rowAction.kind === 'rename' ? (
+              <form key={p.id} onSubmit={(e) => submitRename(e, p)} className="px-1 py-1">
+                <div className="flex items-center gap-1">
+                  <input
+                    autoFocus
+                    aria-label="Project name"
+                    value={nameDraft}
+                    maxLength={80}
+                    onChange={(e) => setNameDraft(e.target.value)}
+                    onFocus={(e) => e.target.select()}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Escape') return;
+                      // Escape leaves the rename, not the whole menu.
+                      e.stopPropagation();
+                      setRowAction(null);
+                    }}
+                    className="num h-7 min-w-0 flex-1 rounded border border-border-strong bg-surface-2 px-2 text-sm text-text"
+                  />
+                  <button type="submit" className="h-7 shrink-0 rounded border border-border-strong px-2 text-xs hover:bg-surface-2 disabled:text-text-3" disabled={!nameDraft.trim() || rename.isPending}>
+                    {rename.isPending ? 'Saving…' : 'Save name'}
+                  </button>
+                  <button type="button" className="h-7 shrink-0 rounded px-2 text-xs text-text-2 hover:bg-surface-2 hover:text-text" onClick={() => setRowAction(null)}>
+                    Cancel
+                  </button>
+                </div>
+                {rename.isError && <p className="px-1 pt-1 text-xs text-danger">{errorMessage(rename.error)}</p>}
+              </form>
+            ) : rowAction?.id === p.id && rowAction.kind === 'remove' ? (
+              <div key={p.id} className="rounded bg-surface-2 px-2 py-1.5">
+                <p className="truncate text-sm">
+                  Remove <span className="num">{p.fileName}</span>?
+                </p>
+                <p className="text-xs text-text-2">Dự án sẽ rời khỏi danh sách này. Ảnh gốc và lịch sử vẫn được giữ.</p>
+                <div className="mt-1.5 flex gap-1">
+                  <button type="button" className="h-7 rounded border border-danger/60 px-2 text-xs text-danger hover:bg-danger/10 disabled:opacity-60" onClick={() => remove.mutate(p.id)} disabled={remove.isPending}>
+                    {remove.isPending ? 'Removing…' : 'Remove project'}
+                  </button>
+                  <button type="button" className="h-7 rounded px-2 text-xs text-text-2 hover:bg-surface hover:text-text" onClick={() => setRowAction(null)}>
+                    Cancel
+                  </button>
+                </div>
+                {remove.isError && <p className="pt-1 text-xs text-danger">{errorMessage(remove.error)}</p>}
+              </div>
+            ) : (
+              <div key={p.id} className="flex items-center rounded hover:bg-surface-2">
+                <Link
+                  role="menuitem"
+                  href={screenPath(p.id, 'resources')}
+                  aria-current={p.id === currentId ? 'page' : undefined}
+                  title={p.fileName}
+                  onClick={() => setIsOpen(false)}
+                  className="flex min-w-0 flex-1 items-center justify-between gap-2 px-2 py-1.5 text-sm"
+                >
+                  <span className={cn('num truncate', p.id === currentId && 'font-medium')}>{p.fileName}</span>
+                  <span className="shrink-0 text-xs text-text-3">{formatDateTime(p.updatedAt)}</span>
+                </Link>
+                <button type="button" aria-label={`Rename ${p.fileName}`} title="Rename" className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-text-3 hover:text-text" onClick={() => startRename(p)}>
+                  <Pencil className="h-3.5 w-3.5" aria-hidden />
+                </button>
+                <button type="button" aria-label={`Remove ${p.fileName}`} title="Remove" className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-text-3 hover:text-danger" onClick={() => startRemove(p)}>
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                </button>
+              </div>
+            ),
+          )}
           <div className="my-1 border-t border-border" />
           <button type="button" role="menuitem" className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-surface-2" onClick={() => create.mutate()} disabled={create.isPending}>
             <Plus className="h-3.5 w-3.5" aria-hidden />

@@ -46,7 +46,9 @@ async function toDto(dbx: DbOrTx, row: StandardAnalysisRow): Promise<StandardAna
     referenceIds: row.referenceIds,
     basedOnVersion: version?.version ?? 1,
     summary: row.summary,
-    criteria: row.criteria,
+    // Proposals stored before criteria were flexible hold no name or fix agent: the ready-made ones are used.
+    criteria: row.criteria ? buildRubric(row.criteria).map((c, i) => ({ ...c, reason: row.criteria?.[i]?.reason ?? '' })) : null,
+    removedCriteria: row.removedCriteria ?? [],
     criteriaDecision: row.criteriaDecision,
     proposedTemplates: await toTemplateDtos(dbx, proposed),
     errorMessage: row.errorMessage,
@@ -141,7 +143,7 @@ async function runAnalysis(analysisId: string): Promise<void> {
           updatedBy: 'system',
         });
       }
-      await updateAnalysis(tx, analysisId, { status: 'done', summary: proposal.summary, criteria: proposal.criteria, finishedAt: new Date(), updatedBy: 'system' });
+      await updateAnalysis(tx, analysisId, { status: 'done', summary: proposal.summary, criteria: proposal.criteria, removedCriteria: proposal.removedCriteria, finishedAt: new Date(), updatedBy: 'system' });
     });
   } catch (error) {
     if (!(error instanceof AgentFailure)) console.error(`standard analysis ${analysisId} failed`, error);
@@ -162,7 +164,8 @@ export async function decideCriteria(analysisId: string, decision: Decision, use
     if (row.criteriaDecision) throw new AppError('PROPOSAL_ALREADY_DECIDED', 'Đề xuất tiêu chí này đã được quyết định rồi.');
     await requireActiveStandard(tx, row.standardId);
     if (decision === 'kept') {
-      const criteria = row.criteria.map(({ id, max, guidance, high, low }) => ({ id, max, guidance, high, low }));
+      // The whole proposed list becomes the version: criteria it leaves out are dropped, new ones are added.
+      const criteria = buildRubric(row.criteria);
       const latest = await requireLatestVersion(tx, row.standardId);
       if (!sameCriteria(latest.criteria, criteria)) {
         await insertVersion(tx, { id: uuidv7(), standardId: row.standardId, version: latest.version + 1, criteria, analysisId, updatedBy: userId });

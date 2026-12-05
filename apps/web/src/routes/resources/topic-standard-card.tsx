@@ -145,7 +145,7 @@ export function TopicStandardCard({ bundle, onResearch, isResearching, canRun }:
       <CardHeader
         step={3}
         title="Topic standard"
-        hint="Chủ đề quyết định điểm tối đa và hướng dẫn chấm của 8 tiêu chí, cùng ảnh tham chiếu để so sánh. Đổi chủ đề thì bạn chấm lại."
+        hint="Chủ đề quyết định danh sách tiêu chí chấm, điểm tối đa và hướng dẫn chấm của từng tiêu chí, cùng ảnh tham chiếu để so sánh. Đổi chủ đề thì bạn chấm lại."
         action={
           <Link href={standardsPath(standard?.id, projectId)} className="flex h-7 items-center gap-1.5 rounded px-2.5 text-xs text-text-2 hover:bg-surface-2 hover:text-text">
             <Settings2 className="h-3.5 w-3.5" aria-hidden />

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CANVAS_HEIGHT, CANVAS_WIDTH, CRITERION_IDS, CUTOUT_METHODS, DEFAULT_YOUTUBE_OPTIONS, EXPORT_FILE_IDS, LAYER_KINDS, LESSON_AGENT_IDS, OPTION_LABELS, RUBRIC_TOTAL, TEAMS, TEMPLATE_STARTER_KEYS, TEXT_FONTS, YOUTUBE_IMAGE_FORMATS, YOUTUBE_IMAGE_SIZES, YOUTUBE_SIZE_TARGETS } from '../constants.js';
+import { CANVAS_HEIGHT, CANVAS_WIDTH, CRITERION_LABEL_MAX, CUTOUT_METHODS, DEFAULT_YOUTUBE_OPTIONS, EXPORT_FILE_IDS, FIX_AGENT_IDS, LAYER_KINDS, LESSON_AGENT_IDS, OPTION_LABELS, RUBRIC_TOTAL, TEAMS, TEMPLATE_STARTER_KEYS, TEXT_FONTS, YOUTUBE_IMAGE_FORMATS, YOUTUBE_IMAGE_SIZES, YOUTUBE_SIZE_TARGETS , criteriaProblem } from '../constants.js';
 import { activeAgentIdSchema, agentIdSchema, designDocumentSchema, documentPatchSchema } from './design-document.js';
 
 const id = z.string().min(1);
@@ -127,7 +127,9 @@ export const sourceImageSchema = z.object({
 });
 export type SourceImage = z.infer<typeof sourceImageSchema>;
 
-export const criterionIdSchema = z.enum(CRITERION_IDS);
+/** A ready-made criterion's id, or `custom_…` for one written for a topic. Scores keep the id they were made on. */
+export const criterionIdSchema = z.string().regex(/^[a-z][a-z0-9_]{2,39}$/);
+export const fixAgentIdSchema = z.enum(FIX_AGENT_IDS);
 
 /**
  * A scored picture to compare with. 'standard': a reference picture of the project's topic
@@ -147,7 +149,7 @@ export const benchmarkSchema = z.object({
   scoreTotal: z.number().int().nullable(),
   rubricVersion: z.number().int().nullable(),
   /** Score per criterion, for the per-criterion comparison; null on older rows. */
-  criteria: z.array(z.object({ id: criterionIdSchema, score: z.number().int(), /** What the picture does on this criterion (idea references). */ note: z.string().optional() })).nullable(),
+  criteria: z.array(z.object({ id: z.string(), score: z.number().int(), /** What the picture does on this criterion (idea references). */ note: z.string().optional() })).nullable(),
   /** The topic standard version the score used, and the reference it came from. */
   standardVersionId: z.string().nullable(),
   standardReferenceId: z.string().nullable(),
@@ -166,25 +168,29 @@ export type Benchmark = z.infer<typeof benchmarkSchema>;
 
 export const standardCriterionSchema = z.object({
   id: criterionIdSchema,
+  /** The name the user reads. Absent on versions saved before criteria were flexible: the ready-made label is used. */
+  label: z.string().trim().min(1).max(CRITERION_LABEL_MAX).optional(),
   max: z.number().int().min(0).max(RUBRIC_TOTAL),
   guidance: z.string().trim().max(600),
   /** What earns the criterion's points, and what loses them. Empty on versions saved before these existed. */
   high: z.string().trim().max(400).default(''),
   low: z.string().trim().max(400).default(''),
+  /** The agent "Fix with AI" sends a weak score to; null: the user fixes it by hand. Absent on older versions: the ready-made one. */
+  fixAgent: fixAgentIdSchema.nullable().optional(),
 });
 export type StandardCriterion = z.infer<typeof standardCriterionSchema>;
 
-/** The 8 criteria, each once, adding up to 100. */
+/**
+ * A topic's own list of criteria: 3 to 12 of them, each once, at least 1 point each, adding up
+ * to 100. Ready-made criteria and criteria written for the topic (`custom_…`, with a name) mix freely.
+ */
 export const standardCriteriaSchema = z.array(standardCriterionSchema).superRefine((list, ctx) => {
-  const ids = list.map((c) => c.id);
-  if (ids.length !== CRITERION_IDS.length || CRITERION_IDS.some((cid) => !ids.includes(cid))) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Cần đủ ${CRITERION_IDS.length} tiêu chí, mỗi tiêu chí một lần.` });
-  }
-  const total = list.reduce((sum, c) => sum + c.max, 0);
-  if (total !== RUBRIC_TOTAL) ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Tổng điểm tối đa phải là ${RUBRIC_TOTAL}, đang là ${total}.` });
+  const problem = criteriaProblem(list);
+  if (problem) ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem });
 });
 
-export const rubricCriterionSchema = standardCriterionSchema.extend({ label: z.string(), fixAgent: agentIdSchema.nullable() });
+/** A criterion as the API returns it: the name and the fix agent are always filled in. */
+export const rubricCriterionSchema = standardCriterionSchema.extend({ label: z.string(), fixAgent: fixAgentIdSchema.nullable() });
 
 export const standardReferenceSchema = z.object({
   id,
@@ -265,8 +271,12 @@ export const standardTemplateSchema = z.object({
 export type StandardTemplate = z.infer<typeof standardTemplateSchema>;
 
 /** A criterion as the research agent proposes it, with the reason in one sentence. */
-export const proposedCriterionSchema = standardCriterionSchema.extend({ reason: z.string() });
+export const proposedCriterionSchema = rubricCriterionSchema.extend({ reason: z.string() });
 export type ProposedCriterion = z.infer<typeof proposedCriterionSchema>;
+
+/** A criterion the research agent proposes to drop from the topic's list, with the reason. */
+export const removedCriterionSchema = z.object({ id: z.string(), label: z.string(), reason: z.string() });
+export type RemovedCriterion = z.infer<typeof removedCriterionSchema>;
 
 /**
  * One reading of a topic's standard thumbnails by the research agent: proposed criteria and
@@ -286,6 +296,8 @@ export const standardAnalysisSchema = z.object({
   summary: z.string(),
   /** Null: no criteria were proposed. */
   criteria: z.array(proposedCriterionSchema).nullable(),
+  /** Criteria of the current list that the proposal leaves out. Keeping the proposal drops them. */
+  removedCriteria: z.array(removedCriterionSchema),
   criteriaDecision: z.enum(['kept', 'discarded']).nullable(),
   /** The topic's proposed templates that still wait for a decision, from this analysis or an earlier one. */
   proposedTemplates: z.array(standardTemplateSchema),

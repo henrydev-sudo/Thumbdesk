@@ -171,8 +171,17 @@ export async function removeStandard(standardId: string, userId: string): Promis
   await updateStandardRow(db, standardId, { deletedAt: new Date(), updatedBy: userId });
 }
 
+/** The same list in the same order, read the way it is scored (names and fix agents filled in). */
 export function sameCriteria(a: StandardCriterion[], b: StandardCriterion[]): boolean {
-  return a.length === b.length && a.every((c) => b.some((d) => d.id === c.id && d.max === c.max && d.guidance === c.guidance && (d.high ?? '') === c.high && (d.low ?? '') === c.low));
+  const left = buildRubric(a);
+  const right = buildRubric(b);
+  return (
+    left.length === right.length &&
+    left.every((c, i) => {
+      const d = right[i];
+      return d && d.id === c.id && d.label === c.label && d.max === c.max && d.guidance === c.guidance && d.high === c.high && d.low === c.low && d.fixAgent === c.fixAgent;
+    })
+  );
 }
 
 /**
@@ -184,7 +193,8 @@ export async function saveCriteria(standardId: string, userId: string, criteria:
   await db.transaction(async (tx) => {
     const latest = await requireLatestVersion(tx, standardId);
     if (sameCriteria(latest.criteria, criteria)) return;
-    await insertVersion(tx, { id: uuidv7(), standardId, version: latest.version + 1, criteria, updatedBy: userId });
+    // Stored complete: every criterion carries its name and fix agent, so the version reads the same forever.
+    await insertVersion(tx, { id: uuidv7(), standardId, version: latest.version + 1, criteria: buildRubric(criteria), updatedBy: userId });
     await updateStandardRow(tx, standardId, { updatedBy: userId });
   });
   return getStandard(standardId);

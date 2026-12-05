@@ -11,7 +11,7 @@ const inputSchema = z.object({ mode: z.enum(['check', 'score']).default('check')
 
 /**
  * Fake critic. "check" (Design screen): phone-size check, may propose a bigger text.
- * "score" (Evaluate screen): scores the 8 criteria with a reason each and stores an evaluation.
+ * "score" (Evaluate screen): scores the topic's criteria with a reason each and stores an evaluation.
  * The run output marks that evaluation as simulated; the approval gate reads the mark
  * (evaluations.queries.ts) and refuses the score, whatever its total.
  */
@@ -42,7 +42,7 @@ export const criticAgent = defineAgent({
       return {
         resultNote: `Option ${ctx.option.label}: ${total}/100 (điểm giả lập)`,
         output: { evaluationId: row.id, total, isSimulated: true },
-        event: { summary: `Scored option ${ctx.option.label}: ${total} of 100 on 8 criteria (${rubricName(rubric)}, simulated score)`, optionId: ctx.option.id },
+        event: { summary: `Scored option ${ctx.option.label}: ${total} of 100 on ${criteria.length} criteria (${rubricName(rubric)}, simulated score)`, optionId: ctx.option.id },
       };
     }
     const text = mainText(doc);

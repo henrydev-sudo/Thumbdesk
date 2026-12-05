@@ -14,7 +14,7 @@ Mười ba agent, mỗi agent một việc. Người dùng chỉ đưa yêu cầ
 | `text` | 2, 3 | Viết và dàn chữ | thiết kế, brief | đề xuất đổi nội dung, cỡ, vị trí chữ | Keep / Discard |
 | `retouch` | 2 | Chỉnh mặt, biểu cảm | layer nhân vật | đề xuất phóng mặt, làm rõ biểu cảm | Keep / Discard |
 | `color` | 2, 3 | Màu và ánh sáng | thiết kế, benchmark | đề xuất thêm hoặc đổi layer chỉnh màu | Keep / Discard |
-| `critic` | 2, 3 | Chấm 8 tiêu chí, kiểm tra cỡ điện thoại | thiết kế, tiêu đề, benchmark | `Evaluation` kèm lý do từng tiêu chí; có thể kèm đề xuất | Đọc điểm |
+| `critic` | 2, 3 | Chấm theo danh sách tiêu chí của chủ đề, kiểm tra cỡ điện thoại | thiết kế, tiêu đề, benchmark | `Evaluation` kèm lý do từng tiêu chí; có thể kèm đề xuất | Đọc điểm |
 | `test` | 3 | Chạy A/B test: chuẩn bị ảnh cho YouTube test, hoặc chạy Take turns | 2–3 phương án, cách test | ảnh JPG cho YouTube Studio, hoặc kết quả theo ngày | Nhập kết quả, chọn bản thắng |
 | `export` | 4 | Dựng ảnh cho YouTube (nén vừa mức dung lượng), PNG, PSD, đóng zip | thiết kế đã duyệt, tuỳ chọn | bộ file + sha256 | Bấm Export |
 | `copyright` | 4 | Lập hồ sơ | lịch sử, nguồn layer, mẫu ý tưởng | PDF lịch sử, tuyên bố sở hữu, ghi chú tham khảo, `manifest.json` | Không |
@@ -69,8 +69,12 @@ idle → running → done
 
 Tiêu chí nào thuộc agent nào: One clear focal point → layout; Face and emotion → retouch;
 Readable at phone size và Makes you curious → text; Contrast và Different from competitors →
-color. Matches the channel style và Technical không có agent sửa. Khi sửa, agent nhận nguyên
-văn điểm và lý do của critic cho các tiêu chí của mình (`critique` trong input của run).
+color. Matches the channel style và Technical không có agent sửa. Danh sách tiêu chí của mỗi
+chủ đề là linh hoạt (docs/01 §3a): tiêu chí có sẵn mang theo agent sửa của nó, tiêu chí người
+dùng tự viết thì người dùng chọn agent sửa (layout, text, color, retouch hoặc không có). Agent
+sửa được ghi cùng tiêu chí trong phiên bản tiêu chuẩn và trong từng lần chấm, nên đội Fix đọc
+thẳng từ lần chấm. Khi sửa, agent nhận nguyên văn điểm và lý do của critic cho các tiêu chí của
+mình (`critique` trong input của run).
 
 Một agent trong chuỗi lỗi thì chuỗi dừng, giữ kết quả các agent trước.
 
@@ -118,9 +122,14 @@ giả bằng agent thật mà không đổi giao diện.
   trang Standards, không thuộc dự án nào): nhận tối đa 6 ảnh có kết quả tốt nhất kèm tên,
   kênh, lượt xem và CTR. Đây là chỗ duy nhất agent này được xem số liệu, vì việc của nó ở
   đây là tìm ra điều gì làm ảnh chạy tốt; khi chấm điểm nó vẫn không được xem. Nó trả về
-  8 tiêu chí (điểm, ba dòng tiêu chuẩn, lý do) và tối đa 3 mẫu thiết kế. Code kiểm tra
-  mọi giá trị: thiếu tiêu chí thì lần chạy lỗi; điểm được chia lại cho tổng đúng 100 mà
-  giữ tỉ lệ (`pointsTo100`); câu chữ cắt theo giới hạn; khung của mẫu bị kéo về trong
+  danh sách tiêu chí (điểm, ba dòng tiêu chuẩn, lý do) và tối đa 3 mẫu thiết kế. Danh sách
+  có thể khác danh sách hiện tại: agent nêu tiêu chí muốn bỏ trong `removed` kèm lý do, thêm
+  tiêu chí có sẵn bằng id của nó, hoặc viết tiêu chí mới (code cấp id `custom_…`). Code kiểm
+  tra mọi giá trị: tiêu chí hiện tại không được trả về mà cũng không nằm trong `removed` thì
+  lần chạy lỗi; dưới 3 tiêu chí thì lỗi, quá 12 thì bỏ phần thừa; tiêu chí mới thiếu tên,
+  thiếu hướng dẫn hoặc trùng tên thì bị bỏ; tên và agent sửa của tiêu chí đang có giữ
+  nguyên; điểm được chia lại cho tổng đúng 100, mỗi tiêu chí ít nhất 1 điểm, mà giữ tỉ lệ
+  (`pointsTo100`); câu chữ cắt theo giới hạn; khung của mẫu bị kéo về trong
   canvas; màu không phải hex thì bỏ dải màu hoặc kiểu chữ; mẫu trỏ tới ảnh không có hoặc
   trùng tên mẫu đã có thì bỏ. Tiêu chí giống hệt hiện tại thì không thành đề xuất. Kết quả
   nằm ở `standard_analyses` và các dòng `standard_templates` có `status = 'proposed'`;
@@ -151,7 +160,7 @@ giả bằng agent thật mà không đổi giao diện.
   dù tổng điểm là bao nhiêu.
 - Agent `research` không lấy ảnh hay số liệu ở đâu cả: ảnh tham chiếu và kết quả thật
   (kênh, lượt xem, CTR) do người dùng đưa vào bộ tiêu chuẩn của chủ đề. Mô hình chỉ chấm
-  ảnh theo 8 tiêu chí với điểm tối đa, hướng dẫn và hai mức điểm cao, thấp của chủ đề, không được xem tên ảnh và
+  ảnh theo danh sách tiêu chí của chủ đề với điểm tối đa, hướng dẫn và hai mức điểm cao, thấp, không được xem tên ảnh và
   số liệu. Code giữ điểm trong khoảng 0 đến tối đa; ảnh thiếu tiêu chí không có tổng. Điểm
   của agent giả ghi rõ là giả lập (`isSimulated`).
 - `critic` chấm theo bộ tiêu chuẩn của dự án ở phiên bản mới nhất và ghi `standardVersionId`
@@ -171,7 +180,7 @@ sau. Có năm nguồn, mỗi nguồn đều do người dùng quyết định:
 
 | Nguồn | Lưu ở đâu | Agent nào đọc | Ai cập nhật |
 |---|---|---|---|
-| Tiêu chuẩn của chủ đề (8 tiêu chí, điểm tối đa, khi nào đủ điểm, khi nào điểm thấp) | `standard_versions`, có phiên bản | critic, research; các agent sửa nhận điểm và lý do | Người dùng, ở trang Standards |
+| Tiêu chuẩn của chủ đề (danh sách tiêu chí riêng, điểm tối đa, khi nào đủ điểm, khi nào điểm thấp) | `standard_versions`, có phiên bản | critic, research; các agent sửa nhận điểm và lý do | Người dùng, ở trang Standards |
 | Ảnh tham chiếu kèm kết quả thật | `standard_references`, `benchmarks` | research chấm; critic dùng làm mốc | Người dùng |
 | Nhận diện của kênh | `channels.identity` | mọi agent thiết kế | Người dùng |
 | Mẫu thiết kế, mẫu ý tưởng | `standard_templates`, `idea_references` | idea (và layout, text, color dưới dạng chữ) | Người dùng; Research agent đề xuất tiêu chí và mẫu từ thumbnail chuẩn, người dùng duyệt |

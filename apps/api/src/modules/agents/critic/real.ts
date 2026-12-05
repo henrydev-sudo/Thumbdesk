@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import * as z4 from 'zod/v4';
-import { CRITERION_IDS, RUBRIC_VERSION, uuidv7, type CriterionResult, type DocumentPatch } from '@thumbdesk/shared';
+import { RUBRIC_VERSION, uuidv7, type CriterionResult, type DocumentPatch } from '@thumbdesk/shared';
 import { AgentFailure, defineAgent } from '../agent-types.js';
 import { insertEvaluation } from '../agents.queries.js';
 import { getTextProvider } from '../providers/index.js';
@@ -14,7 +14,7 @@ const inputSchema = z.object({ mode: z.enum(['check', 'score']).default('check')
 const scoreAnswer = z4.object({
   criteria: z4.array(
     z4.object({
-      id: z4.enum(CRITERION_IDS),
+      id: z4.string(),
       score: z4.number().int(),
       reason: z4.string(),
     }),
@@ -33,8 +33,8 @@ type Prepared =
   | { mode: 'check'; patch: DocumentPatch | null; note: string; isReadable: boolean };
 
 /**
- * Real critic: a vision model scores the rendered design on the 8 criteria, with the topic
- * standard's max points and guidance, and a reason for each; and checks readability at phone size (docs/02 §1, §7).
+ * Real critic: a vision model scores the rendered design on the topic's criteria, with their
+ * max points and guidance, and a reason for each; and checks readability at phone size (docs/02 §1, §7).
  */
 export const criticAgent = defineAgent<z.infer<typeof inputSchema>, { evaluationId?: string; total?: number }, Prepared>({
   id: 'critic',
@@ -62,7 +62,7 @@ export const criticAgent = defineAgent<z.infer<typeof inputSchema>, { evaluation
         purpose: 'critic.score',
         system: `${SYSTEM_BASE}\nYou are the critic agent. You score thumbnails honestly against a fixed rubric; a weak design must get a low score.`,
         images: [...images, ...benchmarks],
-        prompt: `${project}\n\nScore the design on every criterion of ${rubricName(rubric)}, using whole numbers from 0 to the criterion's max, and follow each criterion's guidance for this topic:\n${rubricText(rubric.criteria)}\n\nJudge readability on the phone-size picture. Compare with the reference pictures for "different" when there are any. Give each criterion one short reason in Vietnamese that names what you see, so the user knows what to fix. Return each criterion exactly once.${calibration}`,
+        prompt: `${project}\n\nScore the design on every criterion of ${rubricName(rubric)}, using whole numbers from 0 to the criterion's max, and follow each criterion's guidance for this topic:\n${rubricText(rubric.criteria)}\n\nScore exactly the criteria listed, nothing else; the list is this topic's own, so judge each one from its name, guidance and the two ends of its scale. Judge readability on the phone-size picture.${rubric.criteria.some((c) => c.id === 'different') ? ' Compare with the reference pictures for "different" when there are any.' : ''} Give each criterion one short reason in Vietnamese that names what you see, so the user knows what to fix. Return each criterion exactly once.${calibration}`,
         schema: scoreAnswer,
         effort: 'high',
       });
@@ -104,7 +104,7 @@ export const criticAgent = defineAgent<z.infer<typeof inputSchema>, { evaluation
       return {
         resultNote: `Option ${ctx.option.label}: ${total}/100`,
         output: { evaluationId: row.id, total },
-        event: { summary: `Scored option ${ctx.option.label}: ${total} of 100 on 8 criteria (${prepared.rubricName})`, optionId: ctx.option.id },
+        event: { summary: `Scored option ${ctx.option.label}: ${total} of 100 on ${prepared.criteria.length} criteria (${prepared.rubricName})`, optionId: ctx.option.id },
       };
     }
     return {

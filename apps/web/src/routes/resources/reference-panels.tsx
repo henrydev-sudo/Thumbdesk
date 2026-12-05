@@ -107,7 +107,7 @@ export function IdeaPanel({ reference, work, canRun, onRead }: { reference: Idea
   );
 }
 
-/** Table 2: the thumbnail scored on the project's 8 criteria, the bar the designs are compared with. */
+/** Table 2: the thumbnail scored on the project's criteria, the bar the designs are compared with. */
 export function StandardPanel({
   score,
   standard,
@@ -150,7 +150,7 @@ export function StandardPanel({
           {!score ? (
             !work.failed && (
               <EmptyState
-                text={`Chưa chấm mẫu này. Research agent chấm mẫu theo 8 tiêu chí của ${standard ? `chủ đề ${standard.name}` : 'bộ tiêu chí mặc định'}, để làm mốc so sánh khi chấm thiết kế của bạn.`}
+                text={`Chưa chấm mẫu này. Research agent chấm mẫu theo ${rubric.length} tiêu chí của ${standard ? `chủ đề ${standard.name}` : 'bộ tiêu chí mặc định'}, để làm mốc so sánh khi chấm thiết kế của bạn.`}
                 action={button}
               />
             )

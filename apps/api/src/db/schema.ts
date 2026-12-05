@@ -4,7 +4,6 @@ import type {
   AgentId,
   Brief,
   ChannelIdentity,
-  CriterionId,
   CriterionResult,
   DesignDocument,
   DocumentPatch,
@@ -13,7 +12,7 @@ import type {
   Proposal,
   PsdOptions,
   ReferenceIdea,
-  ProposedCriterion,
+  RemovedCriterion,
   StandardCriterion,
   TemplateGuide,
   TemplateLayout,
@@ -132,7 +131,9 @@ export const standardAnalyses = pgTable(
     /** The criteria version the proposal was written against. */
     basedOnVersionId: uuid('based_on_version_id').notNull().references(() => standardVersions.id),
     summary: text('summary').notNull().default(''),
-    criteria: jsonb('criteria').$type<ProposedCriterion[]>(),
+    criteria: jsonb('criteria').$type<Array<StandardCriterion & { reason: string }>>(),
+    /** Criteria of the version the proposal was written against that it leaves out, each with the reason. */
+    removedCriteria: jsonb('removed_criteria').$type<RemovedCriterion[]>(),
     criteriaDecision: text('criteria_decision', { enum: ['kept', 'discarded'] }),
     criteriaDecidedBy: text('criteria_decided_by'),
     criteriaDecidedAt: ts('criteria_decided_at'),
@@ -206,7 +207,7 @@ export const benchmarks = pgTable(
     metricValueBp: integer('metric_value_bp'),
     scoreTotal: integer('score_total'),
     rubricVersion: integer('rubric_version'),
-    criteria: jsonb('criteria').$type<Array<{ id: CriterionId; score: number; note?: string }>>(),
+    criteria: jsonb('criteria').$type<Array<{ id: string; score: number; note?: string }>>(),
     standardVersionId: uuid('standard_version_id').references(() => standardVersions.id),
     standardReferenceId: uuid('standard_reference_id').references(() => standardReferences.id),
     /** The idea reference this row scores (source 'idea'). */

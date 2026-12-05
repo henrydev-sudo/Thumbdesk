@@ -145,7 +145,7 @@ test('create team: brief, cutout and three options from model answers', async ()
   // A topic standard with its own points and guidance, and three reference pictures.
   standard = (await call<Standard>('POST', '/standards', { name: 'Car restoration', description: 'Xe cũ nổ máy lại' })).json.data;
   assert.equal(standard.version, 1);
-  assert.ok(standard.criteria.every((c) => c.high === shared.DEFAULT_LEVELS[c.id].high && c.low === shared.DEFAULT_LEVELS[c.id].low), 'a new topic starts with both ends of every scale written');
+  assert.ok(standard.criteria.every((c) => c.high === shared.findReadyMadeCriterion(c.id)?.high && c.low === shared.findReadyMadeCriterion(c.id)?.low), 'a new topic starts with both ends of every scale written');
   const criteria = standard.criteria.map((c) => ({
     id: c.id,
     max: c.id === 'focal_point' ? 30 : c.id === 'phone_readable' ? 10 : c.max,
@@ -500,4 +500,66 @@ test('fix team: each weak criterion goes to the agent that can fix it, with what
   assert.ok(requests.find((r) => r.purpose === 'color.fix')?.prompt.includes('Nhận xét contrast'));
   assert.ok(team.proposal?.patch && team.proposal.patch.length >= 2, 'one proposal carries the changes of all agents');
   assert.equal((await call('POST', `/team-runs/${team.id}/decision`, { decision: 'discarded' })).status, 200);
+});
+
+test('flexible criteria: a topic drops, adds and writes its own criteria; the critic scores that list and weak ones go to their fix agent', async () => {
+  const now = (await call<Standard>('GET', `/standards/${standard.id}`)).json.data;
+  const base = now.criteria.filter((c) => c.id !== 'face_emotion' && c.id !== 'different').map((c) => ({ id: c.id, max: c.max, guidance: c.guidance, high: c.high, low: c.low }));
+  const freed = 100 - base.reduce((sum, c) => sum + c.max, 0);
+  const own = { id: 'custom_rust_detail', label: 'Rust and patina read as real', max: freed - 10, guidance: 'Lớp gỉ và bụi phải thấy rõ.', high: 'Thấy rõ gỉ ở cỡ nhỏ.', low: 'Xe trông như mới.', fixAgent: 'color' };
+  const flexible = [...base, { id: 'object_clear', max: 10, guidance: 'Chiếc xe được nhận ra ngay.', high: '', low: '' }, own];
+  const post = (criteria: unknown) => call<Standard>('POST', `/standards/${standard.id}/versions`, { criteria });
+
+  // What cannot be saved.
+  assert.equal((await post(flexible.slice(0, 2).map((c, i) => ({ ...c, max: i === 0 ? 60 : 40 })))).status, 400, 'fewer than 3 criteria');
+  assert.equal((await post(flexible.map((c) => (c.id === own.id ? { ...c, label: undefined } : c)))).status, 400, 'a custom criterion needs a name');
+  assert.equal((await post(flexible.map((c) => (c.id === own.id ? { ...c, id: 'made_up_id' } : c)))).status, 400, 'an id that is neither ready-made nor custom');
+  assert.equal((await post(flexible.map((c) => (c.id === own.id ? { ...c, label: 'technical' } : c)))).status, 400, 'two criteria with one name');
+  assert.equal((await post(flexible.map((c) => (c.id === own.id ? { ...c, max: 0 } : c.id === 'object_clear' ? { ...c, max: freed } : c)))).status, 400, 'a criterion with no points');
+  assert.equal((await post([...flexible, flexible[0]])).status, 400, 'a criterion twice');
+
+  const saved = await post(flexible);
+  assert.equal(saved.status, 201, JSON.stringify(saved.json.error));
+  standard = saved.json.data;
+  assert.deepEqual(standard.criteria.map((c) => c.id), flexible.map((c) => c.id), "the topic's own list, in its order");
+  const added = standard.criteria.find((c) => c.id === 'object_clear');
+  assert.equal(added?.label, 'Product or object is clear', 'a ready-made criterion brings its name');
+  assert.equal(added?.fixAgent, 'layout', 'and its fix agent');
+  assert.equal(standard.criteria.find((c) => c.id === own.id)?.label, own.label);
+  assert.equal(standard.criteria.find((c) => c.id === own.id)?.fixAgent, 'color');
+  assert.equal(standard.criteria.reduce((sum, c) => sum + c.max, 0), 100);
+
+  // The critic is asked for exactly this list and the evaluation holds it.
+  answers.set('critic.score', (request) => {
+    assert.ok(request.prompt.includes(`- ${own.id} (max ${own.max}): ${own.label}.`), 'the critic reads the custom criterion');
+    assert.ok(!request.prompt.includes('- face_emotion'), 'and not the criterion the topic dropped');
+    return { criteria: standard.criteria.map((c) => ({ id: c.id, score: c.id === own.id || c.id === 'object_clear' ? 1 : c.max, reason: `Nhận xét ${c.id}` })) };
+  });
+  const scored = await runAgent(pid, { agentId: 'critic', optionId: optionA.id, input: { mode: 'score' } });
+  assert.equal(scored.status, 'done', scored.errorMessage ?? '');
+  const latest = (await call<{ evaluation: import('@thumbdesk/shared').Evaluation }>('GET', `/design-options/${optionA.id}/evaluations/latest`)).json.data.evaluation;
+  assert.deepEqual(latest.criteria.map((c) => c.id), standard.criteria.map((c) => c.id));
+  assert.equal(latest.criteria.find((c) => c.id === own.id)?.label, own.label);
+  assert.equal(latest.total, 100 - (own.max - 1) - 9);
+  assert.equal(latest.standardVersionId, standard.versionId);
+
+  // A score that leaves the custom criterion out is not accepted.
+  answers.set('critic.score', () => ({ criteria: standard.criteria.filter((c) => c.id !== own.id).map((c) => ({ id: c.id, score: 1, reason: 'x' })) }));
+  const failed = await runAgent(pid, { agentId: 'critic', optionId: optionA.id, input: { mode: 'score' } });
+  assert.equal(failed.status, 'failed');
+  assert.match(failed.errorMessage ?? '', /thiếu tiêu chí/);
+
+  // Fix team: the custom criterion goes to color, the added ready-made one to layout.
+  answers.set('layout', () => ({ label: 'Car bigger', note: 'Xe to hơn.', moves: [] }));
+  answers.set('color.fix', () => ({ label: 'Rust pops', note: 'Gỉ rõ hơn.', adjustment: { appliesTo: 'background', brightness: 0, contrast: 15, saturation: 10, hue: 0 }, textColors: [] }));
+  requests.length = 0;
+  const started = await call<import('@thumbdesk/shared').TeamRun>('POST', `/projects/${pid}/team-runs`, { team: 'fix', optionId: optionA.id });
+  assert.equal(started.status, 202, JSON.stringify(started.json.error));
+  await waitIdle(pid);
+  const team = (await call<import('@thumbdesk/shared').TeamRun>('GET', `/team-runs/${started.json.data.id}`)).json.data;
+  const agents = [];
+  for (const id of team.runIds) agents.push((await call<AgentRun>('GET', `/agent-runs/${id}`)).json.data.agentId);
+  assert.deepEqual(agents, ['layout', 'color']);
+  assert.ok(requests.find((r) => r.purpose === 'color.fix')?.prompt.includes(`Nhận xét ${own.id}`), 'the color agent reads the critic on the custom criterion');
+  assert.ok(requests.find((r) => r.purpose === 'layout')?.prompt.includes('Nhận xét object_clear'));
 });

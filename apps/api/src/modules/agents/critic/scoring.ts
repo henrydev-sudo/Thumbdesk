@@ -10,7 +10,7 @@ const BASE: Record<'A' | 'B' | 'C', number[]> = {
 
 /**
  * Fake critic: the seed scores plus the effect of applied fixes, each with a reason.
- * Scores are kept on rubric v1's scale, then scaled to the topic standard's max points.
+ * Scores are kept on rubric v1's scale, then scaled to the max points of the topic's own list.
  * The real critic is a vision model scoring the same rubric (docs/06 phase 5).
  */
 export function scoreDocument(label: OptionLabel, doc: DesignDocument, sources: SourceImage[], channelName: string, rubric: RubricCriterion[]): CriterionResult[] {
@@ -55,8 +55,12 @@ export function scoreDocument(label: OptionLabel, doc: DesignDocument, sources: 
   // 8 technical
   reasons.push('1280 × 720, dưới 2 MB khi xuất JPG, không bị nhãn thời lượng che.');
 
-  return RUBRIC_V1.map((v1, i) => {
-    const c = rubric.find((r) => r.id === v1.id) ?? { ...v1, guidance: '', high: '', low: '' };
+  // The topic's own list: a rubric v1 criterion takes its seed score scaled to the topic's max;
+  // any other criterion has no seed, so it gets a flat made-up 70% and says so.
+  return rubric.map((c) => {
+    const i = RUBRIC_V1.findIndex((v1) => v1.id === c.id);
+    const v1 = RUBRIC_V1[i];
+    if (!v1) return { id: c.id, label: c.label, max: c.max, score: Math.round(c.max * 0.7), reason: 'Điểm giả lập cho tiêu chí riêng của chủ đề, chưa chấm từ thiết kế.', fixAgent: c.fixAgent };
     const onV1 = Math.max(0, Math.min(v1.max, base[i] ?? 0));
     return { id: c.id, label: c.label, max: c.max, score: Math.round((onV1 / v1.max) * c.max), reason: reasons[i] ?? '—', fixAgent: c.fixAgent };
   });

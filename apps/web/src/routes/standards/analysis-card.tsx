@@ -1,4 +1,4 @@
-import { MAX_ANALYSIS_PICTURES, type Standard, type StandardAnalysis, type StandardTemplate } from '@thumbdesk/shared';
+import { AGENT_META, MAX_ANALYSIS_PICTURES, isCustomCriterionId, type Standard, type StandardAnalysis, type StandardTemplate } from '@thumbdesk/shared';
 import { Check, Sparkles, X } from 'lucide-react';
 import { errorMessage, fileUrl } from '@/lib/api';
 import { cn } from '@/lib/cn';
@@ -12,6 +12,9 @@ import { useDecideCriteria, useDecideTemplate, useStandardAnalysis, useStartAnal
 function ProposedCriteria({ standard, analysis }: { standard: Standard; analysis: StandardAnalysis }) {
   const decide = useDecideCriteria();
   const proposed = analysis.criteria ?? [];
+  // The proposal is a whole list: current criteria it leaves out are dropped when the user keeps it.
+  const dropped = standard.criteria.filter((c) => !proposed.some((p) => p.id === c.id));
+  const added = proposed.filter((p) => !standard.criteria.some((c) => c.id === p.id)).length;
   const isStale = analysis.basedOnVersion !== standard.version;
   return (
     <section aria-label="Proposed criteria">
@@ -28,6 +31,11 @@ function ProposedCriteria({ standard, analysis }: { standard: Standard; analysis
           Keep criteria · save as version {standard.version + 1}
         </Button>
       </div>
+      {(added > 0 || dropped.length > 0) && (
+        <p className="mb-2 text-xs text-text-2">
+          Agent đề xuất đổi cả danh sách cho hợp loại nội dung này: {[added > 0 ? `thêm ${added} tiêu chí` : '', dropped.length > 0 ? `bỏ ${dropped.length} tiêu chí` : ''].filter(Boolean).join(', ')}. Tổng vẫn là 100.
+        </p>
+      )}
       {isStale && <p className="mb-2 text-xs text-warning">Đề xuất này viết theo version {analysis.basedOnVersion}; bạn đã lưu version {standard.version} sau đó. Giữ đề xuất sẽ thay các tiêu chí hiện tại.</p>}
       {decide.isError && <p className="mb-2 text-xs text-danger">{errorMessage(decide.error)}</p>}
       <div className="overflow-hidden rounded border border-border">
@@ -42,18 +50,24 @@ function ProposedCriteria({ standard, analysis }: { standard: Standard; analysis
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
-            {standard.criteria.map((now) => {
-              const next = proposed.find((c) => c.id === now.id);
-              if (!next) return null;
-              const moved = next.max - now.max;
+            {proposed.map((next) => {
+              const now = standard.criteria.find((c) => c.id === next.id);
+              const moved = now ? next.max - now.max : 0;
               return (
-                <tr key={now.id} className="align-top">
+                <tr key={next.id} className="align-top">
                   <td className="px-2.5 py-2">
-                    <span className="font-medium text-text">{now.label}</span>
+                    <span className="font-medium text-text">{next.label}</span>
+                    {!now && <StatusDot tone="accent" label={isCustomCriterionId(next.id) ? 'New · written for this topic' : 'New · ready-made'} className="mt-0.5 text-[11px] text-text-2" />}
                     <span className="mt-0.5 block text-text-3">{next.guidance}</span>
+                    {!now && <span className="mt-0.5 block text-text-3">{next.fixAgent ? `Fix with AI goes to ${AGENT_META[next.fixAgent].label}` : 'No agent fixes it · you fix it by hand'}</span>}
                   </td>
                   <td className="num px-2.5 py-2">
-                    {moved === 0 ? (
+                    {!now ? (
+                      <span>
+                        <span className="font-medium text-text">{next.max}</span>
+                        <span className="block text-text-3">new</span>
+                      </span>
+                    ) : moved === 0 ? (
                       <span>{next.max}</span>
                     ) : (
                       <span>
@@ -68,6 +82,22 @@ function ProposedCriteria({ standard, analysis }: { standard: Standard; analysis
                 </tr>
               );
             })}
+            {dropped.map((now) => (
+              <tr key={now.id} className="align-top">
+                <td className="px-2.5 py-2">
+                  <span className="font-medium text-text-3 line-through">{now.label}</span>
+                  <StatusDot tone="warning" label="Removed from this topic" className="mt-0.5 text-[11px] text-text-2" />
+                </td>
+                <td className="num px-2.5 py-2">
+                  <span className="text-text-3 line-through">{now.max}</span>
+                  <span className="block text-text-3">removed</span>
+                </td>
+                <td className="px-2.5 py-2 text-text-3" colSpan={2}>
+                  Giữ đề xuất thì chủ đề này không chấm tiêu chí này nữa. Bạn thêm lại được ở thẻ Scoring criteria.
+                </td>
+                <td className="px-2.5 py-2 text-text-3">{analysis.removedCriteria.find((r) => r.id === now.id)?.reason ?? ''}</td>
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>

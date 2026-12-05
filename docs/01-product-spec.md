@@ -80,7 +80,7 @@ Bốn thẻ, xếp lưới 2 × 2, cột phải là đội agent của bước n
    - **Idea from this thumbnail** (nút "Read idea with AI", Idea agent): hook, bố cục, kiểu
      chữ, màu và ánh sáng, cảm xúc, và những điều áp dụng cho video của mình.
    - **Standard of this thumbnail** (nút "Score standard with AI", Research agent): điểm của
-     mẫu theo 8 tiêu chí của chủ đề (hoặc bộ mặc định), mỗi tiêu chí một câu nói mẫu làm
+     mẫu theo các tiêu chí của chủ đề (hoặc bộ mặc định), mỗi tiêu chí một câu nói mẫu làm
      gì, và tổng điểm. Bảng này là mốc so sánh ở màn Evaluate và Critic agent đọc nó khi
      chấm thiết kế.
    AI học ý tưởng, không sao chép hình ảnh của mẫu: các agent dựng thiết kế chỉ nhận phần
@@ -124,11 +124,25 @@ Anh Henry duyệt thêm trang này ngoài phạm vi bốn màn của `CLAUDE.md`
 - Cột trái: danh sách chủ đề (tên, phiên bản, số ảnh tham chiếu) và ô "New topic". Mỗi dòng
   có nút bút để sửa tên tại chỗ và nút thùng rác để xoá. Phần đầu trang của chủ đề đang mở
   cũng có "Rename" và "Delete topic".
-- **Scoring criteria:** luôn đủ 8 tiêu chí của mục 5, nhãn không đổi. Mỗi chủ đề đặt điểm
-  tối đa riêng (tổng phải bằng 100) và ghi tiêu chuẩn của từng tiêu chí thành ba dòng:
+- **Scoring criteria** (danh sách linh hoạt, anh Henry yêu cầu 12/2026; trước đó luôn cố
+  định 8 tiêu chí): mỗi chủ đề có danh sách tiêu chí riêng, từ 3 đến 12 tiêu chí, vì mỗi
+  loại nội dung cần cách chấm khác nhau. Chủ đề mới bắt đầu bằng 8 tiêu chí mặc định của
+  mục 5. Người dùng làm được ba việc:
+  - **Bỏ** tiêu chí không hợp (nút "Remove"; ví dụ bỏ "Face and emotion" ở chủ đề không
+    có người trong ảnh). Tiêu chí mặc định đã bỏ thêm lại được.
+  - **Thêm tiêu chí có sẵn** từ ô "Ready-made criterion…". Ngoài 8 tiêu chí mặc định có 6
+    tiêu chí cho các loại nội dung khác: Result or change is visible, Product or object is
+    clear, Shows one story moment, A number or fact stands out, Few, strong words, Mood
+    fits the content. Mỗi tiêu chí có sẵn tên, câu mẫu và agent sửa.
+  - **Tự viết tiêu chí** ("Write your own criterion"): đặt tên, điểm, ba dòng tiêu chuẩn và
+    chọn agent nhận việc khi bấm "Fix with AI" (Layout, Text, Color, Retouch, hoặc không
+    agent nào).
+  Mỗi tiêu chí ít nhất 1 điểm, tổng phải bằng 100; nút "Balance to 100" chia lại điểm theo
+  tỉ lệ đang có. Tên tiêu chí có sẵn không đổi được; tiêu chí tự viết đổi tên được. Ngưỡng
+  duyệt vẫn là 75 trên 100 với mọi danh sách. Mỗi tiêu chí ghi tiêu chuẩn thành ba dòng:
   "What to look at" (xem gì), "Full points when" (thế nào thì trọn điểm) và "Low points
-  when" (thế nào thì điểm thấp). Chủ đề mới có sẵn câu mẫu cho cả ba dòng; chủ đề cũ còn
-  thiếu thì có nút "Fill empty lines with defaults". Critic agent và Research agent đọc cả
+  when" (thế nào thì điểm thấp). Chủ đề mới có sẵn câu mẫu cho cả ba dòng; tiêu chí có sẵn
+  còn thiếu thì có nút "Fill empty lines with defaults". Critic agent và Research agent đọc cả
   ba dòng khi chấm, và màn Evaluate hiện lại dưới từng tiêu chí ("Standard for this
   criterion"). Nút chính "Save as version N" lưu thành phiên bản mới; phiên bản cũ không
   bao giờ đổi, nên mỗi lần chấm luôn trỏ đúng bộ điểm đã dùng. Điểm chấm theo phiên bản cũ
@@ -142,9 +156,12 @@ Anh Henry duyệt thêm trang này ngoài phạm vi bốn màn của `CLAUDE.md`
 - **What the AI reads from them** (anh Henry yêu cầu, 12/2026): Research agent xem tối đa
   6 thumbnail chuẩn có kết quả tốt nhất (CTR, rồi lượt xem, rồi ảnh mới nhất) cùng số liệu
   người dùng nhập, và đề xuất hai thứ:
-  - **Tiêu chí chấm:** đủ 8 tiêu chí, mỗi tiêu chí có điểm tối đa (tổng 100), ba dòng tiêu
-    chuẩn và một câu "Why" nói ảnh nào dẫn tới đề xuất. Bảng hiện điểm cũ gạch đi cạnh
-    điểm mới. "Keep criteria · save as version N" lưu thành phiên bản mới, ghi là AI đề
+  - **Tiêu chí chấm:** cả danh sách tiêu chí cho chủ đề, mỗi tiêu chí có điểm tối đa (tổng
+    100), ba dòng tiêu chuẩn và một câu "Why" nói ảnh nào dẫn tới đề xuất. Agent được đổi
+    điểm và câu chữ, và khi ảnh cho thấy lý do rõ thì được đề xuất bỏ một tiêu chí (kèm lý
+    do), thêm tiêu chí có sẵn hoặc viết tiêu chí mới cho chủ đề; nó không đổi được tên hay
+    agent sửa của tiêu chí đang có. Bảng hiện điểm cũ gạch đi cạnh điểm mới, dòng mới có
+    nhãn "New", dòng bị bỏ có nhãn "Removed from this topic". "Keep criteria · save as version N" lưu thành phiên bản mới, ghi là AI đề
     xuất và người dùng duyệt; "Discard" bỏ. Tiêu chí giống hệt hiện tại thì không đề xuất.
   - **Mẫu thiết kế:** tối đa 3 mẫu mỗi lần đọc, mỗi mẫu đọc từ một ảnh. Thẻ đề xuất vẽ các
     khung (Words, Person, Object, Band) đè lên chính ảnh gốc để người dùng kiểm tra agent
@@ -261,23 +278,24 @@ Bên dưới ba cột:
 
 - **Cột trái:** thumbnail đang xét; ba nút chọn phương án A, B, C kèm điểm; khung "How it
   looks on YouTube" có nút đổi cỡ Phone, Desktop, TV và nút Blur test.
-- **Cột giữa · Score:** tổng điểm trên 100, nhãn Pass hoặc Below 75, và tám tiêu chí. Mỗi
+- **Cột giữa · Score:** tổng điểm trên 100, nhãn Pass hoặc Below 75, và các tiêu chí của chủ đề. Mỗi
   tiêu chí có điểm, thanh mức, một câu giải thích lý do. Tiêu chí sửa được có nút
   "Fix with AI".
 - **Cột phải:** bảng so với ảnh tham chiếu của chủ đề (cùng bộ tiêu chí và phiên bản, kèm
   CTR hoặc lượt xem người dùng nhập, và thứ hạng của bản đang xét); thẻ A/B test. Ở cột
   giữa, mỗi tiêu chí còn hiện điểm trung bình của ảnh tham chiếu ("refs") để so từng tiêu chí.
 
-**Bộ tiêu chí mặc định (phiên bản 1, tổng 100).** Bộ tiêu chuẩn của chủ đề giữ 8 tiêu chí
-này và đổi điểm tối đa, hướng dẫn chấm (mục 3a):
+**Bộ tiêu chí mặc định (phiên bản 1, tổng 100).** Dự án không chọn chủ đề thì chấm theo
+bộ này. Chủ đề mới bắt đầu bằng 8 tiêu chí này rồi đổi điểm, câu chữ, bỏ bớt hoặc thêm
+tiêu chí khác (mục 3a):
 
 | # | Tiêu chí | Điểm tối đa | Sửa bằng agent |
 |---|---|---|---|
-| 1 | One clear focal point | 20 | |
+| 1 | One clear focal point | 20 | Layout agent |
 | 2 | Readable at phone size | 20 | Text agent |
-| 3 | Makes you curious, with the title | 15 | |
-| 4 | Contrast, subject vs background | 15 | |
-| 5 | Face and emotion | 10 | |
+| 3 | Makes you curious, with the title | 15 | Text agent |
+| 4 | Contrast, subject vs background | 15 | Color agent |
+| 5 | Face and emotion | 10 | Retouch agent |
 | 6 | Different from competitors | 10 | Color agent |
 | 7 | Matches the channel style | 5 | |
 | 8 | Technical (kích thước, dung lượng, vùng an toàn) | 5 | |
@@ -304,7 +322,7 @@ Thanh mức màu xanh khi đạt từ 80% điểm tối đa, màu vàng khi th�
 Khi test xong: hiện bản thắng và nút "Use option B" để mở bản đó, chấm, duyệt rồi xuất.
 
 **Nghiệm thu:**
-- Điểm tổng luôn bằng tổng tám tiêu chí; mỗi tiêu chí luôn có câu giải thích.
+- Điểm tổng luôn bằng tổng các tiêu chí của lần chấm; mỗi tiêu chí luôn có câu giải thích.
 - API từ chối duyệt khi điểm dưới 75, kể cả khi gọi thẳng không qua giao diện.
 - Bảng so sánh chấm thumbnail đối chiếu bằng đúng bộ tiêu chí và phiên bản tiêu chí đó.
 - Take turns ghi lại từng ngày: thumbnail nào đang chạy, số hiển thị, CTR, watch time.

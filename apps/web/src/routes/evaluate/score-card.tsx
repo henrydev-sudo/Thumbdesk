@@ -1,4 +1,4 @@
-import { APPROVAL_THRESHOLD, isCriterionGood, type CriterionResult, type Evaluation, type FixAgentId, type OptionLabel, type RubricCriterion, type Standard } from '@thumbdesk/shared';
+import { APPROVAL_THRESHOLD, RUBRIC_V1, isCriterionGood, type CriterionResult, type Evaluation, type FixAgentId, type OptionLabel, type RubricCriterion, type Standard } from '@thumbdesk/shared';
 import { Loader2, Wand2 } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { Button } from '@/components/ui/button';
@@ -96,7 +96,7 @@ export function ScoreCard({
         <div>
           <h2 className="text-lg font-semibold">Score · option {label}</h2>
           <p className="text-xs text-text-2">
-            8 tiêu chí, {standard ? `chủ đề ${standard.name} v${standard.version}` : 'bộ tiêu chí mặc định v1'}. Ngưỡng duyệt {APPROVAL_THRESHOLD}/100.
+            {evaluation && isCurrent ? evaluation.criteria.length : standard ? standard.criteria.length : RUBRIC_V1.length} tiêu chí, {standard ? `chủ đề ${standard.name} v${standard.version}` : 'bộ tiêu chí mặc định v1'}. Ngưỡng duyệt {APPROVAL_THRESHOLD}/100.
           </p>
         </div>
         {evaluation && (
@@ -143,11 +143,11 @@ export function ScoreCard({
             <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" aria-hidden />
             Critic agent đang chấm…
           </p>
-          <SkeletonRows rows={8} />
+          <SkeletonRows rows={standard ? standard.criteria.length : RUBRIC_V1.length} />
         </div>
       ) : !evaluation ? (
         <div className="mt-4 flex flex-col items-start gap-2">
-          <p className="text-xs text-text-2">Phương án này chưa được chấm. Critic agent chấm theo 8 tiêu chí.</p>
+          <p className="text-xs text-text-2">Phương án này chưa được chấm. Critic agent chấm theo {standard ? `${standard.criteria.length} tiêu chí của chủ đề ${standard.name}` : `${RUBRIC_V1.length} tiêu chí mặc định`}.</p>
           <Button size="sm" variant="outline" onClick={onScore} disabled={!canAct}>
             Score option {label}
           </Button>

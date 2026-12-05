@@ -210,7 +210,7 @@ export function IdeaReferencesCard({
                 {selected.youtubeVideoId ? (selected.channelTitle ?? 'YouTube') : 'Uploaded picture'}
                 {selected.learnNote.trim() && selected.title ? ` · Learn: ${selected.learnNote}` : ''}
               </p>
-              <p className="mt-1 text-xs text-text-2">Hai bảng dưới do agent AI lập từ mẫu này: ý tưởng để đội AI học, và điểm theo 8 tiêu chí để làm mốc chấm thiết kế của bạn.</p>
+              <p className="mt-1 text-xs text-text-2">Hai bảng dưới do agent AI lập từ mẫu này: ý tưởng để đội AI học, và điểm theo các tiêu chí của dự án để làm mốc chấm thiết kế của bạn.</p>
             </div>
             {selected.youtubeVideoId && (
               <a

@@ -167,7 +167,7 @@ function TopicRow({ topic, isOpen, from }: { topic: StandardSummary; isOpen: boo
   );
 }
 
-/** Topic standards: per topic, the 8 criteria's points and guidance, and reference pictures. */
+/** Topic standards: per topic, its own list of criteria with points and guidance, and reference pictures. */
 export function StandardsPage({ standardId }: { standardId: string | null }) {
   const from = useSearchParam('from');
   const list = useStandardList();

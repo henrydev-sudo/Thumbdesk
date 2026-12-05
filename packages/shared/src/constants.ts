@@ -44,7 +44,7 @@ export const AGENT_META: Record<AgentId, { label: string; job: string }> = {
   text: { label: 'Text agent', job: 'Viết và dàn chữ.' },
   retouch: { label: 'Retouch agent', job: 'Chỉnh mặt, biểu cảm.' },
   color: { label: 'Color agent', job: 'Màu và ánh sáng.' },
-  critic: { label: 'Critic agent', job: 'Chấm 8 tiêu chí, kiểm tra ở cỡ điện thoại.' },
+  critic: { label: 'Critic agent', job: 'Chấm theo các tiêu chí của chủ đề, kiểm tra ở cỡ điện thoại.' },
   test: { label: 'Test agent', job: 'Chuẩn bị ảnh cho YouTube test. Take turns đang là mô phỏng.' },
   export: { label: 'Export agent', job: 'Đóng gói file, dựng PSD theo layer, kiểm tra kích thước.' },
   copyright: { label: 'Copyright agent', job: 'Lập hồ sơ: lịch sử, nguồn từng layer, tuyên bố sở hữu.' },
@@ -155,7 +155,8 @@ export const APPROVAL_THRESHOLD = 75;
 export const GOOD_CRITERION_RATIO = 0.8;
 
 export function isCriterionGood(c: { score: number; max: number }): boolean {
-  return c.max > 0 && c.score / c.max >= GOOD_CRITERION_RATIO;
+  // A criterion worth no points has nothing to fix.
+  return c.max <= 0 || c.score / c.max >= GOOD_CRITERION_RATIO;
 }
 export const RUBRIC_VERSION = 1;
 
@@ -170,14 +171,23 @@ export const RUBRIC_V1 = [
   { id: 'technical', label: 'Technical', max: 5, fixAgent: null },
 ] as const satisfies ReadonlyArray<{ id: string; label: string; max: number; fixAgent: AgentId | null }>;
 
+/** The ids of rubric v1. A topic's own list may drop some of these and hold other ids. */
 export type CriterionId = (typeof RUBRIC_V1)[number]['id'];
 /** The agents that can fix a weak criterion. */
-export type FixAgentId = NonNullable<(typeof RUBRIC_V1)[number]['fixAgent']>;
+export const FIX_AGENT_IDS = ['layout', 'text', 'color', 'retouch'] as const satisfies ReadonlyArray<AgentId>;
+export type FixAgentId = (typeof FIX_AGENT_IDS)[number];
 
 export const CRITERION_IDS = RUBRIC_V1.map((c) => c.id) as [CriterionId, ...CriterionId[]];
 
 /** Every rubric and every topic standard adds up to this. */
 export const RUBRIC_TOTAL = 100;
+
+/** A topic scores on its own list of criteria: at least this many, at most MAX_CRITERIA. */
+export const MIN_CRITERIA = 3;
+export const MAX_CRITERIA = 12;
+/** A criterion the user (or the research agent) wrote for one topic has an id that starts with this. */
+export const CUSTOM_CRITERION_PREFIX = 'custom_';
+export const CRITERION_LABEL_MAX = 60;
 
 /** Built-in layouts a topic's design template can start from (lib/templates.ts). */
 export const TEMPLATE_STARTER_KEYS = ['classic', 'big_face', 'object_hero', 'text_band', 'split', 'text_only'] as const;
@@ -246,28 +256,168 @@ export const DEFAULT_LEVELS: Record<CriterionId, { high: string; low: string }> 
   },
 };
 
+/**
+ * One criterion as a design is scored on it: its name, the agent that can fix a weak score
+ * (null: the user fixes it by hand), and the topic's max, guidance and the two ends of its
+ * scale (`high`: what earns the points, `low`: what loses them; empty when not written).
+ */
+export type RubricCriterion = { id: string; label: string; max: number; guidance: string; high: string; low: string; fixAgent: FixAgentId | null };
+
+/** A ready-made criterion a topic can use: `suggestedMax` is the points it starts with when added. */
+export type ReadyMadeCriterion = { id: string; label: string; suggestedMax: number; fixAgent: FixAgentId | null; guidance: string; high: string; low: string; isInRubricV1: boolean };
+
+/**
+ * Ready-made criteria that are not in rubric v1. Kinds of content differ: a topic adds the
+ * ones that fit it, and drops rubric v1 criteria that do not (a topic with no people has no
+ * use for "Face and emotion").
+ */
+const OPTIONAL_CRITERIA: ReadonlyArray<Omit<ReadyMadeCriterion, 'isInRubricV1'>> = [
+  {
+    id: 'result_shown',
+    label: 'Result or change is visible',
+    suggestedMax: 10,
+    fixAgent: 'layout',
+    guidance: 'Ảnh cho thấy kết quả hoặc sự thay đổi mà video mang lại. Hợp video trước và sau, hướng dẫn, phục chế.',
+    high: 'Nhìn là thấy ngay kết quả cuối, hoặc hai trạng thái trước và sau đặt cạnh nhau và khác nhau rõ ở cỡ nhỏ.',
+    low: 'Chỉ thấy quá trình hoặc dụng cụ, không biết video dẫn tới kết quả gì.',
+  },
+  {
+    id: 'object_clear',
+    label: 'Product or object is clear',
+    suggestedMax: 10,
+    fixAgent: 'layout',
+    guidance: 'Sản phẩm hoặc vật chính của video được nhận ra ngay. Hợp video đánh giá, mở hộp, món ăn, xe, đồ vật.',
+    high: 'Vật chính chiếm khoảng một phần ba khung trở lên, đủ sáng, thấy rõ hình dáng và chi tiết làm nó đặc biệt.',
+    low: 'Vật chính nhỏ, bị che, bị cắt mất phần quan trọng hoặc lẫn vào nền.',
+  },
+  {
+    id: 'story_moment',
+    label: 'Shows one story moment',
+    suggestedMax: 10,
+    fixAgent: null,
+    guidance: 'Ảnh là một khoảnh khắc của câu chuyện, có việc đang xảy ra. Hợp vlog, phim tài liệu, kể chuyện.',
+    high: 'Thấy rõ ai đang làm gì hoặc việc gì vừa xảy ra, và người xem đoán được điều gì sắp thay đổi.',
+    low: 'Ảnh tĩnh như ảnh chân dung hoặc ảnh sản phẩm, không có việc gì đang diễn ra.',
+  },
+  {
+    id: 'number_or_fact',
+    label: 'A number or fact stands out',
+    suggestedMax: 10,
+    fixAgent: 'text',
+    guidance: 'Có một con số hoặc dữ kiện cụ thể làm điểm nhấn. Hợp video xếp hạng, tài chính, tin tức, thử thách.',
+    high: 'Một con số hoặc dữ kiện duy nhất, to nhất trong phần chữ, đọc được ở cỡ điện thoại và đúng với nội dung video.',
+    low: 'Không có số liệu nào, hoặc có nhiều con số ngang nhau nên không số nào nổi lên.',
+  },
+  {
+    id: 'few_words',
+    label: 'Few, strong words',
+    suggestedMax: 10,
+    fixAgent: 'text',
+    guidance: 'Chữ trên ảnh ngắn và mạnh.',
+    high: 'Không quá bốn từ, từ nào cũng cần, đọc xong trong một giây.',
+    low: 'Một câu dài, hoặc nhiều dòng chữ nhỏ dần.',
+  },
+  {
+    id: 'mood_fits',
+    label: 'Mood fits the content',
+    suggestedMax: 10,
+    fixAgent: 'color',
+    guidance: 'Màu và ánh sáng tạo đúng không khí của video. Hợp nhạc, thư giãn, kinh dị, thiếu nhi.',
+    high: 'Tông màu, ánh sáng và nét mặt cùng tạo một không khí, đúng với thể loại của video.',
+    low: 'Không khí của ảnh ngược với nội dung, ví dụ ảnh tươi sáng cho một video căng thẳng.',
+  },
+];
+
+/** Every ready-made criterion: rubric v1's eight first, then the optional ones. */
+export const READY_MADE_CRITERIA: ReadonlyArray<ReadyMadeCriterion> = [
+  ...RUBRIC_V1.map((c) => ({ id: c.id, label: c.label, suggestedMax: c.max, fixAgent: c.fixAgent, guidance: DEFAULT_GUIDANCE[c.id], ...DEFAULT_LEVELS[c.id], isInRubricV1: true })),
+  ...OPTIONAL_CRITERIA.map((c) => ({ ...c, isInRubricV1: false })),
+];
+
+export function findReadyMadeCriterion(criterionId: string): ReadyMadeCriterion | undefined {
+  return READY_MADE_CRITERIA.find((c) => c.id === criterionId);
+}
+
+export function isCustomCriterionId(criterionId: string): boolean {
+  return criterionId.startsWith(CUSTOM_CRITERION_PREFIX);
+}
+
 /** The criteria a new topic standard starts with: rubric v1's points and the default wording. */
-export function defaultStandardCriteria(): Array<{ id: CriterionId; max: number; guidance: string; high: string; low: string }> {
-  return RUBRIC_V1.map((c) => ({ id: c.id, max: c.max, guidance: DEFAULT_GUIDANCE[c.id], ...DEFAULT_LEVELS[c.id] }));
+export function defaultStandardCriteria(): RubricCriterion[] {
+  return READY_MADE_CRITERIA.filter((c) => c.isInRubricV1).map((c) => ({ id: c.id, label: c.label, max: c.suggestedMax, guidance: c.guidance, high: c.high, low: c.low, fixAgent: c.fixAgent }));
+}
+
+/** A criterion as a standard version stores it. Versions saved before criteria were flexible have no label and no fix agent. */
+type StoredCriterion = { id: string; label?: string; max: number; guidance: string; high?: string; low?: string; fixAgent?: FixAgentId | null };
+
+/**
+ * The rubric a design is scored on. With no topic standard it is rubric v1 as built in; with
+ * one, it is the topic's own list, in the topic's order. Older versions hold rubric v1's eight
+ * ids without a label or fix agent: those come from the ready-made criterion of the same id.
+ */
+export function buildRubric(criteria?: ReadonlyArray<StoredCriterion> | null): RubricCriterion[] {
+  if (!criteria) return RUBRIC_V1.map((c) => ({ id: c.id, label: c.label, max: c.max, guidance: '', high: '', low: '', fixAgent: c.fixAgent }));
+  return criteria.map((own) => {
+    const known = findReadyMadeCriterion(own.id);
+    return {
+      id: own.id,
+      label: own.label?.trim() || known?.label || own.id,
+      max: own.max,
+      guidance: own.guidance,
+      // Versions saved before the scale ends existed have none; they are never filled in afterwards.
+      high: own.high ?? '',
+      low: own.low ?? '',
+      fixAgent: own.fixAgent !== undefined ? own.fixAgent : (known?.fixAgent ?? null),
+    };
+  });
+}
+
+/** Why a list of criteria cannot be saved as a topic's version; null when it can. The message is for the user. */
+export function criteriaProblem(list: ReadonlyArray<{ id: string; label?: string; max: number }>): string | null {
+  if (list.length < MIN_CRITERIA) return `Cần ít nhất ${MIN_CRITERIA} tiêu chí.`;
+  if (list.length > MAX_CRITERIA) return `Tối đa ${MAX_CRITERIA} tiêu chí. Bạn bỏ bớt tiêu chí ít quan trọng.`;
+  const ids = new Set<string>();
+  const labels = new Set<string>();
+  for (const c of list) {
+    if (ids.has(c.id)) return 'Mỗi tiêu chí chỉ có một lần.';
+    ids.add(c.id);
+    const known = findReadyMadeCriterion(c.id);
+    if (!known && !isCustomCriterionId(c.id)) return `Không có tiêu chí "${c.id}".`;
+    const label = (c.label?.trim() || known?.label || '').toLowerCase();
+    if (!label) return 'Tiêu chí bạn tự thêm cần có tên.';
+    if (labels.has(label)) return `Hai tiêu chí trùng tên "${c.label?.trim() || known?.label}". Bạn đổi tên một tiêu chí.`;
+    labels.add(label);
+    if (!Number.isInteger(c.max) || c.max < 1) return 'Mỗi tiêu chí cần ít nhất 1 điểm. Tiêu chí không dùng thì bạn bỏ khỏi danh sách.';
+  }
+  const total = list.reduce((sum, c) => sum + c.max, 0);
+  if (total !== RUBRIC_TOTAL) return `Tổng điểm tối đa phải là ${RUBRIC_TOTAL}, đang là ${total}.`;
+  return null;
 }
 
 /**
- * One criterion as a design is scored on it: the fixed label and fix agent, and the topic's
- * max, guidance and the two ends of its scale (`high`: what earns the points, `low`: what
- * loses them; empty when the topic has not written them).
+ * Whole numbers that keep the given proportions, add up to exactly 100 and leave every
+ * criterion at least 1 point (largest remainders get the leftover points).
  */
-export type RubricCriterion = { id: CriterionId; label: string; max: number; guidance: string; high: string; low: string; fixAgent: AgentId | null };
-
-/**
- * The rubric a design is scored on. With no topic standard it is rubric v1 as built in;
- * with one, the same 8 criteria take the standard's max points and guidance.
- */
-export function buildRubric(criteria?: ReadonlyArray<{ id: string; max: number; guidance: string; high?: string; low?: string }> | null): RubricCriterion[] {
-  return RUBRIC_V1.map((c) => {
-    const own = criteria?.find((x) => x.id === c.id);
-    // Versions saved before the scale ends existed have none; they are never filled in afterwards.
-    return { id: c.id, label: c.label, max: own ? own.max : c.max, guidance: own ? own.guidance : '', high: own?.high ?? '', low: own?.low ?? '', fixAgent: c.fixAgent };
-  });
+export function pointsTo100(maxes: ReadonlyArray<number>): number[] {
+  if (maxes.length === 0) return [];
+  const safe = maxes.map((m) => (Number.isFinite(m) && m > 0 ? m : 0));
+  const sum = safe.reduce((a, b) => a + b, 0);
+  const out = sum === 0 ? safe.map((_, i) => Math.floor(RUBRIC_TOTAL / safe.length) + (i < RUBRIC_TOTAL % safe.length ? 1 : 0)) : safe.map((m) => Math.floor((m * RUBRIC_TOTAL) / sum));
+  if (sum > 0) {
+    const order = safe.map((m, i) => ({ i, rest: (m * RUBRIC_TOTAL) / sum - Math.floor((m * RUBRIC_TOTAL) / sum) })).sort((a, b) => b.rest - a.rest || a.i - b.i);
+    for (let k = 0, left = RUBRIC_TOTAL - out.reduce((a, b) => a + b, 0); k < left; k++) {
+      const slot = order[k % order.length];
+      if (slot) out[slot.i] = (out[slot.i] ?? 0) + 1;
+    }
+  }
+  // A criterion left with no points takes one from the biggest.
+  for (let i = 0; i < out.length && out.length <= RUBRIC_TOTAL; i++) {
+    if ((out[i] ?? 0) >= 1) continue;
+    const biggest = out.indexOf(Math.max(...out));
+    out[biggest] = (out[biggest] ?? 0) - 1;
+    out[i] = 1;
+  }
+  return out;
 }
 
 export const ERROR_CODES = [

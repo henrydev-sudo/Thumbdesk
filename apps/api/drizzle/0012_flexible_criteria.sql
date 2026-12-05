@@ -1,0 +1,1 @@
+ALTER TABLE "standard_analyses" ADD COLUMN "removed_criteria" jsonb;

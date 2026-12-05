@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ideaReferenceLabel, RUBRIC_VERSION, uuidv7, type CriterionId } from '@thumbdesk/shared';
+import { ideaReferenceLabel, RUBRIC_VERSION, uuidv7 } from '@thumbdesk/shared';
 import { findProject } from '../../projects/projects.queries.js';
 import { findIdeaReference, softDeleteIdeaBenchmarks, type IdeaReferenceRow } from '../../resources/resources.queries.js';
 import { findReferences, type StandardReferenceRow } from '../../standards/standards.queries.js';
@@ -7,13 +7,13 @@ import { resolveProjectRubric, rubricName, type ProjectRubric } from '../../stan
 import { AgentFailure, defineAgent, type AgentContext, type AnyAgentHandler } from '../agent-types.js';
 import { insertBenchmarks, softDeleteBenchmarks } from '../agents.queries.js';
 
-export type CriterionScores = Array<{ id: CriterionId; score: number }>;
+export type CriterionScores = Array<{ id: string; score: number }>;
 
 /** Scores each reference picture on the rubric; null for a picture the scorer could not score completely. */
 export type ReferenceScorer = (ctx: AgentContext, rubric: ProjectRubric, references: StandardReferenceRow[]) => Promise<Array<CriterionScores | null>>;
 
 /** One idea reference scored on the rubric, with a sentence per criterion on what the picture does; null when incomplete. */
-export type NotedScores = Array<{ id: CriterionId; score: number; note: string }>;
+export type NotedScores = Array<{ id: string; score: number; note: string }>;
 export type IdeaReferenceScorer = (ctx: AgentContext, rubric: ProjectRubric, reference: IdeaReferenceRow) => Promise<NotedScores | null>;
 
 /** Input of a run that scores one of the project's idea references instead of the topic's pictures. */

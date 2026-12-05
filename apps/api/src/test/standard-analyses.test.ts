@@ -31,7 +31,7 @@ const { migrate } = await import('drizzle-orm/postgres-js/migrator');
 const shared = await import('@thumbdesk/shared');
 const images = await import('../lib/placeholder-images.js');
 const providers = await import('../modules/agents/providers/index.js');
-const { pointsTo100 } = await import('../modules/agents/research/analyze-standard.js');
+const { pointsTo100 } = shared;
 const sharp = (await import('sharp')).default;
 
 const requests: Array<TextRequest<unknown>> = [];
@@ -103,12 +103,15 @@ function answerWith(templates: unknown[], maxes?: number[]): unknown {
     summary: 'Cả hai ảnh đều dùng một khuôn mặt lớn và hai chữ vàng.',
     criteria: shared.RUBRIC_V1.map((c, i) => ({
       id: c.id,
+      label: c.label,
+      fixAgent: 'none',
       max: maxes?.[i] ?? c.max,
       guidance: `Xem ${c.id} theo chủ đề phục chế xe.`,
       high: `Đủ điểm khi ${c.id} rõ ngay ở cỡ điện thoại.`,
       low: `Điểm thấp khi ${c.id} lẫn vào nền.`,
       reason: `Ảnh 0 làm ${c.id} rất rõ.`,
     })),
+    removed: [],
     templates,
   };
 }
@@ -146,7 +149,8 @@ test('points always add up to 100 and keep the proportions', () => {
   assert.equal(pointsTo100([40, 40, 30, 20, 20, 20, 20, 10]).reduce((a, b) => a + b, 0), 100);
   assert.deepEqual(pointsTo100([1, 1, 1]), [34, 33, 33]);
   assert.equal(pointsTo100([0, 0, 0, 0, 0, 0, 0, 0]).reduce((a, b) => a + b, 0), 100);
-  assert.deepEqual(pointsTo100([-5, Number.NaN, 10, 10]), [0, 0, 50, 50]);
+  assert.deepEqual(pointsTo100([-5, Number.NaN, 10, 10]), [1, 1, 49, 49], 'no criterion is left without points');
+  assert.deepEqual(pointsTo100([97, 1, 1, 0.2]), [97, 1, 1, 1]);
 });
 
 test('a topic without thumbnails cannot be analyzed', async () => {
@@ -303,9 +307,65 @@ test('a second analysis is told the templates the topic has, and repeats none; a
 
 test('criteria that match the current ones are not proposed again', async () => {
   const now = await standardOf(topic.id);
-  analysisAnswer = { summary: 'Không có gì cần đổi.', criteria: now.criteria.map((c) => ({ id: c.id, max: c.max, guidance: c.guidance, high: c.high, low: c.low, reason: 'Giữ nguyên.' })), templates: [] };
+  analysisAnswer = { summary: 'Không có gì cần đổi.', criteria: now.criteria.map((c) => ({ id: c.id, label: c.label, fixAgent: 'none', max: c.max, guidance: c.guidance, high: c.high, low: c.low, reason: 'Giữ nguyên.' })), removed: [], templates: [] };
   const same = await analyze(topic.id);
   assert.equal(same.status, 'done');
   assert.equal(same.criteria, null);
   assert.equal((await call('POST', `/standard-analyses/${same.id}/criteria-decision`, { decision: 'kept' })).status, 400);
+});
+
+test('the agent may drop a criterion with a reason, add a ready-made one and write one of its own; keeping saves that list', async () => {
+  const now = await standardOf(topic.id);
+  const stays = now.criteria.filter((c) => c.id !== 'face_emotion');
+  const line = (id: string, label: string, max: number, fixAgent: string) => ({ id, label, fixAgent, max, guidance: `Xem ${label}.`, high: `Đủ điểm: ${label}.`, low: `Điểm thấp: ${label}.`, reason: `Vì ${label}.` });
+  analysisAnswer = {
+    summary: 'Không ảnh nào có mặt người; cả hai đều khoe chiếc xe gỉ.',
+    criteria: [
+      ...stays.map((c) => ({ id: c.id, label: 'A new name the agent may not give', fixAgent: 'text', max: c.max, guidance: c.guidance, high: c.high, low: c.low, reason: 'Giữ.' })),
+      line('object_clear', 'ignored for a ready-made criterion', 10, 'none'),
+      line('new_1', 'Rust reads as real', 10, 'color'),
+      line('new_2', 'technical', 5, 'none'),
+      line('new_3', '', 5, 'none'),
+    ],
+    removed: [{ id: 'face_emotion', reason: 'Không ảnh nào có mặt người.' }],
+    templates: [],
+  };
+  const done = await analyze(topic.id);
+  assert.equal(done.status, 'done', done.errorMessage ?? '');
+  assert.ok(requests[0]?.prompt.includes('- object_clear: Product or object is clear.'), 'the agent is offered the ready-made criteria the topic does not use');
+  assert.ok(!requests[0]?.prompt.includes('- focal_point: One clear focal point.'), 'and not the ones it already has');
+  const proposal = done.criteria ?? [];
+  assert.deepEqual(proposal.slice(0, stays.length).map((c) => [c.id, c.label, c.fixAgent]), stays.map((c) => [c.id, c.label, c.fixAgent]), 'kept criteria keep their name and fix agent');
+  const ready = proposal.find((c) => c.id === 'object_clear');
+  assert.equal(ready?.label, 'Product or object is clear');
+  assert.equal(ready?.fixAgent, 'layout');
+  const own = proposal.find((c) => c.label === 'Rust reads as real');
+  assert.ok(own?.id.startsWith('custom_'), 'a criterion of its own gets a custom id');
+  assert.equal(own?.fixAgent, 'color');
+  assert.equal(proposal.length, stays.length + 2, 'a duplicate name and an empty name are dropped');
+  assert.equal(proposal.reduce((sum, c) => sum + c.max, 0), 100);
+  assert.ok(proposal.every((c) => c.max >= 1));
+  assert.deepEqual(done.removedCriteria, [{ id: 'face_emotion', label: 'Face and emotion', reason: 'Không ảnh nào có mặt người.' }]);
+  assert.equal((await standardOf(topic.id)).version, now.version, 'nothing changes before the user decides');
+
+  assert.equal((await call('POST', `/standard-analyses/${done.id}/criteria-decision`, { decision: 'kept' })).status, 200);
+  const after = await standardOf(topic.id);
+  assert.equal(after.version, now.version + 1);
+  assert.equal(after.versionOrigin, 'agent');
+  assert.deepEqual(after.criteria.map((c) => c.id), proposal.map((c) => c.id));
+  assert.ok(!after.criteria.some((c) => c.id === 'face_emotion'));
+  assert.equal(after.criteria.find((c) => c.id === own?.id)?.label, 'Rust reads as real');
+});
+
+test('a current criterion that is neither returned nor named as removed fails the analysis; too few criteria too', async () => {
+  const now = await standardOf(topic.id);
+  const all = now.criteria.map((c) => ({ id: c.id, label: c.label, fixAgent: 'none', max: c.max, guidance: c.guidance, high: c.high, low: c.low, reason: 'Giữ.' }));
+  analysisAnswer = { summary: 'x', criteria: all.slice(1), removed: [], templates: [] };
+  const silent = await analyze(topic.id);
+  assert.equal(silent.status, 'failed');
+  assert.match(silent.errorMessage ?? '', /thiếu tiêu chí/);
+  analysisAnswer = { summary: 'x', criteria: all.slice(0, 2), removed: all.slice(2).map((c) => ({ id: c.id, reason: 'Bỏ.' })), templates: [] };
+  const few = await analyze(topic.id);
+  assert.equal(few.status, 'failed');
+  assert.match(few.errorMessage ?? '', /ít hơn 3 tiêu chí/);
 });

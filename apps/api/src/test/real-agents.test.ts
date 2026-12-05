@@ -479,6 +479,15 @@ test('image: draws a new picture as one image layer; an object is cut out; keepi
   assert.equal(removed.status, 200);
 });
 
+test('the Image agent turns real with a fal.ai key and real Claude agents, without being listed', async () => {
+  const { effectiveRealAgents } = await import('../modules/agents/registry.js');
+  const base = { realAgents: ['brief', 'text'] as const, hasLocalCutout: false };
+  assert.ok(effectiveRealAgents({ ...base, realAgents: [...base.realAgents], hasFalKey: true }).includes('image'));
+  assert.ok(!effectiveRealAgents({ ...base, realAgents: [...base.realAgents], hasFalKey: false }).includes('image'), 'no key: simulated');
+  assert.ok(!effectiveRealAgents({ realAgents: [], hasLocalCutout: false, hasFalKey: true }).includes('image'), 'no Claude agent to write the prompt: simulated');
+  assert.ok(effectiveRealAgents({ realAgents: [], hasLocalCutout: true, hasFalKey: false }).includes('cutout'));
+});
+
 test('chat: asking to draw something goes to the Image agent', async () => {
   const router = await import('../modules/agents/chat-router.js');
   assert.equal(await router.keywordRouter('vẽ thêm một con chó'), 'image');

@@ -62,10 +62,22 @@ export function pickAgents(realAgents: readonly RealAgentChoice[]): Record<Activ
   return picked;
 }
 
+/**
+ * REAL_AGENTS plus the agents that turn real by themselves: cut-outs when a cut-out program
+ * is on this machine, and the Image agent when there is a fal.ai key and the Claude agents are
+ * real (it needs both), so turning it on needs no change to REAL_AGENTS.
+ */
+export function effectiveRealAgents(settings: { realAgents: readonly RealAgentChoice[]; hasLocalCutout: boolean; hasFalKey: boolean }): RealAgentChoice[] {
+  const agents = [...settings.realAgents];
+  if (settings.hasLocalCutout && !agents.includes('cutout')) agents.push('cutout');
+  const hasClaudeAgent = agents.some((a) => a !== 'cutout' && a !== 'image');
+  if (settings.hasFalKey && hasClaudeAgent && !agents.includes('image')) agents.push('image');
+  return agents;
+}
+
 /** Every agent behind the same AgentHandler interface, chosen once at start-up. */
 export const AGENTS: Record<ActiveAgentId, AnyAgentHandler> = pickAgents(
-  // A cut-out program on this machine makes cut-outs real without any setting.
-  findLocalCutout(env.CUTOUT_COMMAND) && !env.REAL_AGENTS.includes('cutout') ? [...env.REAL_AGENTS, 'cutout'] : env.REAL_AGENTS,
+  effectiveRealAgents({ realAgents: env.REAL_AGENTS, hasLocalCutout: Boolean(findLocalCutout(env.CUTOUT_COMMAND)), hasFalKey: Boolean(env.FAL_KEY) }),
 );
 
 /** The handler for an agent id read from a request or a stored run; retired agents no longer run. */

@@ -10,11 +10,23 @@ const CLAUDE_AGENTS: readonly RealAgentChoice[] = ['brief', 'research', 'idea', 
 /** An empty value in .env means "not set". */
 const optionalText = z.preprocess((v) => (v === '' ? undefined : v), z.string().min(1).optional());
 
+function isRealAgentChoice(name: string): name is RealAgentChoice {
+  return (REAL_AGENT_CHOICES as readonly string[]).includes(name);
+}
+
+/**
+ * Names this version does not know are skipped with a warning, not refused: a .env written
+ * for a newer version must not stop an older one from starting (an update rolled back).
+ */
 const realAgentsSchema = z
   .string()
   .default('')
-  .transform((v) => v.split(',').map((s) => s.trim()).filter(Boolean))
-  .pipe(z.array(z.enum(REAL_AGENT_CHOICES)));
+  .transform((v) => {
+    const names = v.split(',').map((s) => s.trim()).filter(Boolean);
+    const unknown = names.filter((n) => !isRealAgentChoice(n));
+    if (unknown.length > 0) console.warn(`REAL_AGENTS: skipped unknown agents ${unknown.join(', ')}`);
+    return names.filter(isRealAgentChoice);
+  });
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),

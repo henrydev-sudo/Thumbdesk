@@ -123,9 +123,8 @@ ensure_gateway_token() {
 # Defaults that earlier versions of this script wrote. A .env still on one of them is the
 # installer's choice, not the user's, so it moves to the current default; any other value
 # was set by hand and is left alone.
-# image stays simulated until FAL_KEY is set, so it is safe to name here.
-CURRENT_REAL_AGENTS="brief,research,idea,layout,text,retouch,color,critic,coach,chat,image"
-OLD_REAL_AGENTS="brief,idea,layout,text,retouch,color,critic,chat brief,research,idea,layout,text,retouch,color,critic,chat brief,research,idea,layout,text,retouch,color,critic,coach,chat"
+CURRENT_REAL_AGENTS="brief,research,idea,layout,text,retouch,color,critic,coach,chat"
+OLD_REAL_AGENTS="brief,idea,layout,text,retouch,color,critic,chat brief,research,idea,layout,text,retouch,color,critic,chat"
 ensure_default_agents() {
   [ -f "$ROOT/.env" ] || return 0
   local now old found=""
@@ -138,7 +137,7 @@ ensure_default_agents() {
   # Written back in place so the file keeps its owner and mode.
   cat "$ROOT/.env.new" > "$ROOT/.env"
   rm -f "$ROOT/.env.new"
-  log "turned on the agents added since this install (Research scores references, Coach proposes lessons, Image draws pictures once FAL_KEY is set)"
+  log "turned on the agents added since this install (Research scores references, Coach proposes lessons)"
 }
 
 # Claude Code answers the agents (signed in with the user's Claude account, no API key).

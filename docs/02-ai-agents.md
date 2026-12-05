@@ -116,7 +116,7 @@ giả bằng agent thật mà không đổi giao diện.
 - Mở bằng thẻ Image trong cột AI team (nút Run mở ô "Draw a new picture": mô tả, chọn
   Background, Object hoặc Let AI decide) hoặc bằng ô chat ("vẽ …", "tạo ảnh …").
   Không có mô tả thì lần chạy lỗi với câu hướng dẫn. Không thuộc "Run the whole team".
-- Bản thật (`image` trong `REAL_AGENTS` và có `FAL_KEY`): mô hình chữ đọc mô tả tiếng Việt,
+- Bản thật (có `FAL_KEY`, và `image` trong `REAL_AGENTS` hoặc bất kỳ agent Claude nào đang thật; `REAL_AGENTS` bỏ qua tên không biết thay vì dừng máy chủ): mô hình chữ đọc mô tả tiếng Việt,
   ảnh thiết kế hiện tại và phần mở đầu của dự án, viết prompt tiếng Anh (cấm chữ, logo,
   người thật nhận ra được). Mô hình vẽ trên fal.ai (`FAL_IMAGE_MODEL`, mặc định
   `fal-ai/flux/dev`) vẽ ảnh nền đúng 1280 × 720, hoặc vật 1024 × 1024 trên nền xám trơn rồi

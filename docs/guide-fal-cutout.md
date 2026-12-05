@@ -87,9 +87,8 @@ model".
 Cùng key fal.ai này bật luôn Image agent ở màn Design: bạn mô tả ảnh cần có (ảnh nền, hoặc
 một vật, người, con vật), agent vẽ ảnh mới và đưa ra một layer để bạn Keep hoặc Discard.
 
-1. Kiểm tra dòng `REAL_AGENTS` trong `.env` có chữ `image`. Bản cài mới đã có sẵn; bản cài cũ
-   đang để danh sách mặc định cũng được thêm tự động khi ThumbDesk tự cập nhật. Nếu bạn đã
-   tự sửa dòng này, thêm `,image` vào cuối.
+1. Không cần sửa `REAL_AGENTS`: khi có `FAL_KEY` và các agent Claude đang chạy thật (mặc
+   định của bản cài), Image agent tự chạy thật.
 2. Để nguyên `FAL_IMAGE_MODEL=fal-ai/flux/dev` (mô hình FLUX trên fal.ai). Mỗi ảnh vẽ tốn
    tiền theo bảng giá trên trang mô hình đó; vẽ một vật còn tốn thêm một lượt tách nền. Xem
    giá trước khi dùng nhiều.

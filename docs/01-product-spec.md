@@ -101,9 +101,26 @@ Bố cục từ trái sang phải:
 
 - **Thanh công cụ dọc (48 px):** Move, Select area, Lasso, Crop, Brush, Eraser, Retouch,
   Pen, Shape, Text, Color picker, Zoom. Công cụ đang chọn có viền màu nhấn. Dải ngang phía
-  trên hiện tên công cụ và một dòng hướng dẫn tiếng Việt.
+  trên hiện tên công cụ và một dòng hướng dẫn tiếng Việt, cùng các nút riêng của công cụ đó.
+  Lasso, Brush, Eraser, Retouch và Pen chưa làm, hiện mờ với nhãn "Coming later".
+  - **Select area:** kéo để khoanh một vùng chữ nhật (khung nét đứt). "Adjust this area"
+    thêm một layer chỉnh sáng và màu chỉ tác động trong vùng đó; chỉnh bằng bốn thanh trượt
+    Brightness, Contrast, Saturation, Hue ở cột Layers. Layer này nằm trên cùng nên đổi mọi
+    thứ đang thấy trong vùng; kéo nó xuống dưới một layer để layer đó không bị đổi. Khi đang
+    chọn một layer chỉnh vùng, "Move adjustment here" dời nó sang vùng vừa khoanh.
+  - **Shape:** chọn Arrow, Frame, Circle hoặc Box và một màu, rồi kéo trên ảnh để vẽ. Mũi tên
+    chạy từ điểm bắt đầu kéo tới điểm thả. Giữ Shift để vẽ hình vuông, tròn đều, hoặc mũi
+    tên theo bước 45°. Hình là một layer của người dùng: di chuyển, xoay, kéo tay nắm để đổi
+    cỡ (viền giữ nguyên độ dày), đổi màu nền, màu và độ dày viền ở cột Layers.
+  - **Color picker:** bấm vào ảnh để lấy màu của điểm đó. Màu vừa lấy hiện trên dải ngang;
+    "Use as fill" (với chữ là "Use as text color") hoặc "Use as outline" áp màu cho layer
+    chữ hoặc hình đang chọn, và màu đó cũng thành màu vẽ hình tiếp theo.
+  - Layer hình và layer chỉnh màu xoá được bằng nút "Delete layer" hoặc phím Delete. Ảnh và
+    chữ thì ẩn bằng nút mắt, không xoá.
+  - Mỗi thao tác trên là một dòng lịch sử ghi người dùng làm; layer vẽ tay luôn ghi nguồn
+    gốc "You", máy chủ bỏ qua nguồn gốc do trình duyệt gửi lên.
 - **Vùng làm việc (nền xám #222222):** canvas 1280 × 720, thu nhỏ vừa khung. Layer đang
-  chọn có khung và 4 tay nắm. Bên dưới là dải "AI options" gồm ba phương án A, B, C để
+  chọn có khung và 4 tay nắm (layer hình có 8 tay nắm để đổi riêng chiều rộng, chiều cao). Bên dưới là dải "AI options" gồm ba phương án A, B, C để
   chuyển qua lại, và một ô xem trước cỡ điện thoại cập nhật trực tiếp.
 - **Cột Layers và History (250 px):** danh sách layer có nút mắt để ẩn hiện, bấm tên để
   chọn; mỗi layer ghi nguồn gốc (You, AI cut-out, Your photo). Phía dưới là lịch sử, bước

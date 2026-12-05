@@ -53,13 +53,14 @@ function entryFor(layer: Layer, input: PsdPlanInput): PsdPlanEntry[] {
     const out: PsdPlanEntry[] = [];
     const hasHueSat = layer.hue !== 0 || layer.saturation !== 0;
     const hasBc = layer.brightness !== 0 || layer.contrast !== 0 || !hasHueSat;
+    const where = layer.region ? ', chỉ trong vùng đã khoanh (mask)' : '';
     if (hasBc) {
       out.push({
         ...common,
         key: `${layer.id}:bc`,
         psdName: `${layer.name} [${psdLabel}]`,
         title: layer.name,
-        note: 'Layer chỉnh độ sáng và tương phản, tắt bật được',
+        note: `Layer chỉnh độ sáng và tương phản, tắt bật được${where}`,
         render: { type: 'adjustment', layerId: layer.id, adjustment: 'brightness/contrast' },
       });
     }
@@ -69,7 +70,7 @@ function entryFor(layer: Layer, input: PsdPlanInput): PsdPlanEntry[] {
         key: `${layer.id}:hs`,
         psdName: `${layer.name} (hue) [${psdLabel}]`,
         title: `${layer.name} (hue)`,
-        note: 'Layer chỉnh tông màu và độ bão hoà, tắt bật được',
+        note: `Layer chỉnh tông màu và độ bão hoà, tắt bật được${where}`,
         render: { type: 'adjustment', layerId: layer.id, adjustment: 'hue/saturation' },
       });
     }
@@ -87,6 +88,18 @@ function entryFor(layer: Layer, input: PsdPlanInput): PsdPlanEntry[] {
           ? `Layer chữ còn sửa được · font ${layer.fontFamily}${layer.strokeWidth ? ', viền' : ''}${layer.shadow ? ', bóng' : ''}`
           : 'Chữ đã chuyển thành ảnh, không sửa được',
         render: { type: 'layer', layerId: layer.id, asText: editable, separateMask: false },
+      },
+    ];
+  }
+  if (layer.kind === 'shape') {
+    return [
+      {
+        ...common,
+        key: layer.id,
+        psdName: `${layer.name} [${psdLabel}]`,
+        title: layer.name,
+        note: 'Hình vẽ đã chuyển thành ảnh, đổi cỡ và di chuyển được',
+        render: { type: 'layer', layerId: layer.id, asText: false, separateMask: false },
       },
     ];
   }

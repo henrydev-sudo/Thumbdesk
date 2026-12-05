@@ -1,11 +1,12 @@
-import { CANVAS_HEIGHT, CANVAS_WIDTH, type DesignDocument, type Layer, type Transform } from '@thumbdesk/shared';
+import { CANVAS_HEIGHT, CANVAS_WIDTH, type DesignDocument, type Layer, type Region, type Transform } from '@thumbdesk/shared';
 import type Konva from 'konva';
 import { Eye } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Layer as KonvaLayer, Rect, Stage, Transformer } from 'react-konva';
 import type { Assets } from '@/canvas/assets';
 import { layerBox, renderDocument } from '@/canvas/render';
-import type { ToolId } from './tools';
+import type { DragLine, Point } from './shape-presets';
+import { DRAWING_TOOLS, type ToolId } from './tools';
 
 export type CropRect = { x: number; y: number; width: number; height: number };
 
@@ -24,9 +25,16 @@ function isInteractive(layer: Layer, tool: ToolId): boolean {
   return tool === 'move';
 }
 
+const CORNER_ANCHORS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
+const ALL_ANCHORS = [...CORNER_ANCHORS, 'top-center', 'middle-left', 'middle-right', 'bottom-center'];
+
+const hex = (v: number) => v.toString(16).padStart(2, '0');
+
 /**
  * The editor surface. The design is drawn by the shared Canvas2D renderer; Konva sits on
- * top only for picking, the selection frame with four handles, rotation and the crop frame.
+ * top only for picking, the selection frame with its handles, rotation, the crop frame and
+ * the dashed outline of a selected area. Drags of the drawing tools and colour picks are
+ * reported to the page, which decides what they change.
  */
 export function EditorCanvas({
   document: doc,
@@ -42,6 +50,10 @@ export function EditorCanvas({
   onZoom,
   onEditText,
   previewLabel,
+  area,
+  onDrag,
+  onDragEnd,
+  onPickColor,
 }: {
   document: DesignDocument;
   assets: Assets;
@@ -56,6 +68,13 @@ export function EditorCanvas({
   onZoom: (direction: 1 | -1) => void;
   onEditText: (layerId: string) => void;
   previewLabel: string | null;
+  /** Dashed outline to show: the area being selected, or the area of the selected adjustment. */
+  area: Region | null;
+  /** Select area and Shape tools: the drag so far, then null when the button is released. */
+  onDrag: (drag: DragLine | null) => void;
+  onDragEnd: (drag: DragLine) => void;
+  /** Color picker tool: the colour under the pointer; `isPicked` when the user clicked. */
+  onPickColor: (color: string, isPicked: boolean) => void;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -64,6 +83,9 @@ export function EditorCanvas({
   const cropNode = useRef<Konva.Rect>(null);
   const stage = useRef<Konva.Stage>(null);
   const [fit, setFit] = useState(MAX_FIT_WIDTH);
+  const dragging = useRef<DragLine | null>(null);
+  const dragHandlers = useRef({ onDrag, onDragEnd });
+  dragHandlers.current = { onDrag, onDragEnd };
 
   useLayoutEffect(() => {
     const el = container.current;
@@ -102,7 +124,8 @@ export function EditorCanvas({
   useEffect(() => {
     const tr = transformer.current;
     if (!tr) return;
-    const node = showFrame && selectedId ? stage.current?.findOne(`#${CSS.escape(selectedId)}`) : undefined;
+    // Matched by a function: layer ids are UUIDs that start with a digit, which a '#id' selector never matches.
+    const node = showFrame && selectedId ? stage.current?.findOne((n: Konva.Node) => n.id() === selectedId) : undefined;
     tr.nodes(node ? [node] : []);
     tr.getLayer()?.batchDraw();
   }, [showFrame, selectedId, doc, width]);
@@ -113,6 +136,42 @@ export function EditorCanvas({
     tr.nodes(tool === 'crop' && cropNode.current ? [cropNode.current] : []);
     tr.getLayer()?.batchDraw();
   }, [tool, crop]);
+
+  // A drag ends wherever the button is released, also outside the canvas.
+  useEffect(() => {
+    const finish = () => {
+      const drag = dragging.current;
+      if (!drag) return;
+      dragging.current = null;
+      dragHandlers.current.onDragEnd(drag);
+      dragHandlers.current.onDrag(null);
+    };
+    window.addEventListener('mouseup', finish);
+    return () => window.removeEventListener('mouseup', finish);
+  }, []);
+
+  /** The pointer in design units, kept on the canvas. */
+  const pointer = (): Point | null => {
+    const p = stage.current?.getPointerPosition();
+    if (!p) return null;
+    return { x: Math.min(CANVAS_WIDTH, Math.max(0, p.x / scale)), y: Math.min(CANVAS_HEIGHT, Math.max(0, p.y / scale)) };
+  };
+
+  /** The colour of the drawn design under the pointer. The selection frame is not part of it. */
+  const sample = (): string | null => {
+    const el = canvas.current;
+    const p = stage.current?.getPointerPosition();
+    const ctx = el?.getContext('2d', { willReadFrequently: true });
+    if (!el || !p || !ctx || width === 0) return null;
+    const ratio = el.width / width;
+    const x = Math.min(el.width - 1, Math.max(0, Math.floor(p.x * ratio)));
+    const y = Math.min(el.height - 1, Math.max(0, Math.floor(p.y * ratio)));
+    const [r = 0, g = 0, b = 0] = ctx.getImageData(x, y, 1, 1).data;
+    return `#${hex(r)}${hex(g)}${hex(b)}`;
+  };
+
+  const isDrawingTool = DRAWING_TOOLS.includes(tool);
+  const isShape = selected?.kind === 'shape';
 
   const readTransform = (node: Konva.Node): Transform => ({ x: node.x(), y: node.y(), scaleX: node.scaleX(), scaleY: node.scaleY(), rotation: node.rotation() });
 
@@ -131,13 +190,36 @@ export function EditorCanvas({
             scaleX={scale}
             scaleY={scale}
             className="absolute inset-0"
-            style={{ cursor: tool === 'zoom' ? 'zoom-in' : undefined }}
+            style={{ cursor: tool === 'zoom' ? 'zoom-in' : isDrawingTool || tool === 'picker' ? 'crosshair' : undefined }}
             onMouseDown={(e) => {
               if (tool === 'zoom') {
                 onZoom(e.evt.altKey ? -1 : 1);
                 return;
               }
+              if (isDrawingTool) {
+                const p = pointer();
+                if (!p || e.evt.button !== 0) return;
+                dragging.current = { from: p, to: p, isConstrained: e.evt.shiftKey };
+                onDrag(dragging.current);
+                return;
+              }
+              if (tool === 'picker') {
+                const color = sample();
+                if (color) onPickColor(color, true);
+                return;
+              }
               if (e.target === e.target.getStage() && tool !== 'crop') onSelect(null);
+            }}
+            onMouseMove={(e) => {
+              if (dragging.current) {
+                const p = pointer();
+                if (!p) return;
+                dragging.current = { ...dragging.current, to: p, isConstrained: e.evt.shiftKey };
+                onDrag(dragging.current);
+              } else if (tool === 'picker') {
+                const color = sample();
+                if (color) onPickColor(color, false);
+              }
             }}
           >
             <KonvaLayer listening={!isPreview}>
@@ -170,8 +252,8 @@ export function EditorCanvas({
               })}
               <Transformer
                 ref={transformer}
-                keepRatio
-                enabledAnchors={canTransform ? ['top-left', 'top-right', 'bottom-left', 'bottom-right'] : []}
+                keepRatio={!isShape}
+                enabledAnchors={canTransform ? (isShape ? ALL_ANCHORS : CORNER_ANCHORS) : []}
                 rotateEnabled={canTransform}
                 borderStroke="#E040C8"
                 borderStrokeWidth={1.5}
@@ -185,6 +267,12 @@ export function EditorCanvas({
                 boundBoxFunc={(oldBox, newBox) => (Math.abs(newBox.width) < 8 || Math.abs(newBox.height) < 8 ? oldBox : newBox)}
               />
             </KonvaLayer>
+            {area && tool !== 'crop' && (
+              <KonvaLayer listening={false}>
+                <Rect x={area.x} y={area.y} width={area.width} height={area.height} stroke="rgba(15,20,25,0.85)" strokeWidth={3 / scale} />
+                <Rect x={area.x} y={area.y} width={area.width} height={area.height} stroke="#E8ECF1" strokeWidth={1 / scale} dash={[6 / scale, 4 / scale]} />
+              </KonvaLayer>
+            )}
             {tool === 'crop' && crop && (
               <KonvaLayer>
                 <Rect x={0} y={0} width={CANVAS_WIDTH} height={crop.y} fill="rgba(0,0,0,0.55)" listening={false} />

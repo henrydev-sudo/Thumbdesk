@@ -53,6 +53,8 @@ Từ trên xuống, đúng thứ tự trong `DesignDocument`:
 | Layer trong PSD | Loại | Nguồn gốc ghi trong tên layer |
 |---|---|---|
 | `Text · It runs` | Chữ, sửa được | `[You · AI resized]` |
+| `Shape · arrow` | Hình vẽ, đã chuyển thành ảnh | `[Henry]` |
+| `Adjustment · area` | Layer chỉnh màu có mask theo vùng đã khoanh | `[Henry]` |
 | `Adjustment · light and color` | Layer chỉnh màu | `[AI · approved by Henry]` |
 | `Character · mechanic` | Ảnh + mask | `[Your photo IMG_2041 · AI cut-out]` |
 | `Props · pickup truck` | Ảnh | `[Your photo IMG_2038]` |
@@ -95,6 +97,11 @@ Xong thì gửi file lên máy chủ; máy chủ tính sha256, lưu, rồi đón
 ở bảng mục 4, mở bằng Photoshop bản hiện hành, kiểm tra theo mục 7. Nếu layer chỉnh màu
 không ghi được đúng, phương án lùi là xuất nó thành layer ảnh thường, tên
 `Adjustment (baked)`.
+
+Hình vẽ (mũi tên, khung, vòng tròn, hộp) được ghi thành layer ảnh thường, không phải shape
+vector: trong Photoshop di chuyển và đổi cỡ được, không sửa lại được nét. Layer chỉnh màu
+theo vùng được ghi kèm layer mask: trắng trong vùng đã khoanh, đen ở ngoài. Đã đọc lại file
+bằng `ag-psd` và thấy đủ mask; chưa mở thử bằng Photoshop.
 
 ## 6. Lịch sử và manifest
 

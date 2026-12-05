@@ -109,6 +109,11 @@ it. The approval threshold stays 75 for every topic.
   the exported `thumbnail.png`, and each layer's pixels in the PSD, so they cannot drift.
 - Manual edits are queued in the browser and saved one at a time against the server's
   document version; each save appends one `design_events` row (hash-chained).
+- Design tools that draw: Shape adds a `shape` layer (arrow, frame, circle, box), Select
+  area adds an adjustment layer limited to a rectangle, Color picker samples the drawn
+  canvas. Each is a normal patch, so it is one history row with the user as the maker; the
+  server renderer and the PSD writer draw the same layers (shapes as pixels, an area
+  adjustment with a layer mask).
 - Agents return proposals. The canvas shows a labelled preview; Keep or Discard is logged.
 - The approval gate (score ≥ 75) is enforced by the API on approve; export is refused unless
   the approved version is still the current one.

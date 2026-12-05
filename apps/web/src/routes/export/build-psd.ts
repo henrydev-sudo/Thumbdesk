@@ -2,10 +2,12 @@ import {
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
   findLayer,
+  regionPixels,
   type AdjustmentLayer,
   type DesignDocument,
   type OptionLabel,
   type PsdPlanEntry,
+  type Region,
   type SourceImage,
   type TextLayer,
 } from '@thumbdesk/shared';
@@ -89,6 +91,16 @@ function adjustmentData(layer: AdjustmentLayer, which: 'brightness/contrast' | '
   return { type: 'hue/saturation', master: { hue: layer.hue, saturation: layer.saturation, lightness: 0 } };
 }
 
+/** White inside the region, black (hidden) everywhere else: the adjustment only acts in the region. */
+function regionMask(region: Region): NonNullable<PsdLayer['mask']> {
+  const onCanvas = regionPixels(region, 1, CANVAS_WIDTH, CANVAS_HEIGHT);
+  // A region that is off the canvas becomes one black pixel: the adjustment acts nowhere.
+  const area = onCanvas ?? { left: 0, top: 0, width: 1, height: 1 };
+  const data = new Uint8ClampedArray(area.width * area.height * 4).fill(255);
+  if (!onCanvas) data.fill(0, 0, 3);
+  return { left: area.left, top: area.top, right: area.left + area.width, bottom: area.top + area.height, defaultColor: 0, imageData: { width: area.width, height: area.height, data } };
+}
+
 export type PsdSources = {
   document: DesignDocument;
   assets: Assets;
@@ -120,7 +132,9 @@ function toPsdLayer(entry: PsdPlanEntry, src: PsdSources): PsdLayer {
   const layer = findLayer(src.document, r.layerId);
   if (!layer) return base;
   const opacity = layer.opacity;
-  if (r.type === 'adjustment' && layer.kind === 'adjustment') return { ...base, opacity, adjustment: adjustmentData(layer, r.adjustment) };
+  if (r.type === 'adjustment' && layer.kind === 'adjustment') {
+    return { ...base, opacity, adjustment: adjustmentData(layer, r.adjustment), ...(layer.region ? { mask: regionMask(layer.region) } : {}) };
+  }
   if (r.type !== 'layer') return base;
   if (layer.kind === 'text') {
     if (r.asText) {
@@ -129,6 +143,7 @@ function toPsdLayer(entry: PsdPlanEntry, src: PsdSources): PsdLayer {
     }
     return { ...base, opacity, ...pixelLayer(renderLayerPixels(layer, src.assets, { applyMask: false, textEffects: true })) };
   }
+  if (layer.kind === 'shape') return { ...base, opacity, ...pixelLayer(renderLayerPixels(layer, src.assets, { applyMask: false, textEffects: true })) };
   if (layer.kind === 'image') {
     const pixels = renderLayerPixels(layer, src.assets, { applyMask: !r.separateMask, textEffects: true });
     const out: PsdLayer = { ...base, opacity, ...pixelLayer(pixels) };

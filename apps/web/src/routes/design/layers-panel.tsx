@@ -1,5 +1,5 @@
 import { provenanceLabel, provenanceTone, type DesignDocument, type DocumentPatch, type Layer, type ProvenanceContext } from '@thumbdesk/shared';
-import { ChevronDown, ChevronUp, Eye, EyeOff, Image as ImageIcon, Lock, LockOpen, SlidersHorizontal, Type } from 'lucide-react';
+import { ChevronDown, ChevronUp, Eye, EyeOff, Image as ImageIcon, Lock, LockOpen, Shapes, SlidersHorizontal, Type } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { Dot } from '@/components/ui/status';
 import { TONE } from '@/components/provenance';
@@ -8,6 +8,7 @@ function KindIcon({ layer }: { layer: Layer }) {
   const cls = 'h-3.5 w-3.5 shrink-0 text-text-3';
   if (layer.kind === 'text') return <Type className={cls} aria-hidden />;
   if (layer.kind === 'adjustment') return <SlidersHorizontal className={cls} aria-hidden />;
+  if (layer.kind === 'shape') return <Shapes className={cls} aria-hidden />;
   return <ImageIcon className={cls} aria-hidden />;
 }
 

@@ -137,9 +137,45 @@ test('a seeded project goes from resources to a verifiable export', async () => 
     patch: [{ op: 'updateLayer', layerId: text.id, changes: { transform: { ...text.transform, x: 90 } } }],
     summary: 'Moved the text',
   });
+  // Tools: a drawn shape and an area adjustment are the user's own layers, whatever the client claims.
+  const base = { isVisible: true, isLocked: false, opacity: 1, transform: { x: 100, y: 80, scaleX: 1, scaleY: 1, rotation: 0 } };
+  const drawn = await call<{ option: import('@thumbdesk/shared').DesignOption; event: { summary: string; actorType: string } }>('POST', `/design-options/${optionB.id}/patches`, {
+    baseVersion: optionB.documentVersion + 1,
+    patch: [
+      {
+        op: 'addLayer',
+        index: 0,
+        layer: { ...base, id: 'shape-1', kind: 'shape', name: 'Shape · arrow', shape: 'arrow', width: 300, height: 90, isFilled: true, fill: '#ff2d2d', strokeColor: '#000000', strokeWidth: 0, provenance: { origin: 'agent', agentId: 'idea' } },
+      },
+      {
+        op: 'addLayer',
+        index: 0,
+        layer: { ...base, id: 'area-1', kind: 'adjustment', name: 'Adjustment · area', brightness: 0, contrast: 0, saturation: 0, hue: 0, region: { x: 200, y: 100, width: 400, height: 300 }, provenance: { origin: 'user' } },
+      },
+    ],
+    summary: 'Drew an arrow',
+  });
+  assert.equal(drawn.status, 200);
+  assert.equal(drawn.json.data.event.actorType, 'user');
+  assert.deepEqual(drawn.json.data.option.document.layers.find((l) => l.id === 'shape-1')?.provenance, { origin: 'user' }, 'a forged agent label on a hand-drawn shape is dropped');
+  const offCanvas = await call('POST', `/design-options/${optionB.id}/patches`, {
+    baseVersion: optionB.documentVersion + 2,
+    patch: [{ op: 'updateLayer', layerId: 'area-1', changes: { region: { x: 1200, y: 0, width: 2000, height: 10 } } }],
+    summary: 'Moved the area',
+  });
+  assert.equal(offCanvas.json.error?.code, 'VALIDATION_FAILED', 'an area wider than the canvas is refused');
+  assert.equal(
+    (await call('POST', `/design-options/${optionB.id}/patches`, { baseVersion: optionB.documentVersion + 2, patch: [{ op: 'updateLayer', layerId: 'shape-1', changes: { fontSize: 40 } }], summary: 'x' })).json.error?.code,
+    'VALIDATION_FAILED',
+    'a text field does not apply to a shape',
+  );
   const color = (await call<{ id: string }>('POST', `/projects/${pid}/agent-runs`, { agentId: 'color', optionId: optionB.id })).json.data;
   await waitIdle(pid);
   assert.equal((await call('POST', `/agent-runs/${color.id}/decision`, { decision: 'kept' })).status, 200);
+  const afterColor = (await call<import('@thumbdesk/shared').DesignOption>('GET', `/design-options/${optionB.id}`)).json.data.document.layers;
+  const areaLayer = afterColor.find((l) => l.id === 'area-1');
+  assert.ok(areaLayer?.kind === 'adjustment' && areaLayer.brightness === 0 && areaLayer.region?.width === 400, 'the Color agent leaves the area adjustment alone');
+  assert.ok(afterColor.some((l) => l.kind === 'adjustment' && !l.region && l.provenance.origin === 'agent'), 'and adds its own whole-canvas layer');
   const layout = (await call<{ id: string }>('POST', `/projects/${pid}/agent-runs`, { agentId: 'layout', optionId: optionB.id })).json.data;
   await waitIdle(pid);
   assert.equal((await call('POST', `/agent-runs/${layout.id}/decision`, { decision: 'discarded' })).status, 200);

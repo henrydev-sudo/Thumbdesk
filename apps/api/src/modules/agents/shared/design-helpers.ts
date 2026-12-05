@@ -49,8 +49,9 @@ export function mainText(doc: DesignDocument): TextLayer | undefined {
   return textLayers(doc)[0];
 }
 
+/** The whole-canvas light and colour layer. Adjustments the user limited to one area are not it. */
 export function adjustment(doc: DesignDocument): AdjustmentLayer | undefined {
-  return doc.layers.find((l): l is AdjustmentLayer => l.kind === 'adjustment');
+  return doc.layers.find((l): l is AdjustmentLayer => l.kind === 'adjustment' && !l.region);
 }
 
 export function characterLayer(doc: DesignDocument): ImageLayer | undefined {

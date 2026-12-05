@@ -1,4 +1,16 @@
-import { adjustPixels, CANVAS_HEIGHT, CANVAS_WIDTH, type AdjustmentLayer, type DesignDocument, type ImageLayer, type Layer, type TextLayer } from '@thumbdesk/shared';
+import {
+  adjustPixels,
+  CANVAS_HEIGHT,
+  CANVAS_WIDTH,
+  regionPixels,
+  shapeGeometry,
+  type AdjustmentLayer,
+  type DesignDocument,
+  type ImageLayer,
+  type Layer,
+  type ShapeLayer,
+  type TextLayer,
+} from '@thumbdesk/shared';
 import type { Assets } from './assets';
 
 /**
@@ -8,7 +20,7 @@ import type { Assets } from './assets';
  * and "thumbnail.png matches the PSD composite" true.
  *
  * Coordinates are design units (1280 × 720). A layer's transform maps its local box
- * (image: natural pixels; text: measured lines) with scale and then rotation around the
+ * (image: natural pixels; text: measured lines; shape: its width × height) with scale and then rotation around the
  * layer's top-left corner, then translation.
  */
 
@@ -59,6 +71,7 @@ export function layerBox(layer: Layer, assets: Assets): LayerBox {
     const width = Math.max(1, ...lines.map((line) => ctx.measureText(line).width)) + (layer.strokeWidth ?? 0) * 2;
     return { width, height: lines.length * layer.fontSize * TEXT_LINE_HEIGHT };
   }
+  if (layer.kind === 'shape') return { width: layer.width, height: layer.height };
   return { width: CANVAS_WIDTH, height: CANVAS_HEIGHT };
 }
 
@@ -169,15 +182,43 @@ function drawTextLayer(ctx: Ctx, layer: TextLayer, scale: number, effects = true
   ctx.restore();
 }
 
+function drawShapeLayer(ctx: Ctx, layer: ShapeLayer, scale: number): void {
+  const { outline, stroke, join } = shapeGeometry(layer);
+  ctx.save();
+  ctx.globalAlpha *= layer.opacity;
+  applyTransform(ctx, layer, scale);
+  ctx.beginPath();
+  if (outline.type === 'rect') ctx.rect(outline.x, outline.y, outline.width, outline.height);
+  else if (outline.type === 'ellipse') ctx.ellipse(outline.cx, outline.cy, outline.rx, outline.ry, 0, 0, Math.PI * 2);
+  else {
+    outline.points.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+    ctx.closePath();
+  }
+  if (layer.isFilled) {
+    ctx.fillStyle = layer.fill;
+    ctx.fill();
+  }
+  if (stroke > 0) {
+    ctx.strokeStyle = layer.strokeColor;
+    ctx.lineWidth = stroke;
+    ctx.lineJoin = join;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 /** Pixel maths for the adjustment layer (shared with the server renderer). */
 export { adjustPixels };
 
-function drawAdjustment(ctx: Ctx, layer: AdjustmentLayer): void {
+/** Changes the pixels already drawn: all of them, or only the layer's region. */
+function drawAdjustment(ctx: Ctx, layer: AdjustmentLayer, scale: number): void {
   const { width, height } = ctx.canvas;
   if (width === 0 || height === 0) return;
-  const pixels = ctx.getImageData(0, 0, width, height);
+  const area = layer.region ? regionPixels(layer.region, scale, width, height) : { left: 0, top: 0, width, height };
+  if (!area) return;
+  const pixels = ctx.getImageData(area.left, area.top, area.width, area.height);
   adjustPixels(pixels.data, layer);
-  ctx.putImageData(pixels, 0, 0);
+  ctx.putImageData(pixels, area.left, area.top);
 }
 
 export type RenderOptions = {
@@ -195,7 +236,8 @@ function drawLayers(ctx: Ctx, layers: Layer[], assets: Assets, opts: Required<Om
     if (!layer || !layer.isVisible) continue;
     if (layer.kind === 'image') drawImageLayer(ctx, layer, assets, opts.scale, { applyMask: opts.applyMasks });
     else if (layer.kind === 'text') drawTextLayer(ctx, layer, opts.scale);
-    else if (layer.kind === 'adjustment') drawAdjustment(ctx, layer);
+    else if (layer.kind === 'shape') drawShapeLayer(ctx, layer, opts.scale);
+    else if (layer.kind === 'adjustment') drawAdjustment(ctx, layer, opts.scale);
     else {
       ctx.save();
       ctx.globalAlpha *= layer.opacity;
@@ -233,12 +275,17 @@ export type LayerPixels = { left: number; top: number; width: number; height: nu
 
 /**
  * One layer alone, in document coordinates, clipped to the canvas and trimmed to its
- * bounds. Used for PSD layers. Text is drawn without stroke and shadow when the PSD keeps
+ * bounds. Used for PSD layers (photos, text and shapes). Text is drawn without stroke and shadow when the PSD keeps
  * them as layer effects, so Photoshop does not draw them twice.
  */
 export function renderLayerPixels(layer: Layer, assets: Assets, opts: { applyMask: boolean; textEffects: boolean }): LayerPixels | null {
   const bounds = layerBounds(layer, assets);
-  const pad = layer.kind === 'text' ? Math.ceil((layer.strokeWidth ?? 0) + (layer.shadow ? Math.abs(layer.shadow.y) + layer.shadow.blur : 0)) : 0;
+  const pad =
+    layer.kind === 'text'
+      ? Math.ceil((layer.strokeWidth ?? 0) + (layer.shadow ? Math.abs(layer.shadow.y) + layer.shadow.blur : 0))
+      : layer.kind === 'shape'
+        ? Math.ceil(layer.strokeWidth * Math.max(Math.abs(layer.transform.scaleX), Math.abs(layer.transform.scaleY)))
+        : 0;
   const left = Math.max(0, Math.floor(bounds.left) - pad);
   const top = Math.max(0, Math.floor(bounds.top) - pad);
   const right = Math.min(CANVAS_WIDTH, Math.ceil(bounds.right) + pad);
@@ -253,6 +300,7 @@ export function renderLayerPixels(layer: Layer, assets: Assets, opts: { applyMas
   const visible = { ...layer, isVisible: true, opacity: 1 } as Layer;
   if (visible.kind === 'image') drawImageLayer(ctx, visible, assets, 1, { applyMask: opts.applyMask });
   else if (visible.kind === 'text') drawTextLayer(ctx, visible, 1, opts.textEffects);
+  else if (visible.kind === 'shape') drawShapeLayer(ctx, visible, 1);
   else return null;
   return { left, top, width, height, data: ctx.getImageData(0, 0, width, height).data };
 }

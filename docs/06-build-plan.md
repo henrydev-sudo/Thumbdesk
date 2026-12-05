@@ -79,8 +79,13 @@ Build the Design screen:
   routing for now, behind a function that can later call a model).
 - Live phone-size preview and the A/B/C option switcher.
 
-The remaining toolbar tools (lasso, brush, eraser, retouch, pen, shape, color picker)
-render as disabled buttons with a tooltip "Coming later". Do not implement them now.
+The remaining toolbar tools (lasso, brush, eraser, retouch, pen) render as disabled buttons
+with a tooltip "Coming later". Do not implement them now.
+
+Added after phase 5, on Henry's request: Select area (an adjustment limited to a dragged
+rectangle), Shape (arrow, frame, circle, box as a `shape` layer) and Color picker (sample
+the canvas, apply to the selected text or shape). They use Konva and the Canvas 2D renderer
+already in place; no new dependency. See `docs/01-product-spec.md` section 4.
 ```
 
 ## Giai đoạn 3 · Màn Evaluate

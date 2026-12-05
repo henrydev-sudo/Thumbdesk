@@ -1,8 +1,14 @@
-import type { DocumentPatch, Layer, LayerChanges, TextLayer } from '@thumbdesk/shared';
+import type { AdjustmentLayer, DocumentPatch, Layer, LayerChanges, ShapeLayer, TextLayer } from '@thumbdesk/shared';
 import { forwardRef, useEffect, useRef, useState } from 'react';
 import { Checkbox, Input, Label } from '@/components/ui/field';
 
-type Props = { layer: Layer; onEdit: (patch: DocumentPatch, summary: string) => void; isReadOnly: boolean };
+type Props = {
+  layer: Layer;
+  onEdit: (patch: DocumentPatch, summary: string) => void;
+  /** Shows a change on the canvas while a slider is dragged, without saving it. Null ends the preview. */
+  onLive: (changes: LayerChanges | null) => void;
+  isReadOnly: boolean;
+};
 
 function NumberField({ id, label, value, min, max, step = 1, onCommit, disabled, suffix }: { id: string; label: string; value: number; min: number; max: number; step?: number; onCommit: (v: number) => void; disabled: boolean; suffix?: string }) {
   const [draft, setDraft] = useState(String(value));
@@ -58,7 +64,114 @@ function ColorField({ id, label, value, onCommit, disabled }: { id: string; labe
   );
 }
 
-const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<Props, 'layer'>>(function TextFields({ layer, onEdit, isReadOnly }, ref) {
+/**
+ * A slider that shows its value on the canvas while it is dragged and saves once, when it
+ * is released (the native change event), so one drag is one history row.
+ */
+function SliderField({ id, label, value, min, max, onLive, onCommit, disabled }: { id: string; label: string; value: number; min: number; max: number; onLive: (v: number | null) => void; onCommit: (v: number) => void; disabled: boolean }) {
+  const [draft, setDraft] = useState(value);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const latest = useRef({ value, onLive, onCommit });
+  latest.current = { value, onLive, onCommit };
+  useEffect(() => setDraft(value), [value]);
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!input) return undefined;
+    const commit = () => {
+      const picked = Number(input.value);
+      latest.current.onLive(null);
+      if (picked !== latest.current.value) latest.current.onCommit(picked);
+    };
+    input.addEventListener('change', commit);
+    return () => input.removeEventListener('change', commit);
+  }, []);
+  return (
+    <div>
+      <Label htmlFor={id} hint={<span className="num">{draft}</span>}>
+        {label}
+      </Label>
+      <input
+        ref={inputRef}
+        id={id}
+        type="range"
+        className="h-5 w-full accent-accent"
+        min={min}
+        max={max}
+        value={draft}
+        disabled={disabled}
+        onChange={(e) => {
+          const v = Number(e.target.value);
+          setDraft(v);
+          onLive(v);
+        }}
+      />
+    </div>
+  );
+}
+
+const ADJUSTMENT_SLIDERS = [
+  { key: 'brightness', label: 'Brightness', min: -100, max: 100 },
+  { key: 'contrast', label: 'Contrast', min: -100, max: 100 },
+  { key: 'saturation', label: 'Saturation', min: -100, max: 100 },
+  { key: 'hue', label: 'Hue', min: -180, max: 180 },
+] as const;
+
+function AdjustmentFields({ layer, onEdit, onLive, isReadOnly }: { layer: AdjustmentLayer } & Omit<Props, 'layer'>) {
+  return (
+    <div className="space-y-1.5">
+      <p className="text-xs text-text-2">
+        {layer.region
+          ? `Chỉ đổi vùng ${Math.round(layer.region.width)} × ${Math.round(layer.region.height)} đang có khung nét đứt. Các layer nằm trên layer này không bị đổi.`
+          : 'Đổi sáng và màu của mọi layer nằm dưới layer này.'}
+      </p>
+      {ADJUSTMENT_SLIDERS.map((s) => (
+        <SliderField
+          key={s.key}
+          id={`adjust-${s.key}`}
+          label={s.label}
+          value={layer[s.key]}
+          min={s.min}
+          max={s.max}
+          disabled={isReadOnly}
+          onLive={(v) => onLive(v === null ? null : { [s.key]: v })}
+          onCommit={(v) => onEdit([{ op: 'updateLayer', layerId: layer.id, changes: { [s.key]: v } }], `Set ${s.label.toLowerCase()} of ${layer.name} to ${v}`)}
+        />
+      ))}
+    </div>
+  );
+}
+
+function ShapeFields({ layer, onEdit, isReadOnly }: { layer: ShapeLayer } & Omit<Props, 'layer' | 'onLive'>) {
+  const change = (changes: LayerChanges, summary: string) => onEdit([{ op: 'updateLayer', layerId: layer.id, changes }], summary);
+  return (
+    <div className="space-y-2">
+      <div className="grid grid-cols-2 gap-2">
+        <NumberField id="shape-width" label="Width" value={Math.round(layer.width)} min={1} max={4000} disabled={isReadOnly} onCommit={(v) => change({ width: v }, `Set ${layer.name} width to ${v}`)} />
+        <NumberField id="shape-height" label="Height" value={Math.round(layer.height)} min={1} max={4000} disabled={isReadOnly} onCommit={(v) => change({ height: v }, `Set ${layer.name} height to ${v}`)} />
+        <ColorField id="shape-fill" label="Fill" value={layer.fill} disabled={isReadOnly} onCommit={(v) => change({ fill: v, isFilled: true }, `Set ${layer.name} fill to ${v}`)} />
+        <ColorField id="shape-stroke-color" label="Outline" value={layer.strokeColor} disabled={isReadOnly} onCommit={(v) => change({ strokeColor: v, strokeWidth: layer.strokeWidth || 8 }, `Set ${layer.name} outline color to ${v}`)} />
+        <NumberField
+          id="shape-stroke-width"
+          label="Outline width"
+          value={layer.strokeWidth}
+          min={layer.isFilled ? 0 : 1}
+          max={80}
+          disabled={isReadOnly}
+          onCommit={(v) => change({ strokeWidth: v }, `Set ${layer.name} outline width to ${v}`)}
+        />
+      </div>
+      <Checkbox
+        label="Filled"
+        checked={layer.isFilled}
+        disabled={isReadOnly}
+        // An unfilled shape with no outline would be invisible, so it gets one.
+        onChange={(on) => change(on ? { isFilled: true } : { isFilled: false, strokeWidth: layer.strokeWidth || 8 }, on ? `Filled ${layer.name}` : `Removed the fill of ${layer.name}`)}
+      />
+    </div>
+  );
+}
+
+const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<Props, 'layer' | 'onLive'>>(function TextFields({ layer, onEdit, isReadOnly }, ref) {
   const [text, setText] = useState(layer.text);
   useEffect(() => setText(layer.text), [layer.text]);
   const change = (changes: LayerChanges, summary: string) => onEdit([{ op: 'updateLayer', layerId: layer.id, changes }], summary);
@@ -107,8 +220,12 @@ const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<P
   );
 });
 
-/** Properties of the selected layer: opacity and position for all; content, size, colours, outline and shadow for text. */
-export const PropertiesPanel = forwardRef<HTMLTextAreaElement, Props>(function PropertiesPanel({ layer, onEdit, isReadOnly }, ref) {
+/**
+ * Properties of the selected layer: opacity for all, position for all but adjustments;
+ * content, size, colours, outline and shadow for text; size, fill and outline for shapes;
+ * light and colour sliders for adjustments.
+ */
+export const PropertiesPanel = forwardRef<HTMLTextAreaElement, Props>(function PropertiesPanel({ layer, onEdit, onLive, isReadOnly }, ref) {
   const t = layer.transform;
   const disabled = isReadOnly || layer.isLocked;
   const setTransform = (changes: Partial<typeof t>, summary: string) => onEdit([{ op: 'updateLayer', layerId: layer.id, changes: { transform: { ...t, ...changes } } }], summary);
@@ -116,6 +233,8 @@ export const PropertiesPanel = forwardRef<HTMLTextAreaElement, Props>(function P
     <div className="space-y-2">
       {layer.isLocked && <p className="text-xs text-text-2">Layer đang khoá. Bạn mở khoá ở danh sách trên để sửa.</p>}
       {layer.kind === 'text' && <TextFields ref={ref} layer={layer} onEdit={onEdit} isReadOnly={disabled} />}
+      {layer.kind === 'shape' && <ShapeFields layer={layer} onEdit={onEdit} isReadOnly={disabled} />}
+      {layer.kind === 'adjustment' && <AdjustmentFields layer={layer} onEdit={onEdit} onLive={onLive} isReadOnly={disabled} />}
       {layer.kind !== 'adjustment' && (
         <div className="grid grid-cols-3 gap-2">
           <NumberField id="pos-x" label="X" value={Math.round(t.x)} min={-5000} max={5000} disabled={disabled} onCommit={(v) => setTransform({ x: v }, `Moved ${layer.name}`)} />

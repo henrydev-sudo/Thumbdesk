@@ -67,9 +67,52 @@ export const textLayerSchema = z.object({
   shadow: shadowSchema.optional(),
 });
 
+export const SHAPE_KINDS = ['rectangle', 'ellipse', 'arrow'] as const;
+export type ShapeKind = (typeof SHAPE_KINDS)[number];
+
+/**
+ * A drawn shape. It fills its width × height box (local units, before the transform); an
+ * arrow points from the left edge to the right edge, so its direction is the rotation.
+ * Resizing changes width and height, not the scale, so the outline keeps its width.
+ */
+export const shapeLayerSchema = z.object({
+  ...layerBaseShape,
+  kind: z.literal('shape'),
+  shape: z.enum(SHAPE_KINDS),
+  width: z.number().min(1).max(4000),
+  height: z.number().min(1).max(4000),
+  /** False draws the outline only (a frame or a ring). */
+  isFilled: z.boolean(),
+  fill: z.string(),
+  strokeColor: z.string(),
+  /** 0 means no outline. */
+  strokeWidth: z.number().min(0).max(80),
+});
+
+/** A rectangle on the canvas, in design units. */
+export const regionSchema = z.object({
+  x: z.number().min(0).max(CANVAS_WIDTH),
+  y: z.number().min(0).max(CANVAS_HEIGHT),
+  width: z.number().min(1).max(CANVAS_WIDTH),
+  height: z.number().min(1).max(CANVAS_HEIGHT),
+});
+
+export type Region = z.infer<typeof regionSchema>;
+
+/** Keeps a rectangle on the canvas and at least 1 unit wide and high. */
+export function clampRegion(r: Region): Region {
+  const left = Math.min(Math.max(0, r.x), CANVAS_WIDTH - 1);
+  const top = Math.min(Math.max(0, r.y), CANVAS_HEIGHT - 1);
+  const right = Math.min(Math.max(left + 1, r.x + r.width), CANVAS_WIDTH);
+  const bottom = Math.min(Math.max(top + 1, r.y + r.height), CANVAS_HEIGHT);
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
 export const adjustmentLayerSchema = z.object({
   ...layerBaseShape,
   kind: z.literal('adjustment'),
+  /** Set when the adjustment only changes one area of the canvas. Absent: the whole canvas. */
+  region: regionSchema.optional(),
   /** -100..100 */
   brightness: z.number().min(-100).max(100),
   /** -100..100 */
@@ -82,14 +125,16 @@ export const adjustmentLayerSchema = z.object({
 
 export type ImageLayer = z.infer<typeof imageLayerSchema>;
 export type TextLayer = z.infer<typeof textLayerSchema>;
+export type ShapeLayer = z.infer<typeof shapeLayerSchema>;
 export type AdjustmentLayer = z.infer<typeof adjustmentLayerSchema>;
 export type GroupLayer = z.infer<z.ZodObject<typeof layerBaseShape>> & { kind: 'group'; children: Layer[] };
-export type Layer = ImageLayer | TextLayer | AdjustmentLayer | GroupLayer;
+export type Layer = ImageLayer | TextLayer | ShapeLayer | AdjustmentLayer | GroupLayer;
 
 export const layerSchema: z.ZodType<Layer> = z.lazy(() =>
   z.union([
     imageLayerSchema,
     textLayerSchema,
+    shapeLayerSchema,
     adjustmentLayerSchema,
     z.object({ ...layerBaseShape, kind: z.literal('group'), children: z.array(layerSchema) }),
   ]),
@@ -121,6 +166,10 @@ export const layerChangesSchema = z
     strokeColor: z.string(),
     strokeWidth: z.number().min(0).max(80),
     shadow: shadowSchema,
+    width: z.number().min(1).max(4000),
+    height: z.number().min(1).max(4000),
+    isFilled: z.boolean(),
+    region: regionSchema,
     brightness: z.number().min(-100).max(100),
     contrast: z.number().min(-100).max(100),
     saturation: z.number().min(-100).max(100),
@@ -189,7 +238,8 @@ function applyOp(layers: Layer[], op: PatchOp): Layer[] {
 const OPTIONAL_KEYS: Record<Layer['kind'], string[]> = {
   image: ['maskFileId'],
   text: ['strokeColor', 'strokeWidth', 'shadow'],
-  adjustment: [],
+  shape: [],
+  adjustment: ['region'],
   group: [],
 };
 

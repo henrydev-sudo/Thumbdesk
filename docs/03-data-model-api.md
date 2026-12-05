@@ -32,11 +32,18 @@ type TextLayer = LayerBase & {
   kind: 'text'; text: string; fontFamily: string; fontSize: number; fill: string;
   strokeColor?: string; strokeWidth?: number; shadow?: { color: string; blur: number; x: number; y: number };
 };
+// Hình vẽ. Hình lấp đầy hộp width × height (đơn vị riêng của layer, trước transform); mũi tên
+// chỉ từ cạnh trái sang cạnh phải, hướng là rotation. Đổi cỡ là đổi width và height, không đổi scale.
+type ShapeLayer = LayerBase & {
+  kind: 'shape'; shape: 'rectangle' | 'ellipse' | 'arrow'; width: number; height: number;
+  isFilled: boolean; fill: string; strokeColor: string; strokeWidth: number; // 0 = không viền
+};
 type AdjustmentLayer = LayerBase & {
   kind: 'adjustment'; brightness: number; contrast: number; saturation: number; hue: number;
+  region?: { x: number; y: number; width: number; height: number }; // có: chỉ đổi vùng này; không: cả canvas
 };
 type GroupLayer = LayerBase & { kind: 'group'; children: Layer[] };
-type Layer = ImageLayer | TextLayer | AdjustmentLayer | GroupLayer;
+type Layer = ImageLayer | TextLayer | ShapeLayer | AdjustmentLayer | GroupLayer;
 
 type DesignDocument = { width: 1280; height: 720; layers: Layer[] }; // layers[0] nằm trên cùng
 ```

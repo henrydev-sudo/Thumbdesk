@@ -32,6 +32,12 @@ function bounds(layer: Layer, ctx: AgentContext): { left: number; top: number; w
     const lines = layer.text.split('\n').length;
     return { left: Math.round(t.x), top: Math.round(t.y), width: Math.round(textWidth(layer)), height: Math.round(lines * layer.fontSize * 1.12 * Math.abs(t.scaleY)) };
   }
+  if (layer.kind === 'shape') {
+    return { left: Math.round(t.x), top: Math.round(t.y), width: Math.round(layer.width * Math.abs(t.scaleX)), height: Math.round(layer.height * Math.abs(t.scaleY)) };
+  }
+  if (layer.kind === 'adjustment' && layer.region) {
+    return { left: Math.round(layer.region.x), top: Math.round(layer.region.y), width: Math.round(layer.region.width), height: Math.round(layer.region.height) };
+  }
   return { left: 0, top: 0, width: CANVAS_WIDTH, height: CANVAS_HEIGHT };
 }
 
@@ -53,7 +59,10 @@ export function describeLayers(doc: DesignDocument, ctx: AgentContext): string {
       return { ...base, text: layer.text, fontFamily: layer.fontFamily, fontSize: layer.fontSize, scale: layer.transform.scaleY, fill: layer.fill, strokeColor: layer.strokeColor, strokeWidth: layer.strokeWidth };
     }
     if (layer.kind === 'adjustment') {
-      return { ...base, brightness: layer.brightness, contrast: layer.contrast, saturation: layer.saturation, hue: layer.hue };
+      return { ...base, brightness: layer.brightness, contrast: layer.contrast, saturation: layer.saturation, hue: layer.hue, onlyInBox: Boolean(layer.region) };
+    }
+    if (layer.kind === 'shape') {
+      return { ...base, shape: layer.shape, fill: layer.isFilled ? layer.fill : null, strokeColor: layer.strokeWidth > 0 ? layer.strokeColor : null, strokeWidth: layer.strokeWidth };
     }
     if (layer.kind === 'image') return { ...base, scale: layer.transform.scaleX, isCutOut: Boolean(layer.maskFileId) };
     return base;

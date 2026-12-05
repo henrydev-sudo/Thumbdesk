@@ -72,6 +72,38 @@ test('renders 1280 × 720 with images, masks, text and adjustments', async () =>
   assert.deepEqual([phone.width, phone.height], [320, 180]);
 });
 
+test('shapes are drawn and an area adjustment only changes its area', async () => {
+  const files = new Map<string, Buffer>([['grey', await solid(1280, 720, '#808080')]]);
+  const load = async (id: string) => files.get(id) ?? Buffer.alloc(0);
+  const at = (x: number, y: number) => ({ ...base.transform, x, y });
+  const shape = { ...base, kind: 'shape' as const, isFilled: true, fill: '#00FF00', strokeColor: '#0000FF', strokeWidth: 0 };
+  const layers: Layer[] = [
+    // A frame: outline only, so its middle shows what is below.
+    { ...shape, id: 'frame', name: 'Shape · frame', shape: 'rectangle', width: 200, height: 100, isFilled: false, strokeWidth: 10, transform: at(900, 500) },
+    { ...shape, id: 'ring', name: 'Shape · circle', shape: 'ellipse', width: 100, height: 100, isFilled: false, strokeWidth: 10, transform: at(600, 500) },
+    // An arrow pointing down: the box is rotated 90° around its top-left corner.
+    { ...shape, id: 'arrow', name: 'Shape · arrow', shape: 'arrow', width: 200, height: 80, transform: { ...at(700, 100), rotation: 90 } },
+    { ...shape, id: 'box', name: 'Shape · box', shape: 'rectangle', width: 100, height: 100, transform: at(1000, 100) },
+    { ...base, id: 'area', name: 'Adjustment · area', kind: 'adjustment', brightness: 40, contrast: 0, saturation: 0, hue: 0, region: { x: 100, y: 100, width: 200, height: 200 } },
+    { ...base, id: 'bg', name: 'Background', kind: 'image', fileId: 'grey' },
+  ] as Layer[];
+  const png = await renderDocumentPng(doc(layers), load);
+  const grey = (p: [number, number, number]) => Math.abs(p[0] - 0x80) < 3 && Math.abs(p[1] - 0x80) < 3 && Math.abs(p[2] - 0x80) < 3;
+
+  assert.ok((await pixel(png, 200, 200))[0] > 0x80 + 10, 'inside the area the picture is brighter');
+  assert.ok(grey(await pixel(png, 50, 50)) && grey(await pixel(png, 320, 320)), 'outside the area nothing changes');
+  assert.deepEqual(await pixel(png, 1050, 150), [0, 255, 0], 'the filled box');
+  assert.deepEqual(await pixel(png, 904, 550), [0, 0, 255], 'the outline of the frame is inside its box');
+  assert.ok(grey(await pixel(png, 1000, 550)), 'the frame is empty in the middle');
+  assert.ok(grey(await pixel(png, 895, 550)), 'and nothing is drawn outside its box');
+  assert.deepEqual(await pixel(png, 604, 550), [0, 0, 255], 'the ring');
+  assert.ok(grey(await pixel(png, 650, 550)), 'the ring is empty in the middle');
+  // Rotated 90°, local (x, y) lands at (700 - y, 100 + x): the shaft runs down from (660, 100).
+  assert.deepEqual(await pixel(png, 660, 150), [0, 255, 0], 'the shaft of the arrow');
+  assert.deepEqual(await pixel(png, 660, 290), [0, 255, 0], 'the head of the arrow near its tip');
+  assert.ok(grey(await pixel(png, 690, 150)), 'beside the shaft is empty');
+});
+
 test('hidden layers and empty documents render black', async () => {
   const hidden = { ...base, id: 't', name: 'Text', kind: 'text', text: 'X', fontFamily: 'Inter', fontSize: 200, fill: '#FFFFFF', isVisible: false } as Layer;
   const png = await renderDocumentPng(doc([hidden]), async () => Buffer.alloc(0));

@@ -3,10 +3,13 @@ import {
   adjustPixels,
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
+  regionPixels,
+  shapeGeometry,
   type AdjustmentLayer,
   type DesignDocument,
   type ImageLayer,
   type Layer,
+  type ShapeLayer,
   type TextLayer,
 } from '@thumbdesk/shared';
 import { configureFonts, TEXT_LINE_HEIGHT, textAscent } from './fonts.js';
@@ -17,14 +20,15 @@ import { configureFonts, TEXT_LINE_HEIGHT, textAscent } from './fonts.js';
  * the middle of a team run. Same coordinate rules: layers[0] is the top layer; a layer's
  * transform is scale, then rotation around its top-left corner, then translation.
  *
- * Image and text layers are drawn as SVG and rasterised by sharp (librsvg); adjustment
- * layers run the shared adjustPixels on the pixels below them. Exports still use the
+ * Image, text and shape layers are drawn as SVG and rasterised by sharp (librsvg);
+ * adjustment layers run the shared adjustPixels on the pixels below them, all of them or
+ * only the layer's region. Exports still use the
  * browser renderer, so thumbnail.png and the PSD never depend on this file.
  */
 
 export type LoadFile = (fileId: string) => Promise<Buffer>;
 
-type DrawItem = { layer: ImageLayer | TextLayer | AdjustmentLayer; alpha: number };
+type DrawItem = { layer: ImageLayer | TextLayer | ShapeLayer | AdjustmentLayer; alpha: number };
 
 /** Largest image side embedded in the SVG; bigger photos are downsampled (same box size). */
 const MAX_EMBED_SIDE = 2560;
@@ -114,6 +118,20 @@ function textSvg(layer: TextLayer, alpha: number, id: number): { defs: string; b
   return { defs, body };
 }
 
+function shapeSvg(layer: ShapeLayer, alpha: number): string {
+  const { outline, stroke, join } = shapeGeometry(layer);
+  const paint =
+    `fill="${layer.isFilled ? escapeXml(layer.fill) : 'none'}"` +
+    (stroke > 0 ? ` stroke="${escapeXml(layer.strokeColor)}" stroke-width="${num(stroke)}" stroke-linejoin="${join}"` : '');
+  const element =
+    outline.type === 'rect'
+      ? `<rect x="${num(outline.x)}" y="${num(outline.y)}" width="${num(outline.width)}" height="${num(outline.height)}" ${paint}/>`
+      : outline.type === 'ellipse'
+        ? `<ellipse cx="${num(outline.cx)}" cy="${num(outline.cy)}" rx="${num(outline.rx)}" ry="${num(outline.ry)}" ${paint}/>`
+        : `<polygon points="${outline.points.map(([x, y]) => `${num(x)},${num(y)}`).join(' ')}" ${paint}/>`;
+  return `<g opacity="${num(alpha * layer.opacity)}"><g transform="${transformAttr(layer)}">${element}</g></g>`;
+}
+
 async function drawRun(canvas: Buffer, items: DrawItem[], load: LoadFile, cache: Map<string, Promise<EmbeddedImage>>): Promise<Buffer> {
   const defs: string[] = [];
   const body: string[] = [];
@@ -123,7 +141,7 @@ async function drawRun(canvas: Buffer, items: DrawItem[], load: LoadFile, cache:
       const svg = textSvg(item.layer, item.alpha, i);
       defs.push(svg.defs);
       body.push(svg.body);
-    }
+    } else if (item.layer.kind === 'shape') body.push(shapeSvg(item.layer, item.alpha));
   }
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${CANVAS_WIDTH}" height="${CANVAS_HEIGHT}" viewBox="0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}"><defs>${defs.join('')}</defs>${body.join('')}</svg>`;
   return sharp(canvas, { raw: { width: CANVAS_WIDTH, height: CANVAS_HEIGHT, channels: 4 } })
@@ -144,7 +162,11 @@ export async function renderDocumentPng(doc: DesignDocument, load: LoadFile): Pr
     if (item.layer.kind === 'adjustment') {
       if (run.length > 0) canvas = await drawRun(canvas, run, load, cache);
       run = [];
-      adjustPixels(canvas, item.layer);
+      const region = item.layer.region;
+      const area = region ? regionPixels(region, 1, CANVAS_WIDTH, CANVAS_HEIGHT) : undefined;
+      // A region that is off the canvas changes nothing.
+      if (!region) adjustPixels(canvas, item.layer);
+      else if (area) adjustPixels(canvas, item.layer, { ...area, imageWidth: CANVAS_WIDTH });
     } else run.push(item);
   }
   if (run.length > 0) canvas = await drawRun(canvas, run, load, cache);

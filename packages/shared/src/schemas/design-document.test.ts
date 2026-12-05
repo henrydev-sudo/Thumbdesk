@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { adjustPixels, regionPixels } from '../lib/adjust.js';
+import { shapeGeometry } from '../lib/shapes.js';
 import {
   applyPatch,
+  clampRegion,
   designDocumentSchema,
   invertPatch,
   stampProvenance,
@@ -71,4 +74,52 @@ test('a kept agent layer is labelled agent, approved by the user', () => {
 
 test('updateLayer rejects fields that do not belong to the layer kind', () => {
   assert.throws(() => applyPatch(doc(), [{ op: 'updateLayer', layerId: 'b1', changes: { fontSize: 10 } }]));
+});
+
+test('a shape and an area adjustment are added, changed and undone like any layer', () => {
+  const before = doc();
+  const arrow: Layer = {
+    id: 's1', kind: 'shape', name: 'Shape · arrow', isVisible: true, isLocked: false, opacity: 1, transform: T, provenance: { origin: 'user' },
+    shape: 'arrow', width: 300, height: 90, isFilled: true, fill: '#ff2d2d', strokeColor: '#000000', strokeWidth: 0,
+  };
+  const area: Layer = {
+    id: 'a1', kind: 'adjustment', name: 'Adjustment · area', isVisible: true, isLocked: false, opacity: 1, transform: T, provenance: { origin: 'user' },
+    brightness: 0, contrast: 0, saturation: 0, hue: 0, region: { x: 10, y: 20, width: 300, height: 200 },
+  };
+  const whole: Layer = { ...area, id: 'a2', name: 'Adjustment · light and color', region: undefined };
+  const patch: DocumentPatch = [
+    { op: 'addLayer', layer: arrow, index: 0 },
+    { op: 'addLayer', layer: area, index: 0 },
+    { op: 'addLayer', layer: whole, index: 0 },
+    { op: 'updateLayer', layerId: 's1', changes: { width: 400, isFilled: false, strokeWidth: 8 } },
+    { op: 'updateLayer', layerId: 'a1', changes: { brightness: 30, region: { x: 0, y: 0, width: 100, height: 100 } } },
+    // A whole-canvas adjustment has no region yet; giving it one is undone by restoring the layer.
+    { op: 'updateLayer', layerId: 'a2', changes: { region: { x: 0, y: 0, width: 50, height: 50 } } },
+  ];
+  const after = applyPatch(before, patch);
+  assert.ok(designDocumentSchema.safeParse(after).success);
+  assert.deepEqual(applyPatch(after, invertPatch(before, patch)), before);
+  assert.throws(() => applyPatch(after, [{ op: 'updateLayer', layerId: 's1', changes: { region: { x: 0, y: 0, width: 5, height: 5 } } }]), 'a shape has no region');
+  assert.throws(() => applyPatch(after, [{ op: 'updateLayer', layerId: 't1', changes: { width: 5 } }]), 'text has no width');
+  assert.equal(designDocumentSchema.safeParse({ ...after, layers: [{ ...area, region: { x: 0, y: 0, width: 5000, height: 10 } }] }).success, false);
+});
+
+test('shape outlines stay inside the box, except an arrow that points at its right edge', () => {
+  const frame = shapeGeometry({ shape: 'rectangle', width: 100, height: 40, strokeWidth: 10 });
+  assert.deepEqual(frame.outline, { type: 'rect', x: 5, y: 5, width: 90, height: 30 });
+  // An outline wider than the box allows is cut down so the drawing never turns inside out.
+  assert.equal(shapeGeometry({ shape: 'ellipse', width: 20, height: 100, strokeWidth: 80 }).stroke, 10);
+  const arrow = shapeGeometry({ shape: 'arrow', width: 300, height: 100, strokeWidth: 0 }).outline;
+  assert.ok(arrow.type === 'polygon' && arrow.points.some(([x, y]) => x === 300 && y === 50), 'the tip is the middle of the right edge');
+});
+
+test('an area adjustment changes only the pixels of its area', () => {
+  assert.deepEqual(regionPixels({ x: 10, y: 10, width: 20, height: 5 }, 0.5, 100, 100), { left: 5, top: 5, width: 10, height: 3 });
+  assert.equal(regionPixels({ x: 90, y: 0, width: 20, height: 20 }, 1, 50, 50), null, 'off the image');
+  assert.deepEqual(clampRegion({ x: -50, y: 700, width: 2000, height: 100 }), { x: 0, y: 700, width: 1280, height: 20 });
+  // A 4 × 2 grey image; brighten the 2 × 1 rectangle at (1, 1).
+  const data = new Uint8ClampedArray(4 * 2 * 4).fill(100);
+  adjustPixels(data, { brightness: 50, contrast: 0, saturation: 0, hue: 0, opacity: 1 }, { left: 1, top: 1, width: 2, height: 1, imageWidth: 4 });
+  const reds = Array.from({ length: 8 }, (_, i) => data[i * 4]);
+  assert.deepEqual(reds, [100, 100, 100, 100, 100, 164, 164, 100]);
 });

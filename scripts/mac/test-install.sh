@@ -64,6 +64,7 @@ check "ThumbDesk.app has a valid Info.plist" plutil -lint "$APP/Contents/Info.pl
 check "ThumbDesk.app has its icon" test -s "$APP/Contents/Resources/ThumbDesk.icns"
 check "opening ThumbDesk.app works" open "$APP"
 check "the install printed the version" has_text "Bản: *$HEAD_COMMIT" "$OUT/install-1.log"
+check "a new install is recorded under the Mac account's name" has_text "^DEV_USER_NAME=\"$(id -F)\"$" "$TARGET/.env"
 check "launchd could read the folder, so the install stayed in it" test "$(sed -n 's/^ROOT="\(.*\)"$/\1/p' "$STATE/service.sh")" = "$TARGET"
 thumbdesk status
 
@@ -137,6 +138,20 @@ code="${PIPESTATUS[0]}"
 if [ "$code" = "0" ]; then pass "the same command again finished"; else fail "the same command again stopped with code $code"; fi
 check "it updated the folder ThumbDesk moved to" has_text "đã được chuyển từ $OLD về $MOVED" "$OUT/install-4.log"
 check "the service still runs from the home folder" test "$(sed -n 's/^ROOT="\(.*\)"$/\1/p' "$STATE/service.sh")" = "$MOVED"
+check "the app answers" wait_for 150 runs_version "$HEAD_COMMIT"
+echo "::endgroup::"
+
+echo "::group::6. The package for colleagues: unpacked as Finder does, then run"
+/bin/bash "$HERE/build-installer.sh" "$OUT"
+rm -rf "$OUT/unpacked"
+ditto -x -k "$OUT/ThumbDesk-Installer.zip" "$OUT/unpacked"
+COMMAND="$OUT/unpacked/ThumbDesk Installer/Install ThumbDesk.command"
+check "the package unpacks with a runnable installer" test -x "$COMMAND"
+check "the package has the guide" test -s "$OUT/unpacked/ThumbDesk Installer/Huong dan cai dat.html"
+"$COMMAND" < /dev/null 2>&1 | tee "$OUT/install-5.log"
+code="${PIPESTATUS[0]}"
+if [ "$code" = "0" ]; then pass "the installer from the package finished"; else fail "the installer from the package stopped with code $code"; fi
+check "it installed into the home folder" test "$(sed -n 's/^ROOT="\(.*\)"$/\1/p' "$STATE/service.sh")" = "$HOME/THUMBDESK"
 check "the app answers" wait_for 150 runs_version "$HEAD_COMMIT"
 echo "::endgroup::"
 

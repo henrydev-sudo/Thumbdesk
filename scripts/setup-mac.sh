@@ -207,7 +207,14 @@ if [ -n "$MOVED_FROM" ]; then
     echo "Đã chép file của các dự án từ $MOVED_FROM."
   fi
 fi
-[ -f .env ] || cp .env.example .env
+if [ ! -f .env ]; then
+  # A new install. Everything a person does is recorded under DEV_USER_NAME, so it is the
+  # name of this Mac's account, not the one in the example file.
+  PERSON="$(id -F 2>/dev/null || true)"
+  PERSON="$(printf '%s' "${PERSON:-$(id -un)}" | tr -d '"\\\n')"
+  grep -v '^DEV_USER_NAME=' .env.example > .env
+  printf '\n# The person using this install (set by scripts/setup-mac.sh from the Mac account).\nDEV_USER_NAME="%s"\n' "$PERSON" >> .env
+fi
 env_value() { grep -E "^$1=" .env | tail -1 | cut -d= -f2- || true; }
 WEB_PORT="$(env_value WEB_PORT)"; WEB_PORT="${WEB_PORT:-5280}"
 API_PORT="$(env_value API_PORT)"; API_PORT="${API_PORT:-3001}"

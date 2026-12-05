@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cài ThumbDesk trên máy Mac</title>
+<style>
+  body { margin: 0; background: #0F1419; color: #E8ECF1; font: 15px/1.6 -apple-system, "Helvetica Neue", Arial, sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 40px 24px 64px; }
+  h1 { font-size: 26px; line-height: 1.25; margin: 0 0 8px; }
+  h2 { font-size: 18px; margin: 36px 0 10px; padding-top: 20px; border-top: 1px solid #2A323C; }
+  p, li { color: #E8ECF1; }
+  .lead { color: #8B96A5; margin: 0 0 8px; }
+  ol, ul { padding-left: 22px; margin: 8px 0; }
+  li { margin: 6px 0; }
+  code, pre { font: 13px/1.5 ui-monospace, Menlo, monospace; background: #1E2630; border: 1px solid #2A323C; border-radius: 6px; }
+  code { padding: 1px 5px; }
+  pre { padding: 12px 14px; white-space: pre-wrap; word-break: break-all; margin: 10px 0; }
+  .note { background: #171D24; border: 1px solid #2A323C; border-left: 3px solid #E040C8; border-radius: 6px; padding: 10px 14px; margin: 14px 0; }
+  .note p { margin: 4px 0; }
+  b { font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Cài ThumbDesk trên máy Mac</h1>
+  <p class="lead">ThumbDesk là phần mềm làm thumbnail YouTube nội bộ của DIGINOVATE. Bạn cài một lần; sau đó phần mềm tự chạy nền và tự cập nhật.</p>
+
+  <h2>Trước khi cài</h2>
+  <ul>
+    <li>Một máy Mac có mạng, còn trống khoảng 10 GB.</li>
+    <li>Mật khẩu đăng nhập Mac của bạn. Máy sẽ hỏi khi cài các phần còn thiếu (Homebrew, Docker Desktop).</li>
+    <li>Lần đầu mất 15 đến 30 phút, phần lớn là thời gian tải.</li>
+  </ul>
+
+  <h2>Cách 1: bấm đúp</h2>
+  <ol>
+    <li>Bấm đúp file <b>Install ThumbDesk.command</b> nằm cạnh trang hướng dẫn này. Một cửa sổ Terminal mở ra và tự cài.</li>
+    <li>Nếu macOS báo không mở được vì không xác minh được nhà phát triển: mở <b>System Settings</b>, vào <b>Privacy &amp; Security</b>, kéo xuống dưới, bấm <b>Open Anyway</b> ở dòng nhắc tới file này, rồi nhập mật khẩu. Nếu không thấy nút đó, bạn dùng cách 2.</li>
+    <li>Làm theo phần "Trong lúc cài" bên dưới.</li>
+  </ol>
+
+  <h2>Cách 2: dán một dòng lệnh</h2>
+  <p>Cách này không bị macOS chặn.</p>
+  <ol>
+    <li>Bấm <b>Cmd + Space</b>, gõ <code>Terminal</code>, bấm Enter.</li>
+    <li>Dán nguyên dòng dưới đây rồi bấm Enter:</li>
+  </ol>
+  <pre>curl -fsSL https://raw.githubusercontent.com/henrydev-sudo/Thumbdesk/claude/compassionate-edison-3jiib4/scripts/setup-mac.sh -o /tmp/thumbdesk-setup.sh &amp;&amp; bash /tmp/thumbdesk-setup.sh ~/THUMBDESK</pre>
+
+  <h2>Trong lúc cài</h2>
+  <ul>
+    <li>Khi Terminal hỏi <b>Password</b>, bạn gõ mật khẩu đăng nhập Mac rồi bấm Enter. Chữ gõ vào không hiện lên màn hình; đó là bình thường.</li>
+    <li>Khi Docker Desktop mở lần đầu, bạn bấm <b>Accept</b> ở cửa sổ điều khoản. Nếu Terminal báo Docker chưa chạy sau 4 phút, bạn chờ biểu tượng cá voi trên thanh menu đứng yên rồi chạy lại bước cài.</li>
+    <li>Nếu macOS hỏi quyền cho chương trình chạy nền hoặc quyền đọc ổ đĩa, bạn bấm <b>Allow</b>.</li>
+    <li>Cài xong, trình duyệt tự mở ThumbDesk. Bạn đóng Terminal được.</li>
+  </ul>
+
+  <h2>Dùng hằng ngày</h2>
+  <ul>
+    <li><b>Mở:</b> bấm biểu tượng ThumbDesk trong Applications (kéo vào Dock cho tiện), hoặc vào <code>http://localhost:5280</code>.</li>
+    <li><b>Chạy nền:</b> ThumbDesk tự bật khi bạn đăng nhập máy. Lần mở đầu sau khi bật máy có thể chờ một hai phút để Docker khởi động.</li>
+    <li><b>Cập nhật:</b> phần mềm tự kiểm tra bản mới mỗi 5 phút và tự cài. Trang đang mở sẽ hiện nút <b>Reload</b>; bạn bấm để dùng bản mới.</li>
+    <li><b>Đang ở bản nào:</b> rê chuột lên logo ThumbDesk ở góc trên bên trái.</li>
+  </ul>
+
+  <h2>Các agent AI</h2>
+  <p>Các agent (Brief, Idea, Layout, Text, Retouch, Color, Critic, Chat) trả lời qua <b>Claude Code</b> trên chính máy bạn. Khi bạn bấm biểu tượng ThumbDesk, một cửa sổ Terminal chạy Claude Code tự mở; bạn giữ cửa sổ đó mở trong lúc dùng agent và đồng ý bật <code>thumbdesk-model-bridge</code> khi được hỏi.</p>
+  <div class="note">
+    <p>Máy chưa có Claude Code, hoặc chưa đăng nhập Claude Code, thì agent sẽ chờ mà không có ai trả lời. Bạn cài và đăng nhập Claude Code trước, rồi bấm biểu tượng ThumbDesk lần nữa.</p>
+    <p>Muốn thử phần mềm với agent giả lập: mở file <code>~/THUMBDESK/.env</code>, sửa dòng <code>REAL_AGENTS=</code> thành để trống, rồi khởi động lại máy hoặc chạy lại bước cài. Kết quả giả lập được ghi rõ là giả lập trong phần mềm.</p>
+  </div>
+
+  <h2>Cần biết</h2>
+  <ul>
+    <li><b>Dữ liệu nằm trên máy của bạn.</b> Mỗi máy có dự án riêng; dự án không tự chia sẻ giữa các máy.</li>
+    <li><b>Tên người làm.</b> Lịch sử chỉnh sửa và hồ sơ xuất ghi tên tài khoản Mac của bạn. Muốn đổi, sửa dòng <code>DEV_USER_NAME=</code> trong <code>~/THUMBDESK/.env</code> trước khi tạo dự án đầu tiên.</li>
+    <li><b>Thư mục cài đặt.</b> ThumbDesk nằm ở <code>~/THUMBDESK</code>. Bạn không sửa file trong thư mục này, vì phần tự cập nhật sẽ dừng lại khi thấy file bị sửa.</li>
+  </ul>
+
+  <h2>Khi có trục trặc</h2>
+  <ul>
+    <li>Cài bị dừng giữa chừng với dòng <b>Lỗi:</b> bạn chụp màn hình Terminal gửi người hỗ trợ. Chạy lại bước cài là an toàn; dữ liệu không mất.</li>
+    <li>Phần mềm hiện bản cũ hoặc không mở: chạy lại bước cài.</li>
+    <li>Nhật ký nằm ở <code>~/Library/Logs/ThumbDesk</code> (file <code>app.log</code> và <code>update.log</code>).</li>
+    <li>Gỡ phần mềm (dữ liệu vẫn giữ lại): dán vào Terminal dòng dưới đây.</li>
+  </ul>
+  <pre>bash ~/THUMBDESK/scripts/mac/thumbdesk.sh uninstall</pre>
+</main>
+</body>
+</html>

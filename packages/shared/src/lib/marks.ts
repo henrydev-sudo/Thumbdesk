@@ -196,3 +196,42 @@ export const SMOOTH_PASSES: ReadonlyArray<{ widthShare: number; alpha: number }>
   { widthShare: 0.75, alpha: 0.6 },
   { widthShare: 0.5, alpha: 1 },
 ];
+
+/**
+ * One point the Pen placed. (hx, hy) is its handle: how far and in which direction the
+ * curve leaves the point; it arrives from the opposite side, so the curve is smooth there.
+ * A point without a handle (0, 0) is a sharp corner.
+ */
+export type PenAnchor = { x: number; y: number; hx: number; hy: number };
+
+/** Points along each curved stretch between two Pen points. */
+const CURVE_STEPS = 24;
+
+/** The Pen's points as a line (flat x,y list): straight between corners, curved where a point has a handle. */
+export function penLine(anchors: readonly PenAnchor[], isClosed: boolean): number[] {
+  const first = anchors[0];
+  if (!first) return [];
+  const out = [first.x, first.y];
+  const count = isClosed ? anchors.length : anchors.length - 1;
+  for (let i = 0; i < count; i += 1) {
+    const a = anchors[i] as PenAnchor;
+    const b = anchors[(i + 1) % anchors.length] as PenAnchor;
+    if (!a.hx && !a.hy && !b.hx && !b.hy) {
+      out.push(b.x, b.y);
+      continue;
+    }
+    // A cubic curve from a to b, pulled by a's handle and by b's handle reversed.
+    const c1x = a.x + a.hx;
+    const c1y = a.y + a.hy;
+    const c2x = b.x - b.hx;
+    const c2y = b.y - b.hy;
+    for (let s = 1; s <= CURVE_STEPS; s += 1) {
+      const t = s / CURVE_STEPS;
+      const u = 1 - t;
+      out.push(u * u * u * a.x + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t * t * t * b.x, u * u * u * a.y + 3 * u * u * t * c1y + 3 * u * t * t * c2y + t * t * t * b.y);
+    }
+  }
+  // A closed line ends where it started; the outline closes itself.
+  if (isClosed && out.length > 2 && Math.hypot((out.at(-2) ?? 0) - first.x, (out.at(-1) ?? 0) - first.y) < 0.01) out.splice(-2, 2);
+  return out;
+}

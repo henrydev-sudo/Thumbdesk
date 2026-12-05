@@ -1,4 +1,4 @@
-import { applyPatch, clampRegion, provenanceLabel, uuidv7, type DesignDocument, type DocumentPatch, type Layer, type LayerChanges, type ProjectBundle, type Region, type SourceImage, type Transform } from '@thumbdesk/shared';
+import { applyPatch, clampRegion, penLine, provenanceLabel, simplifyPoints, uuidv7, type PenAnchor, type DesignDocument, type DocumentPatch, type Layer, type LayerChanges, type ProjectBundle, type Region, type SourceImage, type Transform } from '@thumbdesk/shared';
 import { ArrowRight, Clock, Minus, Plus, Redo2, Trash2, Type, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { navigate, screenPath } from '@/lib/router';
@@ -111,8 +111,9 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
   const [retouchStrength, setRetouchStrength] = useState<RetouchStrength>('medium');
   /** A finished Lasso or Pen outline, in design units, waiting for the user to say what to do with it. */
   const [outline, setOutline] = useState<number[] | null>(null);
-  /** The corners the Pen has placed so far. */
-  const [penPoints, setPenPoints] = useState<number[]>([]);
+  /** The points the Pen has placed so far; a point dragged out has a handle and makes a curve. */
+  const [penAnchors, setPenAnchors] = useState<PenAnchor[]>([]);
+  const penOutline = useMemo(() => penLine(penAnchors, true), [penAnchors]);
   /** What a hand tool needs before it can work, e.g. a selected photo layer. */
   const [notice, setNotice] = useState<string | null>(null);
   const [showDurationLabel, setShowDurationLabel] = useState(() => window.localStorage.getItem(DURATION_LABEL_KEY) === '1');
@@ -155,7 +156,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
     if (tool !== 'picker') setHoverColor(null);
     setDrag(null);
     setOutline(null);
-    setPenPoints([]);
+    setPenAnchors([]);
     setNotice(null);
   }, [tool]);
   useEffect(() => window.localStorage.setItem(DURATION_LABEL_KEY, showDurationLabel ? '1' : '0'), [showDurationLabel]);
@@ -228,17 +229,33 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
   };
 
   const closePen = useCallback(() => {
-    if (penPoints.length < 6) return;
-    setOutline(penPoints);
-    setPenPoints([]);
-  }, [penPoints]);
+    // Three points, or two with a curve between them, make an area.
+    const canClose = penAnchors.length >= 3 || (penAnchors.length === 2 && penAnchors.some((a) => a.hx || a.hy));
+    if (!canClose || penOutline.length < 6) return;
+    setOutline(simplifyPoints(penOutline, 0.3));
+    setPenAnchors([]);
+  }, [penAnchors, penOutline]);
 
   const addPenPoint = (p: { x: number; y: number }) => {
     setOutline(null);
-    setPenPoints((now) => {
+    setPenAnchors((now) => {
+      const last = now.at(-1);
       // The second click of a double click lands on the first; it adds nothing.
-      const isRepeat = now.length >= 2 && Math.hypot(p.x - (now.at(-2) ?? 0), p.y - (now.at(-1) ?? 0)) < 2;
-      return isRepeat || now.length >= 480 ? now : [...now, round(p.x, 1), round(p.y, 1)];
+      const isRepeat = last !== undefined && Math.hypot(p.x - last.x, p.y - last.y) < 2;
+      return isRepeat || now.length >= 120 ? now : [...now, { x: round(p.x, 1), y: round(p.y, 1), hx: 0, hy: 0 }];
+    });
+  };
+
+  /** Dragging after placing a point pulls out its handle: the line curves through the point. */
+  const pullPenHandle = (p: { x: number; y: number }) => {
+    setPenAnchors((now) => {
+      const last = now.at(-1);
+      if (!last) return now;
+      const hx = round(p.x - last.x, 1);
+      const hy = round(p.y - last.y, 1);
+      // A tiny drag is a shaky click: the point stays a corner.
+      const handle = Math.hypot(hx, hy) < 3 ? { hx: 0, hy: 0 } : { hx, hy };
+      return [...now.slice(0, -1), { ...last, ...handle }];
     });
   };
 
@@ -379,14 +396,14 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) return;
-      if (tool === 'pen' && penPoints.length > 0 && !e.metaKey && !e.ctrlKey) {
+      if (tool === 'pen' && penAnchors.length > 0 && !e.metaKey && !e.ctrlKey) {
         // While the Pen is placing corners the keys act on the outline, not on the layer.
         if (e.key === 'Enter') return closePen();
         if (e.key === 'Backspace' || e.key === 'Delete') {
           e.preventDefault();
-          return setPenPoints((now) => now.slice(0, -2));
+          return setPenAnchors((now) => now.slice(0, -1));
         }
-        if (e.key === 'Escape') return setPenPoints([]);
+        if (e.key === 'Escape') return setPenAnchors([]);
       }
       if ((e.key === 'Delete' || e.key === 'Backspace') && !e.metaKey && !e.ctrlKey) {
         if (selectedLayers.some(isDeletable)) {
@@ -444,7 +461,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [editor, isReadOnly, selected, selectedLayers, deleteSelected, duplicateSelected, nudgeSelected, doc, edit, tool, penPoints, outline, closePen]);
+  }, [editor, isReadOnly, selected, selectedLayers, deleteSelected, duplicateSelected, nudgeSelected, doc, edit, tool, penAnchors, outline, closePen]);
 
   const viewerNames = useMemo(() => ({ ...names, viewerUserId: bundle.me.id }), [names, bundle.me.id]);
   const current = toolById(tool);
@@ -481,7 +498,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
             ? { color: '#FFFFFF', width: retouchSize, opacity: 0.35, isOutline: false }
             : null;
   // The outline on the canvas: a finished one, or the corners the Pen has placed so far.
-  const shownOutline = outline ? { points: outline, isClosed: true } : tool === 'pen' && penPoints.length > 0 ? { points: penPoints, isClosed: false } : null;
+  const shownOutline = outline ? { points: outline, isClosed: true } : null;
   const colorField = (label: string) => (
     <label className="flex h-7 items-center gap-1.5 rounded border border-border-strong px-1.5 text-xs text-text-2">
       {label}
@@ -559,7 +576,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
         {(tool === 'lasso' || tool === 'pen') && !isReadOnly && (
           <div className="flex items-center gap-1.5">
             {tool === 'pen' && !outline && (
-              <Button size="sm" variant="outline" onClick={closePen} disabled={penPoints.length < 6} title="Enter">
+              <Button size="sm" variant="outline" onClick={closePen} disabled={penAnchors.length < 2} title="Enter">
                 Close outline
               </Button>
             )}
@@ -576,10 +593,10 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
             <Button
               size="sm"
               variant="ghost"
-              disabled={!outline && penPoints.length === 0}
+              disabled={!outline && penAnchors.length === 0}
               onClick={() => {
                 setOutline(null);
-                setPenPoints([]);
+                setPenAnchors([]);
               }}
             >
               Clear
@@ -713,7 +730,9 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
               strokeLook={strokeLook}
               onStroke={finishStroke}
               outline={shownOutline}
+              penAnchors={tool === 'pen' ? penAnchors : []}
               onPenPoint={addPenPoint}
+              onPenHandle={pullPenHandle}
               onPenClose={closePen}
               showDurationLabel={showDurationLabel}
               area={shownArea}

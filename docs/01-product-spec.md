@@ -224,9 +224,11 @@ Bố cục từ trái sang phải:
     chọn chỉ còn phần trong đường vẽ), "Erase inside" (xoá phần trong đường vẽ), hoặc "Make a
     shape" (tạo một layer hình có viền đúng đường vừa vẽ, tô màu đang chọn). Cắt được layer
     ảnh, chữ, hình và Drawing.
-  - **Pen:** bấm từng điểm để vẽ đường viền bằng các đoạn thẳng. Bấm lại điểm đầu, bấm đúp
-    hoặc nhấn Enter để khép; Backspace bỏ điểm cuối; Esc bỏ cả đường. Khép xong có ba nút như
-    Lasso. Bản này chưa có đường cong.
+  - **Pen:** bấm từng điểm để vẽ đoạn thẳng; bấm rồi kéo để kéo ra tay nắm, đường đi cong
+    mượt qua điểm đó (tay nắm hiện hai phía, màu nhấn). Bấm lại điểm đầu, bấm đúp vào điểm
+    cuối hoặc nhấn Enter để khép; Backspace bỏ điểm cuối; Esc bỏ cả đường. Khép xong có ba
+    nút như Lasso. Đường cong được lưu thành nhiều điểm sát nhau, nên sau khi khép không
+    sửa lại tay nắm được.
   - Mỗi layer nhận tối đa 120 nét (xoá, làm mịn hoặc vẽ). Đủ số thì phần mềm báo và chỉ cách
     làm tiếp.
   - **Select area:** kéo để khoanh một vùng chữ nhật (khung nét đứt). "Adjust this area"

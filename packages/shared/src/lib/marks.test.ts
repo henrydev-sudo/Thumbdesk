@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { designDocumentSchema, isLayerCopy, stampProvenance, applyPatch, type DesignDocument, type DocumentPatch, type Layer } from '../schemas/design-document.js';
 import { alignGroupShift } from './layer-geometry.js';
-import { cutScale, localPerCanvasUnit, normalizePaint, outlineToPolygon, pointsPath, pointsToCut, pointsToLocal, simplifyPoints, toLocal, widthToCut } from './marks.js';
+import { cutScale, penLine, type PenAnchor, localPerCanvasUnit, normalizePaint, outlineToPolygon, pointsPath, pointsToCut, pointsToLocal, simplifyPoints, toLocal, widthToCut } from './marks.js';
 import { shapeGeometry } from './shapes.js';
 
 const T = (x: number, y: number, scaleX = 1, scaleY = 1, rotation = 0) => ({ x, y, scaleX, scaleY, rotation });
@@ -112,4 +112,18 @@ test('cuts on text are in font sizes and on shapes in fractions of the box, so t
   assert.deepEqual(pointsToCut(shape, [100, 25]), [0.5, 0.25]);
   const photo = { isVisible: true, isLocked: false, opacity: 1, id: 'i', name: 'P', kind: 'image', fileId: 'f', transform: T(0, 0, 0.5, 0.5), provenance: { origin: 'user_photo' } } as Layer;
   assert.deepEqual(pointsToCut(photo, [10, 10]), [20, 20], 'photo cuts stay in the photo\'s pixels');
+});
+
+test('the Pen: corners give straight lines, a handle gives a smooth curve through the point', () => {
+  const corner = (x: number, y: number): PenAnchor => ({ x, y, hx: 0, hy: 0 });
+  assert.deepEqual(penLine([corner(0, 0), corner(100, 0), corner(100, 100)], false), [0, 0, 100, 0, 100, 100]);
+  assert.deepEqual(penLine([corner(0, 0), corner(100, 0), corner(100, 100)], true), [0, 0, 100, 0, 100, 100], 'closing adds no point on top of the first');
+  // Two points with handles pointing up then down: a hump above the line between them.
+  const hump = penLine([{ x: 0, y: 0, hx: 0, hy: -60 }, { x: 100, y: 0, hx: 0, hy: 60 }], false);
+  assert.equal(hump.length, 2 + 24 * 2);
+  assert.deepEqual(hump.slice(-2).map((v) => Math.round(v)), [100, 0]);
+  const top = Math.min(...hump.filter((_, i) => i % 2 === 1));
+  assert.ok(top < -40 && top > -50, `the curve peaks at three quarters of the handle (${top})`);
+  // The middle point of the curve is half way across.
+  assert.ok(Math.abs((hump[24] ?? 0) - 50) < 0.01);
 });

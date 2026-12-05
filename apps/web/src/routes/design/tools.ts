@@ -20,7 +20,7 @@ export const TOOLS: Tool[] = [
   { id: 'brush', label: 'Brush', hint: 'Chọn màu và cỡ cọ rồi vẽ lên ảnh. Nét vẽ vào layer Drawing đang chọn; chưa chọn thì tạo layer Drawing mới.', icon: Brush, isReady: true, shortcut: 'b' },
   { id: 'eraser', label: 'Eraser', hint: 'Chọn một layer ảnh, chữ, hình hoặc Drawing rồi kéo để xoá. Ảnh gốc được giữ nguyên, chữ vẫn sửa được, bạn khôi phục phần đã xoá ở cột Layers.', icon: Eraser, isReady: true, shortcut: 'e' },
   { id: 'retouch', label: 'Retouch', hint: 'Chọn một layer ảnh rồi kéo qua chỗ cần làm mịn: vết xước, nếp nhăn, chi tiết thừa. Ảnh gốc được giữ nguyên.', icon: WandSparkles, isReady: true, shortcut: 'r' },
-  { id: 'pen', label: 'Pen', hint: 'Bấm từng điểm để vẽ đường viền chính xác. Bấm lại điểm đầu hoặc nhấn Enter để khép, Backspace để bỏ điểm cuối. Dùng để cắt layer đang chọn hoặc tạo hình.', icon: PenTool, isReady: true, shortcut: 'n' },
+  { id: 'pen', label: 'Pen', hint: 'Bấm từng điểm để vẽ đoạn thẳng, bấm rồi kéo để vẽ đường cong qua điểm đó. Bấm lại điểm đầu hoặc nhấn Enter để khép, Backspace để bỏ điểm cuối. Dùng để cắt layer đang chọn hoặc tạo hình.', icon: PenTool, isReady: true, shortcut: 'n' },
   { id: 'shape', label: 'Shape', hint: 'Chọn kiểu hình và màu, rồi kéo trên ảnh để vẽ. Giữ Shift để vẽ hình vuông, tròn đều hoặc mũi tên thẳng góc.', icon: Shapes, isReady: true, shortcut: 'u' },
   { id: 'text', label: 'Text', hint: 'Bấm Add text để thêm chữ mới, hoặc bấm vào chữ trên ảnh để sửa. Sửa nội dung, cỡ, màu, viền và bóng ở cột Layers.', icon: Type, isReady: true, shortcut: 't' },
   { id: 'photo', label: 'Photo', hint: 'Chọn một ảnh gốc của dự án để đặt lên thiết kế thành layer mới. Ảnh gốc được giữ nguyên.', icon: ImagePlus, isReady: true, shortcut: 'p' },

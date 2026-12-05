@@ -1,4 +1,4 @@
-import { CANVAS_HEIGHT, CANVAS_WIDTH, snapToCanvas, type DesignDocument, type Layer, type Region, type Transform } from '@thumbdesk/shared';
+import { CANVAS_HEIGHT, CANVAS_WIDTH, penLine, snapToCanvas, type DesignDocument, type Layer, type PenAnchor, type Region, type Transform } from '@thumbdesk/shared';
 import type Konva from 'konva';
 import { Eye } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -77,7 +77,9 @@ export function EditorCanvas({
   strokeLook,
   onStroke,
   outline,
+  penAnchors,
   onPenPoint,
+  onPenHandle,
   onPenClose,
   showDurationLabel,
 }: {
@@ -107,9 +109,13 @@ export function EditorCanvas({
   strokeLook: StrokeLook | null;
   /** The finished freehand line as x,y pairs in design units. */
   onStroke: (points: number[]) => void;
-  /** The Lasso or Pen outline to show: closed when it is finished, open while the Pen adds points. */
+  /** A finished Lasso or Pen outline to show. */
   outline: { points: number[]; isClosed: boolean } | null;
+  /** The points the Pen has placed so far (empty when the Pen is not in use). */
+  penAnchors: readonly PenAnchor[];
   onPenPoint: (point: Point) => void;
+  /** The pointer while the button is held after placing a point: pulls out that point's handle. */
+  onPenHandle: (point: Point) => void;
   onPenClose: () => void;
   showDurationLabel: boolean;
 }) {
@@ -125,6 +131,8 @@ export function EditorCanvas({
   const dragging = useRef<DragLine | null>(null);
   const dragHandlers = useRef({ onDrag, onDragEnd, onStroke });
   dragHandlers.current = { onDrag, onDragEnd, onStroke };
+  /** Pen: true while the button is held after placing a point. */
+  const pulling = useRef(false);
   /** The freehand line being drawn, in design units. */
   const stroking = useRef<number[] | null>(null);
   const [stroke, setStroke] = useState<number[] | null>(null);
@@ -187,6 +195,7 @@ export function EditorCanvas({
   // A drag ends wherever the button is released, also outside the canvas.
   useEffect(() => {
     const finish = () => {
+      pulling.current = false;
       const line = stroking.current;
       if (line) {
         stroking.current = null;
@@ -226,7 +235,11 @@ export function EditorCanvas({
   const isDrawingTool = DRAWING_TOOLS.includes(tool);
   const isStrokeTool = STROKE_TOOLS.includes(tool);
   const isShape = selected?.kind === 'shape';
-  const penPoints = tool === 'pen' && outline && !outline.isClosed ? outline.points : null;
+  const isPenOpen = tool === 'pen' && penAnchors.length > 0;
+  const firstAnchor = penAnchors[0];
+  const lastAnchor = penAnchors.at(-1);
+  // The line so far, and on to the pointer as if it were the next corner.
+  const penPreview = isPenOpen ? penLine(hover && !pulling.current ? [...penAnchors, { ...hover, hx: 0, hy: 0 }] : penAnchors, false) : null;
 
   useEffect(() => {
     if (tool !== 'pen') setHover(null);
@@ -281,9 +294,12 @@ export function EditorCanvas({
               if (tool === 'pen') {
                 const p = pointer();
                 if (!p || e.evt.button !== 0) return;
-                const first = penPoints && penPoints.length >= 6 ? { x: penPoints[0] ?? 0, y: penPoints[1] ?? 0 } : null;
-                if (first && Math.hypot(p.x - first.x, p.y - first.y) <= CLOSE_PIXELS / scale) onPenClose();
-                else onPenPoint(p);
+                const canClose = penAnchors.length >= 3 || (penAnchors.length === 2 && penAnchors.some((a) => a.hx || a.hy));
+                if (firstAnchor && canClose && Math.hypot(p.x - firstAnchor.x, p.y - firstAnchor.y) <= CLOSE_PIXELS / scale) onPenClose();
+                else {
+                  onPenPoint(p);
+                  pulling.current = true;
+                }
                 return;
               }
               if (tool === 'picker') {
@@ -293,7 +309,11 @@ export function EditorCanvas({
               }
               if (e.target === e.target.getStage() && tool !== 'crop' && !e.evt.shiftKey) onSelect(null, false);
             }}
-            onDblClick={() => tool === 'pen' && onPenClose()}
+            onDblClick={() => {
+              // Konva also calls two quick clicks in different places a double click; only one on the last point closes the outline.
+              const p = pointer();
+              if (tool === 'pen' && p && lastAnchor && Math.hypot(p.x - lastAnchor.x, p.y - lastAnchor.y) <= CLOSE_PIXELS / scale) onPenClose();
+            }}
             onMouseMove={(e) => {
               if (stroking.current) {
                 const p = pointer();
@@ -307,7 +327,10 @@ export function EditorCanvas({
                 if (!p) return;
                 dragging.current = { ...dragging.current, to: p, isConstrained: e.evt.shiftKey };
                 onDrag(dragging.current);
-              } else if (penPoints) {
+              } else if (tool === 'pen' && pulling.current) {
+                const p = pointer();
+                if (p) onPenHandle(p);
+              } else if (isPenOpen) {
                 setHover(pointer());
               } else if (tool === 'picker') {
                 const color = sample();
@@ -416,13 +439,23 @@ export function EditorCanvas({
               <KonvaLayer listening={false}>
                 <Line points={outline.points} closed={outline.isClosed} stroke="rgba(15,20,25,0.85)" strokeWidth={3 / scale} lineJoin="round" />
                 <Line points={outline.points} closed={outline.isClosed} stroke="#E8ECF1" strokeWidth={1 / scale} dash={[6 / scale, 4 / scale]} lineJoin="round" fill={outline.isClosed ? 'rgba(224,64,200,0.12)' : undefined} />
-                {penPoints && hover && <Line points={[penPoints.at(-2) ?? 0, penPoints.at(-1) ?? 0, hover.x, hover.y]} stroke="#E8ECF1" strokeWidth={1 / scale} dash={[3 / scale, 3 / scale]} />}
-                {penPoints &&
-                  penPoints.map((x, i) =>
-                    i % 2 === 0 ? (
-                      <Circle key={i} x={x} y={penPoints[i + 1] ?? 0} radius={(i === 0 && penPoints.length >= 6 ? 6 : 4) / scale} fill={i === 0 ? '#E040C8' : '#0F1419'} stroke="#E8ECF1" strokeWidth={1 / scale} />
-                    ) : null,
-                  )}
+              </KonvaLayer>
+            )}
+            {penPreview && (
+              <KonvaLayer listening={false}>
+                <Line points={penPreview} stroke="rgba(15,20,25,0.85)" strokeWidth={3 / scale} lineJoin="round" />
+                <Line points={penPreview} stroke="#E8ECF1" strokeWidth={1 / scale} dash={[6 / scale, 4 / scale]} lineJoin="round" />
+                {/* The handle of the last point, both ways, while it shapes the curve. */}
+                {lastAnchor && (lastAnchor.hx || lastAnchor.hy) ? (
+                  <>
+                    <Line points={[lastAnchor.x - lastAnchor.hx, lastAnchor.y - lastAnchor.hy, lastAnchor.x + lastAnchor.hx, lastAnchor.y + lastAnchor.hy]} stroke="#E040C8" strokeWidth={1 / scale} />
+                    <Circle x={lastAnchor.x + lastAnchor.hx} y={lastAnchor.y + lastAnchor.hy} radius={3 / scale} fill="#E040C8" />
+                    <Circle x={lastAnchor.x - lastAnchor.hx} y={lastAnchor.y - lastAnchor.hy} radius={3 / scale} fill="#E040C8" />
+                  </>
+                ) : null}
+                {penAnchors.map((a, i) => (
+                  <Circle key={i} x={a.x} y={a.y} radius={(i === 0 && penAnchors.length >= 3 ? 6 : 4) / scale} fill={i === 0 ? '#E040C8' : '#0F1419'} stroke="#E8ECF1" strokeWidth={1 / scale} />
+                ))}
               </KonvaLayer>
             )}
             {guides && (

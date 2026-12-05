@@ -1,4 +1,4 @@
-import { MAX_MARK_POINTS, type PaintStroke, type Transform } from '../schemas/design-document.js';
+import { MAX_MARK_POINTS, type Cut, type Layer, type PaintStroke, type Transform } from '../schemas/design-document.js';
 
 /**
  * Geometry for marks drawn by hand: brush lines, eraser lines, lasso and pen outlines.
@@ -26,6 +26,38 @@ export function pointsToLocal(t: Transform, points: readonly number[]): number[]
     out.push(round1(p.x), round1(p.y));
   }
   return out;
+}
+
+/**
+ * What one unit of a cut is in the layer's own units. Photo and brush cuts are in the
+ * layer's own units. Text cuts are in font sizes and shape cuts in fractions of the box, so
+ * an erased part stays on the same letters or the same part of the shape when the text or
+ * the shape is resized (resizing changes the font size or the box, not the scale).
+ */
+export function cutScale(layer: Layer): { x: number; y: number } {
+  if (layer.kind === 'text') return { x: layer.fontSize, y: layer.fontSize };
+  if (layer.kind === 'shape') return { x: layer.width, y: layer.height };
+  return { x: 1, y: 1 };
+}
+
+/** Canvas points in the layer's cut units (see cutScale). */
+export function pointsToCut(layer: Layer, points: readonly number[]): number[] {
+  const k = cutScale(layer);
+  if (k.x === 1 && k.y === 1) return pointsToLocal(layer.transform, points);
+  const round4 = (v: number) => Math.round(v * 10000) / 10000;
+  const out: number[] = [];
+  for (let i = 0; i + 1 < points.length; i += 2) {
+    const p = toLocal(layer.transform, { x: points[i] ?? 0, y: points[i + 1] ?? 0 });
+    out.push(round4(p.x / k.x), round4(p.y / k.y));
+  }
+  return out;
+}
+
+/** A line width on the canvas in the layer's cut units. */
+export function widthToCut(layer: Layer, width: number): number {
+  const k = cutScale(layer);
+  const v = (width * localPerCanvasUnit(layer.transform)) / Math.sqrt(k.x * k.y);
+  return k.x === 1 && k.y === 1 ? Math.max(0.5, round1(v)) : Math.max(0.001, Math.round(v * 10000) / 10000);
 }
 
 /** How many of the layer's own units one canvas unit is: turns a brush size on the canvas into a line width in the layer. */
@@ -108,7 +140,7 @@ export function pointsBounds(points: readonly number[], pad = 0): PointBounds {
  * transform changed to match: nothing moves on the canvas, and the selection frame fits the
  * drawing. Eraser lines do not count towards the box.
  */
-export function normalizePaint(t: Transform, strokes: readonly PaintStroke[]): { transform: Transform; strokes: PaintStroke[]; width: number; height: number } {
+export function normalizePaint(t: Transform, strokes: readonly PaintStroke[], cuts?: readonly Cut[]): { transform: Transform; strokes: PaintStroke[]; width: number; height: number; cuts?: Cut[] } {
   let box: PointBounds = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
   for (const s of strokes) {
     if (s.isEraser) continue;
@@ -121,9 +153,11 @@ export function normalizePaint(t: Transform, strokes: readonly PaintStroke[]): {
   const rad = (t.rotation * Math.PI) / 180;
   const sx = ox * t.scaleX;
   const sy = oy * t.scaleY;
+  const shift = (points: readonly number[]) => points.map((v, i) => round1(v - (i % 2 === 0 ? ox : oy)));
   return {
     transform: { ...t, x: round1(t.x + sx * Math.cos(rad) - sy * Math.sin(rad)), y: round1(t.y + sx * Math.sin(rad) + sy * Math.cos(rad)) },
-    strokes: strokes.map((s) => ({ ...s, points: s.points.map((v, i) => round1(v - (i % 2 === 0 ? ox : oy))) })),
+    strokes: strokes.map((s) => ({ ...s, points: shift(s.points) })),
+    ...(cuts ? { cuts: cuts.map((c) => ({ ...c, points: shift(c.points) })) } : {}),
     width: Math.min(4000, Math.max(1, round1(box.right - ox))),
     height: Math.min(4000, Math.max(1, round1(box.bottom - oy))),
   };
@@ -144,7 +178,7 @@ export function outlineToPolygon(points: readonly number[]): { x: number; y: num
   };
 }
 
-const num = (v: number) => Number(v.toFixed(2)).toString();
+const num = (v: number) => Number(v.toFixed(4)).toString();
 
 /** The points as SVG path data, for the server renderer. */
 export function pointsPath(points: readonly number[], isClosed: boolean): string {

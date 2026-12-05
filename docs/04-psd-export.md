@@ -111,6 +111,9 @@ Sửa tay (thêm 12/2026):
 - Phần xoá tay và vùng làm mịn trên một layer ảnh được áp thẳng vào điểm ảnh của layer đó
   trong PSD, và phần xoá cũng nằm trong mask cắt nền khi bật "Keep masks". Ảnh chưa sửa vẫn
   có trong nhóm `Originals` và thư mục `originals/`.
+- Layer chữ sửa được có phần xoá tay: chữ giữ nguyên, phần xoá thành layer mask (trắng là
+  hiện, đen là ẩn), vì Photoshop tự vẽ lại chữ. Khi tắt "Keep text editable", phần xoá áp
+  thẳng vào ảnh chữ. Hình vẽ và layer Drawing có phần xoá thì áp thẳng vào ảnh.
 - Layer chữ sửa được ghi thêm căn dòng (`justification`), khoảng cách dòng (`leading` = cỡ
   chữ × line height) và khoảng cách chữ (`tracking`, tính bằng phần nghìn cỡ chữ).
 - Đã đọc lại file bằng `ag-psd`: đủ layer, đúng ba giá trị chữ ở trên. Chưa mở bằng

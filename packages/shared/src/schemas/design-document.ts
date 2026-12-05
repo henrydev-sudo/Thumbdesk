@@ -64,13 +64,15 @@ const pointListSchema = (minPoints: number) =>
     .refine((v) => v.length % 2 === 0, 'points come in x,y pairs');
 
 /**
- * A part of a photo layer the user removed by hand. The stored photo is never changed
- * (CLAUDE.md trust rule 1): the renderers hide these parts every time they draw the layer.
+ * A part of a layer (photo, text, shape or brush drawing) the user removed by hand. A
+ * stored photo is never changed (CLAUDE.md trust rule 1): the renderers hide these parts
+ * every time they draw the layer, so text stays editable and shapes stay resizable.
+ * Every cut only ever hides more, so the order of the cuts does not change the result.
  * `stroke` is an eraser line; `area` is an outline from the Lasso or Pen tool, which either
  * removes what is inside it or keeps only what is inside it.
  */
 export const cutSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('stroke'), points: pointListSchema(2), width: z.number().min(0.5).max(4000) }),
+  z.object({ type: z.literal('stroke'), points: pointListSchema(2), width: z.number().min(0.001).max(4000) }),
   z.object({ type: z.literal('area'), points: pointListSchema(3), isKept: z.boolean() }),
 ]);
 export type Cut = z.infer<typeof cutSchema>;
@@ -104,6 +106,8 @@ export const textLayerSchema = z.object({
   strokeColor: z.string().optional(),
   strokeWidth: z.number().min(0).max(80).optional(),
   shadow: shadowSchema.optional(),
+  /** Parts removed by hand with the Eraser, Lasso or Pen, in multiples of the font size (see cutScale), so they follow a resize. */
+  cuts: z.array(cutSchema).max(MAX_MARKS_PER_LAYER).optional(),
   /** How the lines sit inside the layer's box. Absent: left. */
   align: z.enum(TEXT_ALIGNS).optional(),
   /** Extra space between letters, in font pixels. Absent: 0. */
@@ -134,6 +138,8 @@ export const shapeLayerSchema = z.object({
   strokeWidth: z.number().min(0).max(80),
   /** A polygon's corners as fractions (0 to 1) of the box, so resizing the box resizes the outline. */
   points: pointListSchema(3).optional(),
+  /** Parts removed by hand, as fractions of the box (see cutScale), so they follow a resize. */
+  cuts: z.array(cutSchema).max(MAX_MARKS_PER_LAYER).optional(),
 });
 
 /** One brush line. An eraser line removes what earlier lines of the same layer painted. */
@@ -151,6 +157,8 @@ export const paintLayerSchema = z.object({
   width: z.number().min(1).max(4000),
   height: z.number().min(1).max(4000),
   strokes: z.array(paintStrokeSchema).min(1).max(MAX_MARKS_PER_LAYER),
+  /** Outlined areas removed or kept with the Lasso or Pen. Eraser lines are strokes. */
+  cuts: z.array(cutSchema).max(MAX_MARKS_PER_LAYER).optional(),
 });
 
 /** A rectangle on the canvas, in design units. */
@@ -316,10 +324,10 @@ function applyOp(layers: Layer[], op: PatchOp): Layer[] {
 
 const OPTIONAL_KEYS: Record<Layer['kind'], string[]> = {
   image: ['maskFileId', 'cuts', 'smooths'],
-  text: ['strokeColor', 'strokeWidth', 'shadow', 'align', 'letterSpacing', 'lineHeight'],
-  shape: ['points'],
+  text: ['strokeColor', 'strokeWidth', 'shadow', 'align', 'letterSpacing', 'lineHeight', 'cuts'],
+  shape: ['points', 'cuts'],
   adjustment: ['region'],
-  paint: [],
+  paint: ['cuts'],
   group: [],
 };
 

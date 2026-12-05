@@ -3,6 +3,7 @@ import {
   adjustPixels,
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
+  cutScale,
   DEFAULT_TEXT_LINE_HEIGHT,
   pointsPath,
   regionPixels,
@@ -43,7 +44,7 @@ function escapeXml(text: string): string {
   return text.replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[c] ?? c);
 }
 
-const num = (v: number) => Number(v.toFixed(3)).toString();
+const num = (v: number) => Number(v.toFixed(4)).toString();
 
 function transformAttr(layer: Layer): string {
   const t = layer.transform;
@@ -96,6 +97,41 @@ async function applyHandEdits(pixels: Buffer, width: number, height: number, lay
     out = await sharp(out).composite([{ input: svgSheet(width, height, shape), blend }]).png().toBuffer();
   }
   return out;
+}
+
+/**
+ * The hand-cut parts of a text, shape or brush layer as SVG masks over the whole layer
+ * (its shadow included), like cutAway in the web renderer. One mask hides the erased lines
+ * and areas; each "keep only inside" outline is a mask of its own, and masks nested in
+ * each other multiply, as the cuts do in the browser.
+ */
+function cutsMask(layer: TextLayer | ShapeLayer | PaintLayer, id: number): { defs: string; wrap: (body: string) => string } {
+  if (!layer.cuts?.length) return { defs: '', wrap: (body) => body };
+  const area = `x="${-CANVAS_WIDTH}" y="${-CANVAS_HEIGHT}" width="${CANVAS_WIDTH * 3}" height="${CANVAS_HEIGHT * 3}"`;
+  const k = cutScale(layer);
+  const inLayer = (marks: string) => `<g transform="${transformAttr(layer)} scale(${num(k.x)} ${num(k.y)})">${marks}</g>`;
+  const mask = (maskId: string, ground: string, marks: string) => `<mask id="${maskId}" maskUnits="userSpaceOnUse" ${area}><rect ${area} fill="${ground}"/>${inLayer(marks)}</mask>`;
+  const erased = layer.cuts
+    .map((cut) =>
+      cut.type === 'stroke'
+        ? `<path d="${pointsPath(cut.points, false)}" ${LINE} stroke="#000" stroke-width="${num(cut.width)}"/>`
+        : cut.isKept
+          ? ''
+          : `<path d="${pointsPath(cut.points, true)}" fill="#000"/>`,
+    )
+    .join('');
+  const defs: string[] = [];
+  const ids: string[] = [];
+  if (erased) {
+    ids.push(`cut${id}`);
+    defs.push(mask(`cut${id}`, '#fff', erased));
+  }
+  layer.cuts.forEach((cut, n) => {
+    if (cut.type !== 'area' || !cut.isKept) return;
+    ids.push(`keep${id}-${n}`);
+    defs.push(mask(`keep${id}-${n}`, '#000', `<path d="${pointsPath(cut.points, true)}" fill="#fff"/>`));
+  });
+  return { defs: defs.join(''), wrap: (body) => ids.reduce((inner, maskId) => `<g mask="url(#${maskId})">${inner}</g>`, body) };
 }
 
 /** The photo, oriented like the browser shows it, with its cut-out mask applied. */
@@ -245,15 +281,16 @@ async function drawRun(canvas: Buffer, items: DrawItem[], load: LoadFile, cache:
   const body: string[] = [];
   for (const [i, item] of items.entries()) {
     if (item.layer.kind === 'image') body.push(imageSvg(item.layer, item.alpha, await embedImage(item.layer, load, cache)));
-    else if (item.layer.kind === 'text') {
-      const svg = textSvg(item.layer, item.alpha, i, await lineStarts(item.layer));
-      defs.push(svg.defs);
-      body.push(svg.body);
-    } else if (item.layer.kind === 'shape') body.push(shapeSvg(item.layer, item.alpha));
-    else if (item.layer.kind === 'paint') {
-      const svg = paintSvg(item.layer, item.alpha, i);
-      defs.push(svg.defs);
-      body.push(svg.body);
+    else if (item.layer.kind === 'text' || item.layer.kind === 'shape' || item.layer.kind === 'paint') {
+      const svg =
+        item.layer.kind === 'text'
+          ? textSvg(item.layer, item.alpha, i, await lineStarts(item.layer))
+          : item.layer.kind === 'shape'
+            ? { defs: '', body: shapeSvg(item.layer, item.alpha) }
+            : paintSvg(item.layer, item.alpha, i);
+      const cuts = cutsMask(item.layer, i);
+      defs.push(svg.defs, cuts.defs);
+      body.push(cuts.wrap(svg.body));
     }
   }
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${CANVAS_WIDTH}" height="${CANVAS_HEIGHT}" viewBox="0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}"><defs>${defs.join('')}</defs>${body.join('')}</svg>`;

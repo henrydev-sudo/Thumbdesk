@@ -1,4 +1,4 @@
-import { DEFAULT_TEXT_LINE_HEIGHT, TEXT_FONTS, type AdjustmentLayer, type DocumentPatch, type ImageLayer, type Layer, type LayerChanges, type ShapeLayer, type TextAlign, type TextLayer } from '@thumbdesk/shared';
+import { DEFAULT_TEXT_LINE_HEIGHT, TEXT_FONTS, type AdjustmentLayer, type DocumentPatch, type ImageLayer, type Layer, type LayerChanges, type PaintLayer, type ShapeLayer, type TextAlign, type TextLayer } from '@thumbdesk/shared';
 import { AlignCenter, AlignLeft, AlignRight, type LucideIcon } from 'lucide-react';
 import { forwardRef, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -207,6 +207,22 @@ function ImageFields({ layer, onEdit, isReadOnly }: { layer: ImageLayer } & Omit
   );
 }
 
+/** Parts of a text, shape or brush layer cut away by hand, with a way back. */
+function CutFields({ layer, onEdit, isReadOnly }: { layer: TextLayer | ShapeLayer | PaintLayer } & Omit<Props, 'layer' | 'onLive'>) {
+  const cuts = layer.cuts?.length ?? 0;
+  if (cuts === 0) return null;
+  return (
+    <div className="space-y-1.5">
+      <p className="text-xs text-text-2">
+        Layer này có {cuts} nét xoá hoặc vùng cắt do bạn làm tay.{layer.kind === 'text' ? ' Chữ vẫn sửa được; phần đã xoá đi theo chữ khi bạn đổi cỡ.' : ''}
+      </p>
+      <Button size="sm" variant="outline" disabled={isReadOnly} onClick={() => onEdit([{ op: 'updateLayer', layerId: layer.id, changes: { cuts: [] } }], `Restored the erased parts of ${layer.name}`)}>
+        Restore erased parts
+      </Button>
+    </div>
+  );
+}
+
 const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<Props, 'layer' | 'onLive'>>(function TextFields({ layer, onEdit, isReadOnly }, ref) {
   const [text, setText] = useState(layer.text);
   useEffect(() => setText(layer.text), [layer.text]);
@@ -345,6 +361,7 @@ export const PropertiesPanel = forwardRef<HTMLTextAreaElement, Props>(function P
       {layer.kind === 'shape' && <ShapeFields layer={layer} onEdit={onEdit} isReadOnly={disabled} />}
       {layer.kind === 'image' && <ImageFields layer={layer} onEdit={onEdit} isReadOnly={disabled} />}
       {layer.kind === 'paint' && <p className="text-xs text-text-2">Layer nét vẽ tay, {layer.strokes.length} nét. Bạn dùng Brush để vẽ thêm và Eraser để xoá bớt.</p>}
+      {(layer.kind === 'text' || layer.kind === 'shape' || layer.kind === 'paint') && <CutFields layer={layer} onEdit={onEdit} isReadOnly={disabled} />}
       {layer.kind === 'adjustment' && <AdjustmentFields layer={layer} onEdit={onEdit} onLive={onLive} isReadOnly={disabled} />}
       {layer.kind !== 'adjustment' && (
         <div className="grid grid-cols-3 gap-2">

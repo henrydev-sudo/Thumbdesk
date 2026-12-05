@@ -1,12 +1,14 @@
 import {
   adjustPixels,
   CANVAS_HEIGHT,
+  cutScale,
   CANVAS_WIDTH,
   DEFAULT_TEXT_LINE_HEIGHT,
   regionPixels,
   shapeGeometry,
   SMOOTH_PASSES,
   type AdjustmentLayer,
+  type Cut,
   type DesignDocument,
   type ImageLayer,
   type Layer,
@@ -183,6 +185,53 @@ function workCanvas(width: number, height: number): { canvas: OffscreenCanvas; c
   return { canvas, ctx };
 }
 
+/**
+ * Removes the cut parts from what is already drawn on `ctx`, which holds this layer alone,
+ * under the layer's own transform. Every cut only hides more, so the order does not matter.
+ */
+function cutAway(ctx: Ctx, cuts: readonly Cut[]): void {
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.fillStyle = '#000';
+  ctx.strokeStyle = '#000';
+  for (const cut of cuts) {
+    if (cut.type === 'stroke') {
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.lineWidth = cut.width;
+      tracePoints(ctx, cut.points, false);
+      ctx.stroke();
+    } else {
+      ctx.globalCompositeOperation = cut.isKept ? 'destination-in' : 'destination-out';
+      tracePoints(ctx, cut.points, true);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+/**
+ * Draws a text or shape layer with its cut parts removed: on its own sheet first, so the
+ * cuts only remove this layer and not what lies below it.
+ */
+function drawWithCuts(ctx: Ctx, layer: TextLayer | ShapeLayer, scale: number, draw: (target: Ctx) => void): void {
+  if (!layer.cuts?.length) {
+    draw(ctx);
+    return;
+  }
+  const sheet = workCanvas(ctx.canvas.width, ctx.canvas.height);
+  sheet.ctx.setTransform(ctx.getTransform());
+  draw(sheet.ctx);
+  applyTransform(sheet.ctx, layer, scale);
+  const k = cutScale(layer);
+  sheet.ctx.scale(k.x, k.y);
+  cutAway(sheet.ctx, layer.cuts);
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(sheet.canvas, 0, 0);
+  ctx.restore();
+}
+
 /** Hand edits are worked out on a copy no larger than this on its long side; exports are at most 1920 wide. */
 const MAX_HAND_EDIT_SIDE = 2560;
 const handEditCache = new WeakMap<object, { key: string; canvas: OffscreenCanvas }>();
@@ -225,22 +274,7 @@ function handEdited(source: ImageBitmap | OffscreenCanvas, width: number, height
     ctx.drawImage(soft.canvas, 0, 0);
   }
   ctx.scale(f, f);
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.fillStyle = '#000';
-  ctx.strokeStyle = '#000';
-  for (const cut of layer.cuts ?? []) {
-    if (cut.type === 'stroke') {
-      ctx.globalCompositeOperation = 'destination-out';
-      ctx.lineWidth = cut.width;
-      tracePoints(ctx, cut.points, false);
-      ctx.stroke();
-    } else {
-      ctx.globalCompositeOperation = cut.isKept ? 'destination-in' : 'destination-out';
-      tracePoints(ctx, cut.points, true);
-      ctx.fill();
-    }
-  }
+  cutAway(ctx, layer.cuts ?? []);
   handEditCache.set(source, { key, canvas });
   return canvas;
 }
@@ -276,6 +310,7 @@ function drawPaintLayer(ctx: Ctx, layer: PaintLayer, scale: number): void {
     tracePoints(sheet.ctx, stroke.points, false);
     sheet.ctx.stroke();
   }
+  if (layer.cuts?.length) cutAway(sheet.ctx, layer.cuts);
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalAlpha *= layer.opacity;
@@ -284,6 +319,10 @@ function drawPaintLayer(ctx: Ctx, layer: PaintLayer, scale: number): void {
 }
 
 function drawTextLayer(ctx: Ctx, layer: TextLayer, scale: number, effects = true): void {
+  drawWithCuts(ctx, layer, scale, (target) => drawText(target, layer, scale, effects));
+}
+
+function drawText(ctx: Ctx, layer: TextLayer, scale: number, effects: boolean): void {
   const lines = textLines(layer);
   const lineHeight = lineHeightOf(layer);
   const ascent = textAscent(layer);
@@ -329,6 +368,10 @@ function drawTextLayer(ctx: Ctx, layer: TextLayer, scale: number, effects = true
 }
 
 function drawShapeLayer(ctx: Ctx, layer: ShapeLayer, scale: number): void {
+  drawWithCuts(ctx, layer, scale, (target) => drawShape(target, layer, scale));
+}
+
+function drawShape(ctx: Ctx, layer: ShapeLayer, scale: number): void {
   const { outline, stroke, join } = shapeGeometry(layer);
   ctx.save();
   ctx.globalAlpha *= layer.opacity;
@@ -462,6 +505,31 @@ export function bitmapPixels(img: ImageBitmap): LayerPixels {
   if (!ctx) throw new Error('Canvas 2D is not available');
   ctx.drawImage(img, 0, 0);
   return { left: 0, top: 0, width: img.width, height: img.height, data: ctx.getImageData(0, 0, img.width, img.height).data };
+}
+
+/**
+ * A layer's hand-cut parts as PSD mask pixels over the whole canvas: white where the layer
+ * shows, black where it was cut. Used for editable text, which Photoshop draws itself, so
+ * the cuts have to be a mask instead of being part of the pixels. Null without cuts.
+ */
+export function cutsMaskPixels(layer: TextLayer | ShapeLayer | PaintLayer): LayerPixels | null {
+  if (!layer.cuts?.length) return null;
+  const canvas = new OffscreenCanvas(CANVAS_WIDTH, CANVAS_HEIGHT);
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) throw new Error('Canvas 2D is not available');
+  // White where the layer shows, cut away like the layer itself, then laid on black.
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+  ctx.save();
+  applyTransform(ctx, layer, 1);
+  const k = cutScale(layer);
+  ctx.scale(k.x, k.y);
+  cutAway(ctx, layer.cuts);
+  ctx.restore();
+  ctx.globalCompositeOperation = 'destination-over';
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+  return { left: 0, top: 0, width: CANVAS_WIDTH, height: CANVAS_HEIGHT, data: ctx.getImageData(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT).data };
 }
 
 /** A mask file as PSD mask pixels, positioned like the layer it belongs to. */

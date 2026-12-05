@@ -213,20 +213,22 @@ Bố cục từ trái sang phải:
   - **Brush:** chọn màu và cỡ cọ rồi kéo để vẽ. Nét vẽ vào layer "Drawing" đang chọn; chưa
     chọn layer Drawing thì tạo layer Drawing mới của người dùng. Layer Drawing di chuyển,
     đổi cỡ, xoay được như layer hình.
-  - **Eraser:** chọn một layer ảnh hoặc layer Drawing rồi kéo để xoá. Với layer ảnh, phần xoá
-    được lưu thành dữ liệu trên layer; file ảnh gốc không đổi (quy tắc tin cậy số 1). Nút
-    "Restore erased parts" ở cột Layers trả lại toàn bộ phần đã xoá.
+  - **Eraser:** chọn một layer ảnh, chữ, hình hoặc Drawing rồi kéo để xoá. Phần xoá được lưu
+    thành dữ liệu trên layer; file ảnh gốc không đổi (quy tắc tin cậy số 1), chữ vẫn sửa được
+    và hình vẫn đổi cỡ được. Phần đã xoá đi theo chữ khi đổi cỡ chữ và theo hình khi đổi cỡ
+    hình. Nút "Restore erased parts" ở cột Layers trả lại toàn bộ phần đã xoá.
   - **Retouch:** chọn một layer ảnh rồi kéo qua chỗ cần làm mịn (vết xước, nếp nhăn, chi tiết
     thừa), ba mức Soft, Medium, Strong. Đây là cọ làm mịn, không phải công cụ sao chép vùng
     ảnh. Vùng làm mịn cũng là dữ liệu trên layer; "Remove smoothing" bỏ hết.
   - **Lasso:** kéo một đường tự do quanh một vùng. Sau đó chọn "Keep inside" (layer ảnh đang
     chọn chỉ còn phần trong đường vẽ), "Erase inside" (xoá phần trong đường vẽ), hoặc "Make a
-    shape" (tạo một layer hình có viền đúng đường vừa vẽ, tô màu đang chọn).
+    shape" (tạo một layer hình có viền đúng đường vừa vẽ, tô màu đang chọn). Cắt được layer
+    ảnh, chữ, hình và Drawing.
   - **Pen:** bấm từng điểm để vẽ đường viền bằng các đoạn thẳng. Bấm lại điểm đầu, bấm đúp
     hoặc nhấn Enter để khép; Backspace bỏ điểm cuối; Esc bỏ cả đường. Khép xong có ba nút như
     Lasso. Bản này chưa có đường cong.
   - Mỗi layer nhận tối đa 120 nét (xoá, làm mịn hoặc vẽ). Đủ số thì phần mềm báo và chỉ cách
-    làm tiếp. Eraser, Lasso và Pen không cắt được layer chữ và layer hình.
+    làm tiếp.
   - **Select area:** kéo để khoanh một vùng chữ nhật (khung nét đứt). "Adjust this area"
     thêm một layer chỉnh sáng và màu chỉ tác động trong vùng đó; chỉnh bằng bốn thanh trượt
     Brightness, Contrast, Saturation, Hue ở cột Layers. Layer này nằm trên cùng nên đổi mọi

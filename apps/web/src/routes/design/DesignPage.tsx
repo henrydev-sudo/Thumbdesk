@@ -563,10 +563,10 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
                 Close outline
               </Button>
             )}
-            <Button size="sm" variant="outline" onClick={() => cutToOutline(true)} disabled={!outline} title="Giữ lại phần bên trong đường viền của layer ảnh đang chọn">
+            <Button size="sm" variant="outline" onClick={() => cutToOutline(true)} disabled={!outline} title="Giữ lại phần bên trong đường viền của layer đang chọn (ảnh, chữ, hình hoặc Drawing)">
               Keep inside
             </Button>
-            <Button size="sm" variant="outline" onClick={() => cutToOutline(false)} disabled={!outline} title="Xoá phần bên trong đường viền của layer ảnh đang chọn">
+            <Button size="sm" variant="outline" onClick={() => cutToOutline(false)} disabled={!outline} title="Xoá phần bên trong đường viền của layer đang chọn (ảnh, chữ, hình hoặc Drawing)">
               Erase inside
             </Button>
             <Button size="sm" variant="outline" onClick={shapeFromOutline} disabled={!outline} title="Tạo một hình tô màu theo đường viền">

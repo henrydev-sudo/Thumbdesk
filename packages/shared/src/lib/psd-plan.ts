@@ -85,8 +85,8 @@ function entryFor(layer: Layer, input: PsdPlanInput): PsdPlanEntry[] {
         psdName: `${layer.name} [${psdLabel}]`,
         title: layer.name,
         note: editable
-          ? `Layer chữ còn sửa được · font ${layer.fontFamily}${layer.strokeWidth ? ', viền' : ''}${layer.shadow ? ', bóng' : ''}`
-          : 'Chữ đã chuyển thành ảnh, không sửa được',
+          ? `Layer chữ còn sửa được · font ${layer.fontFamily}${layer.strokeWidth ? ', viền' : ''}${layer.shadow ? ', bóng' : ''}${layer.cuts?.length ? ' · phần xoá tay thành mask riêng' : ''}`
+          : `Chữ đã chuyển thành ảnh, không sửa được${layer.cuts?.length ? ' · phần xoá tay đã áp vào ảnh' : ''}`,
         render: { type: 'layer', layerId: layer.id, asText: editable, separateMask: false },
       },
     ];
@@ -98,7 +98,7 @@ function entryFor(layer: Layer, input: PsdPlanInput): PsdPlanEntry[] {
         key: layer.id,
         psdName: `${layer.name} [${psdLabel}]`,
         title: layer.name,
-        note: 'Hình vẽ đã chuyển thành ảnh, đổi cỡ và di chuyển được',
+        note: `Hình vẽ đã chuyển thành ảnh, đổi cỡ và di chuyển được${layer.cuts?.length ? ' · phần xoá tay đã áp vào ảnh' : ''}`,
         render: { type: 'layer', layerId: layer.id, asText: false, separateMask: false },
       },
     ];
@@ -110,7 +110,7 @@ function entryFor(layer: Layer, input: PsdPlanInput): PsdPlanEntry[] {
         key: layer.id,
         psdName: `${layer.name} [${psdLabel}]`,
         title: layer.name,
-        note: 'Nét vẽ tay đã chuyển thành ảnh, đổi cỡ và di chuyển được',
+        note: `Nét vẽ tay đã chuyển thành ảnh, đổi cỡ và di chuyển được${layer.cuts?.length ? ' · phần cắt tay đã áp vào ảnh' : ''}`,
         render: { type: 'layer', layerId: layer.id, asText: false, separateMask: false },
       },
     ];

@@ -4,9 +4,11 @@ import {
   normalizePaint,
   outlineToPolygon,
   pointsBounds,
+  pointsToCut,
   pointsToLocal,
   simplifyPoints,
   uuidv7,
+  widthToCut,
   type DocumentPatch,
   type Layer,
   type PaintLayer,
@@ -54,7 +56,7 @@ export function brushStroke(target: Layer | undefined, raw: readonly number[], c
   const line = simplifyPoints(raw, LINE_TOLERANCE);
   if (canPaintOn(target)) {
     const stroke = { points: pointsToLocal(target.transform, line), width: round1(size * localPerCanvasUnit(target.transform)), color, isEraser: false };
-    const next = normalizePaint(target.transform, [...target.strokes, stroke]);
+    const next = normalizePaint(target.transform, [...target.strokes, stroke], target.cuts);
     return { patch: [{ op: 'updateLayer', layerId: target.id, changes: next }], summary: `Painted on ${target.name}` };
   }
   const id = uuidv7();
@@ -63,20 +65,28 @@ export function brushStroke(target: Layer | undefined, raw: readonly number[], c
   return { patch: [{ op: 'addLayer', layer, index: 0 }], summary: 'Drew with the brush', selectId: id };
 }
 
-/** An eraser line on the selected photo or Drawing layer. */
+/** Layers the Eraser, Lasso and Pen can cut: photos, text, shapes and brush drawings. */
+type CuttableLayer = Extract<Layer, { kind: 'image' | 'text' | 'shape' | 'paint' }>;
+function isCuttable(layer: Layer | undefined): layer is CuttableLayer {
+  return Boolean(layer && (layer.kind === 'image' || layer.kind === 'text' || layer.kind === 'shape' || layer.kind === 'paint'));
+}
+
+/** An eraser line on the selected photo, text, shape or Drawing layer. */
 export function eraserStroke(target: Layer | undefined, raw: readonly number[], size: number): HandResult {
-  if (!target || (target.kind !== 'image' && target.kind !== 'paint')) return { notice: 'Bạn chọn một layer ảnh hoặc layer Drawing ở cột Layers rồi kéo để xoá.' };
+  if (!isCuttable(target)) return { notice: 'Bạn chọn một layer ảnh, chữ, hình hoặc Drawing ở cột Layers rồi kéo để xoá.' };
   const why = blocked(target);
   if (why) return { notice: why };
-  const points = pointsToLocal(target.transform, simplifyPoints(raw, LINE_TOLERANCE));
-  const width = round1(size * localPerCanvasUnit(target.transform));
+  const line = simplifyPoints(raw, LINE_TOLERANCE);
   if (target.kind === 'paint') {
     if (target.strokes.length >= MAX_MARKS_PER_LAYER) return { notice: `Layer này đã có ${MAX_MARKS_PER_LAYER} nét, là mức tối đa. Bạn xoá layer rồi vẽ lại, hoặc vẽ tiếp trên một layer Drawing mới.` };
+    const points = pointsToLocal(target.transform, line);
+    const width = round1(size * localPerCanvasUnit(target.transform));
     return { patch: [{ op: 'updateLayer', layerId: target.id, changes: { strokes: [...target.strokes, { points, width, color: '#000000', isEraser: true }] } }], summary: `Erased part of ${target.name}` };
   }
   const cuts = target.cuts ?? [];
   if (cuts.length >= MAX_MARKS_PER_LAYER) return { notice: `Layer này đã có ${MAX_MARKS_PER_LAYER} nét xoá, là mức tối đa. Bạn dùng Lasso để xoá vùng lớn, hoặc bấm Restore erased parts rồi xoá lại.` };
-  return { patch: [{ op: 'updateLayer', layerId: target.id, changes: { cuts: [...cuts, { type: 'stroke', points, width }] } }], summary: `Erased part of ${target.name}` };
+  const mark = { type: 'stroke' as const, points: pointsToCut(target, line), width: widthToCut(target, size) };
+  return { patch: [{ op: 'updateLayer', layerId: target.id, changes: { cuts: [...cuts, mark] } }], summary: `Erased part of ${target.name}` };
 }
 
 /** A softening line on the selected photo layer. */
@@ -99,14 +109,14 @@ export function lassoOutline(raw: readonly number[]): number[] | null {
   return points;
 }
 
-/** Cuts the selected photo layer along the outline: keeps only what is inside it, or removes what is inside it. */
+/** Cuts the selected layer along the outline: keeps only what is inside it, or removes what is inside it. */
 export function outlineCut(target: Layer | undefined, outline: readonly number[], isKept: boolean): HandResult {
-  if (!target || target.kind !== 'image') return { notice: 'Bạn chọn một layer ảnh ở cột Layers để cắt theo đường vừa vẽ.' };
+  if (!isCuttable(target)) return { notice: 'Bạn chọn một layer ảnh, chữ, hình hoặc Drawing ở cột Layers để cắt theo đường vừa vẽ.' };
   const why = blocked(target);
   if (why) return { notice: why };
   const cuts = target.cuts ?? [];
   if (cuts.length >= MAX_MARKS_PER_LAYER) return { notice: `Layer này đã có ${MAX_MARKS_PER_LAYER} nét xoá, là mức tối đa. Bạn bấm Restore erased parts rồi cắt lại.` };
-  const points = pointsToLocal(target.transform, outline);
+  const points = pointsToCut(target, outline);
   return {
     patch: [{ op: 'updateLayer', layerId: target.id, changes: { cuts: [...cuts, { type: 'area', points, isKept }] } }],
     summary: isKept ? `Cut ${target.name} to the outlined area` : `Erased the outlined area of ${target.name}`,

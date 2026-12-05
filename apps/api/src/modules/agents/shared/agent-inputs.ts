@@ -66,13 +66,13 @@ export function describeLayers(doc: DesignDocument, ctx: AgentContext): string {
       rotation: layer.transform.rotation,
     };
     if (layer.kind === 'text') {
-      return { ...base, text: layer.text, fontFamily: layer.fontFamily, fontSize: layer.fontSize, scale: layer.transform.scaleY, fill: layer.fill, strokeColor: layer.strokeColor, strokeWidth: layer.strokeWidth, align: layer.align ?? 'left' };
+      return { ...base, text: layer.text, fontFamily: layer.fontFamily, fontSize: layer.fontSize, scale: layer.transform.scaleY, fill: layer.fill, strokeColor: layer.strokeColor, strokeWidth: layer.strokeWidth, align: layer.align ?? 'left', hasHandErasedParts: Boolean(layer.cuts?.length) };
     }
     if (layer.kind === 'adjustment') {
       return { ...base, brightness: layer.brightness, contrast: layer.contrast, saturation: layer.saturation, hue: layer.hue, onlyInBox: Boolean(layer.region) };
     }
     if (layer.kind === 'shape') {
-      return { ...base, shape: layer.shape, fill: layer.isFilled ? layer.fill : null, strokeColor: layer.strokeWidth > 0 ? layer.strokeColor : null, strokeWidth: layer.strokeWidth };
+      return { ...base, shape: layer.shape, fill: layer.isFilled ? layer.fill : null, strokeColor: layer.strokeWidth > 0 ? layer.strokeColor : null, strokeWidth: layer.strokeWidth, hasHandErasedParts: Boolean(layer.cuts?.length) };
     }
     if (layer.kind === 'image') return { ...base, scale: layer.transform.scaleX, isCutOut: Boolean(layer.maskFileId), hasHandErasedParts: Boolean(layer.cuts?.length) };
     if (layer.kind === 'paint') return { ...base, note: 'freehand brush drawing by the user' };

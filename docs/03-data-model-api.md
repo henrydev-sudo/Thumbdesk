@@ -40,6 +40,7 @@ type ImageLayer = LayerBase & { kind: 'image'; fileId: string; maskFileId?: stri
 type TextLayer = LayerBase & {
   kind: 'text'; text: string; fontFamily: string; fontSize: number; fill: string;
   strokeColor?: string; strokeWidth?: number; shadow?: { color: string; blur: number; x: number; y: number };
+  cuts?: Cut[];                        // phần xoá tay, đơn vị là cỡ chữ (1 = fontSize), nên đi theo khi đổi cỡ
   align?: 'left' | 'center' | 'right'; // mặc định left
   letterSpacing?: number;              // -20..200, đơn vị thiết kế
   lineHeight?: number;                 // 0.6..3 lần cỡ chữ, mặc định 1.12
@@ -50,11 +51,13 @@ type ShapeLayer = LayerBase & {
   kind: 'shape'; shape: 'rectangle' | 'ellipse' | 'arrow' | 'polygon'; width: number; height: number;
   isFilled: boolean; fill: string; strokeColor: string; strokeWidth: number; // 0 = không viền
   points?: number[]; // chỉ với polygon: các đỉnh, mỗi toạ độ là phần của hộp (0..1)
+  cuts?: Cut[];      // phần xoá tay, toạ độ là phần của hộp (x theo width, y theo height)
 };
 // Nét cọ vẽ tay. Nét tẩy (isEraser) chỉ xoá các nét đứng trước nó trong cùng layer.
 type PaintLayer = LayerBase & {
   kind: 'paint'; width: number; height: number;
   strokes: { points: number[]; width: number; color: string; isEraser: boolean }[];
+  cuts?: Cut[];      // vùng cắt bằng Lasso hoặc Pen; nét Eraser là strokes
 };
 type AdjustmentLayer = LayerBase & {
   kind: 'adjustment'; brightness: number; contrast: number; saturation: number; hue: number;

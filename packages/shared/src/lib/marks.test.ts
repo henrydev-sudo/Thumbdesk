@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { designDocumentSchema, isLayerCopy, stampProvenance, applyPatch, type DesignDocument, type DocumentPatch, type Layer } from '../schemas/design-document.js';
 import { alignGroupShift } from './layer-geometry.js';
-import { localPerCanvasUnit, normalizePaint, outlineToPolygon, pointsPath, pointsToLocal, simplifyPoints, toLocal } from './marks.js';
+import { cutScale, localPerCanvasUnit, normalizePaint, outlineToPolygon, pointsPath, pointsToCut, pointsToLocal, simplifyPoints, toLocal, widthToCut } from './marks.js';
 import { shapeGeometry } from './shapes.js';
 
 const T = (x: number, y: number, scaleX = 1, scaleY = 1, rotation = 0) => ({ x, y, scaleX, scaleY, rotation });
@@ -58,7 +58,7 @@ test('an outline becomes a polygon shape that resizes with its box', () => {
   assert.deepEqual(p.points, [0, 0, 1, 0, 0.5, 1]);
   const geometry = shapeGeometry({ shape: 'polygon', width: 400, height: 100, strokeWidth: 0, points: p.points });
   assert.deepEqual(geometry.outline, { type: 'polygon', points: [[0, 0], [400, 0], [200, 100]] });
-  assert.equal(pointsPath([0, 0, 10, 5.555], true), 'M0 0L10 5.55Z');
+  assert.equal(pointsPath([0, 0, 10, 5.555], true), 'M0 0L10 5.555Z');
 });
 
 test('several layers align as one block', () => {
@@ -100,4 +100,16 @@ test('a checked copy keeps who made the layer; anything else added by the user i
   // Claiming to copy an agent's layer while sending other content gives a plain user layer.
   const forged: DocumentPatch = [{ op: 'addLayer', layer: { ...copy, text: 'Mine now' } as Layer, index: 0, copyOf: 't1' }];
   assert.deepEqual(stampProvenance(doc, applyPatch(doc, forged), forged, user, new Map()).layers[0]?.provenance, { origin: 'user' });
+});
+
+test('cuts on text are in font sizes and on shapes in fractions of the box, so they follow a resize', () => {
+  const text = { isVisible: true, isLocked: false, opacity: 1, id: 't', name: 'T', kind: 'text', text: 'Hi', fontFamily: 'Anton', fontSize: 100, fill: '#fff', transform: T(100, 100, 2, 2), provenance: { origin: 'user' } } as Layer;
+  assert.deepEqual(cutScale(text), { x: 100, y: 100 });
+  // Canvas (300, 200) is local (100, 50) at scale 2: one font size across, half a font size down.
+  assert.deepEqual(pointsToCut(text, [300, 200]), [1, 0.5]);
+  assert.equal(widthToCut(text, 40), 0.2, 'a 40 px eraser on text drawn at twice its size is 0.2 font sizes wide');
+  const shape = { isVisible: true, isLocked: false, opacity: 1, id: 's', name: 'S', kind: 'shape', shape: 'rectangle', width: 200, height: 100, isFilled: true, fill: '#f00', strokeColor: '#000', strokeWidth: 0, transform: T(0, 0), provenance: { origin: 'user' } } as Layer;
+  assert.deepEqual(pointsToCut(shape, [100, 25]), [0.5, 0.25]);
+  const photo = { isVisible: true, isLocked: false, opacity: 1, id: 'i', name: 'P', kind: 'image', fileId: 'f', transform: T(0, 0, 0.5, 0.5), provenance: { origin: 'user_photo' } } as Layer;
+  assert.deepEqual(pointsToCut(photo, [10, 10]), [20, 20], 'photo cuts stay in the photo\'s pixels');
 });

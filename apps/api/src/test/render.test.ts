@@ -230,3 +230,34 @@ test('brush drawings, polygons and text layout are drawn', async () => {
   const spacedWidth = spaced.last - spaced.first;
   assert.ok(Math.abs(spacedWidth - (plainWidth + 13 * 20)) < 12, `letter spacing widens the line (${spacedWidth} against ${plainWidth})`);
 });
+
+test('cuts on text, shapes and drawings: erased parts are gone and follow a resize', async () => {
+  const load = mapLoader(new Map([['grey', await solid(1280, 720, '#808080')]]));
+  const at = (x: number, y: number) => ({ ...base.transform, x, y });
+  const shape = { ...base, kind: 'shape' as const, shape: 'rectangle' as const, isFilled: true, fill: '#00FF00', strokeColor: '#000000', strokeWidth: 0 };
+  // Shape cuts are fractions of the box: the same cut on a box twice as wide removes twice as much.
+  const leftHalf = { type: 'area' as const, points: [0, 0, 0.5, 0, 0.5, 1, 0, 1], isKept: false };
+  const topLeft = { type: 'area' as const, points: [0, 0, 0.5, 0, 0.5, 0.5, 0, 0.5], isKept: true };
+  const layers = [
+    { ...shape, id: 'a', name: 'A', width: 100, height: 100, transform: at(100, 100), cuts: [leftHalf] },
+    { ...shape, id: 'b', name: 'B', width: 200, height: 100, transform: at(300, 100), cuts: [leftHalf] },
+    { ...shape, id: 'c', name: 'C', width: 100, height: 100, transform: at(600, 100), cuts: [topLeft] },
+    // An eraser line through the middle of a box, 0.2 of the box wide.
+    { ...shape, id: 'd', name: 'D', width: 100, height: 100, transform: at(800, 100), cuts: [{ type: 'stroke' as const, points: [0, 0.5, 1, 0.5], width: 0.2 }] },
+    // Text cuts are in font sizes: this one removes the top half of the line box.
+    { ...base, id: 't', name: 'T', kind: 'text' as const, text: 'HHHH', fontFamily: 'Anton', fontSize: 120, fill: '#FFFFFF', transform: at(100, 400), cuts: [{ type: 'area' as const, points: [-1, -1, 10, -1, 10, 0.62, -1, 0.62], isKept: false }] },
+    { ...base, id: 'p', name: 'Drawing', kind: 'paint' as const, width: 200, height: 40, transform: at(800, 600), strokes: [{ points: [20, 20, 180, 20], width: 40, color: '#FF0000', isEraser: false }], cuts: [{ type: 'area' as const, points: [0, 0, 100, 0, 100, 40, 0, 40], isKept: false }] },
+    { ...base, id: 'bg', name: 'Background', kind: 'image' as const, fileId: 'grey' },
+  ] as Layer[];
+  const png = await renderDocumentPng(doc(layers), load);
+  const grey = (p: [number, number, number]) => Math.abs(p[0] - 0x80) < 3 && Math.abs(p[1] - 0x80) < 3 && Math.abs(p[2] - 0x80) < 3;
+  assert.ok(grey(await pixel(png, 125, 150)) && !grey(await pixel(png, 175, 150)), 'left half of A erased');
+  assert.ok(grey(await pixel(png, 390, 150)) && !grey(await pixel(png, 410, 150)), 'left half of the wider B erased');
+  assert.ok(!grey(await pixel(png, 620, 120)) && grey(await pixel(png, 680, 120)) && grey(await pixel(png, 620, 180)), 'only the top-left quarter of C kept');
+  assert.ok(grey(await pixel(png, 850, 150)) && !grey(await pixel(png, 850, 115)), 'the eraser line through D');
+  const top = await inkSpan(png, 405, 60);
+  const bottom = await inkSpan(png, 490, 30);
+  assert.ok(top.last < top.first, 'the top of the text is erased');
+  assert.ok(bottom.last > bottom.first, 'the bottom of the text is still there');
+  assert.ok(grey(await pixel(png, 850, 620)) && (await pixel(png, 950, 620))[0] > 200, 'left half of the drawing cut away');
+});

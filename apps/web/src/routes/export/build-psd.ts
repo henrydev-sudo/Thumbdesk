@@ -14,7 +14,7 @@ import {
 } from '@thumbdesk/shared';
 import type { Layer as PsdLayer, LayerEffectsInfo, Psd } from 'ag-psd';
 import type { Assets } from '@/canvas/assets';
-import { bitmapPixels, maskPixels, renderDocument, renderLayerPixels, textAscent, textLayout, type LayerPixels } from '@/canvas/render';
+import { bitmapPixels, cutsMaskPixels, maskPixels, renderDocument, renderLayerPixels, textAscent, textLayout, type LayerPixels } from '@/canvas/render';
 import type { PsdWorkerRequest, PsdWorkerResponse } from './psd.worker';
 
 type Rgb = { r: number; g: number; b: number };
@@ -146,7 +146,11 @@ function toPsdLayer(entry: PsdPlanEntry, src: PsdSources): PsdLayer {
   if (layer.kind === 'text') {
     if (r.asText) {
       const effects = textEffects(layer);
-      return { ...base, opacity, ...pixelLayer(renderLayerPixels(layer, src.assets, { applyMask: false, textEffects: false })), text: textData(layer), ...(effects ? { effects } : {}) };
+      // Photoshop draws editable text itself, so the hand-cut parts go into a layer mask.
+      const cuts = cutsMaskPixels(layer);
+      const out: PsdLayer = { ...base, opacity, ...pixelLayer(renderLayerPixels({ ...layer, cuts: undefined }, src.assets, { applyMask: false, textEffects: false })), text: textData(layer), ...(effects ? { effects } : {}) };
+      if (cuts) out.mask = { left: 0, top: 0, right: cuts.width, bottom: cuts.height, defaultColor: 255, imageData: { width: cuts.width, height: cuts.height, data: cuts.data } };
+      return out;
     }
     return { ...base, opacity, ...pixelLayer(renderLayerPixels(layer, src.assets, { applyMask: false, textEffects: true })) };
   }

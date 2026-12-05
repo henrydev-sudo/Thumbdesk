@@ -120,6 +120,20 @@ ensure_gateway_token() {
   log "made the AI gateway token"
 }
 
+# The Research agent scores reference thumbnails (topic pictures and idea references). The
+# first installs ran it simulated. Only that untouched old default is changed; a list
+# someone edited is left as it is.
+OLD_REAL_AGENTS="brief,idea,layout,text,retouch,color,critic,chat"
+ensure_research_agent() {
+  [ -f "$ROOT/.env" ] || return 0
+  [ "$(env_value REAL_AGENTS)" = "$OLD_REAL_AGENTS" ] || return 0
+  sed "s/^REAL_AGENTS=$OLD_REAL_AGENTS\$/REAL_AGENTS=brief,research,idea,layout,text,retouch,color,critic,chat/" "$ROOT/.env" > "$ROOT/.env.new" || { rm -f "$ROOT/.env.new"; return 0; }
+  # Written back in place so the file keeps its owner and mode.
+  cat "$ROOT/.env.new" > "$ROOT/.env"
+  rm -f "$ROOT/.env.new"
+  log "turned the Research agent on (it scores reference thumbnails)"
+}
+
 # Claude Code answers the agents (signed in with the user's Claude account, no API key).
 find_claude() {
   local dir
@@ -258,6 +272,7 @@ cmd_run() {
   fi
 
   ensure_gateway_token
+  ensure_research_agent
   ensure_cutout_tool
   APP_VERSION="$(git rev-parse --short HEAD)"
   APP_BUILT_AT="$(cat "$STATE/built-at" 2>/dev/null || true)"
@@ -511,6 +526,7 @@ cmd_install() {
   [ "$(uname)" = "Darwin" ] || { echo "The installed form is for macOS." >&2; exit 1; }
   [ -f "$ROOT/.env" ] || cp "$ROOT/.env.example" "$ROOT/.env"
   ensure_gateway_token >/dev/null
+  ensure_research_agent >/dev/null
   mkdir -p "$LAUNCH_AGENTS"
   unload
   if ! ports_free 5; then

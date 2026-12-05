@@ -124,6 +124,22 @@ app_cuts_with_the_tool() {
   done
 }
 check "the app cuts an uploaded photo with the tool, labelled as a model cut-out" app_cuts_with_the_tool
+
+# Idea references: a YouTube link becomes a stored thumbnail. This is the one check that
+# needs youtube.com; the title comes from a second request that is best effort, so it is
+# printed and not required.
+REFERENCE="$OUT/idea-reference.json"
+link_becomes_a_reference() {
+  local project
+  project="$(curl -fs -X POST http://localhost:3001/api/projects -H 'content-type: application/json' -d '{}' | sed -E 's/.*"data":\{"id":"([^"]*)".*/\1/')"
+  curl -s -X POST "http://localhost:3001/api/projects/$project/idea-references" -H 'content-type: application/json' -d '{"url":"https://www.youtube.com/watch?v=jNQXAC9IVRw"}' > "$REFERENCE"
+  grep -q '"youtubeVideoId":"jNQXAC9IVRw"' "$REFERENCE" || return 1
+  curl -fs -o "$OUT/idea-reference.jpg" "http://localhost:3001/api/files/$(sed -E 's/.*"fileId":"([^"]*)".*/\1/' "$REFERENCE")" || return 1
+  [ "$(sips -g pixelWidth "$OUT/idea-reference.jpg" | awk '/pixelWidth/ {print $2}')" -ge 480 ]
+}
+check "a YouTube link becomes an idea reference with the video's thumbnail" link_becomes_a_reference
+echo "Idea reference: $(head -c 400 "$REFERENCE" 2>/dev/null)"
+check "a new install runs the Research agent for real" has_text "^REAL_AGENTS=brief,research,idea," "$TARGET/.env"
 thumbdesk status
 
 echo "::group::2. The service comes back after its API stops"

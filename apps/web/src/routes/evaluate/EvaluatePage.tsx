@@ -1,4 +1,4 @@
-import { APPROVAL_THRESHOLD, isCriterionGood, type AgentId, type Benchmark, type ProjectBundle } from '@thumbdesk/shared';
+import { APPROVAL_THRESHOLD, isCriterionGood, TEAMS, type AgentId, type Benchmark, type ProjectBundle } from '@thumbdesk/shared';
 import { ArrowLeft, ArrowRight, CheckCircle2, Wand2 } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { errorMessage } from '@/lib/api';
@@ -98,7 +98,7 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
   };
   const scoreOf = (id: string) => currentScore(id)?.total ?? null;
   const isScoreSimulated = (id: string) => Boolean(currentScore(id)?.isSimulated);
-  const fixingAgent = state?.runningAgentId === 'text' || state?.runningAgentId === 'color' ? state.runningAgentId : null;
+  const fixingAgent = state?.runningAgentId && (TEAMS.fix as readonly AgentId[]).includes(state.runningAgentId) ? state.runningAgentId : null;
   const isScoring = state?.runningAgentId === 'critic' || score.isPending;
   const startError = score.error ?? runAgent.error ?? runTeam.error ?? select.error;
 

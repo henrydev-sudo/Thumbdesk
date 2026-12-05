@@ -1,4 +1,4 @@
-import { APPROVAL_THRESHOLD, isCriterionGood, type CriterionResult, type Evaluation, type OptionLabel, type Standard } from '@thumbdesk/shared';
+import { APPROVAL_THRESHOLD, isCriterionGood, type CriterionResult, type Evaluation, type FixAgentId, type OptionLabel, type Standard } from '@thumbdesk/shared';
 import { Loader2, Wand2 } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { Button } from '@/components/ui/button';
@@ -58,7 +58,7 @@ export function ScoreCard({
   isScoring: boolean;
   canAct: boolean;
   fixingAgent: string | null;
-  onFix: (agentId: 'text' | 'color') => void;
+  onFix: (agentId: FixAgentId) => void;
   onScore: () => void;
 }) {
   const total = evaluation?.total ?? 0;
@@ -129,7 +129,7 @@ export function ScoreCard({
       ) : (
         <ul className={cn('scrollbar-thin mt-2 min-h-0 flex-1 divide-y divide-border overflow-y-auto pr-1', isScoring && 'opacity-60')}>
           {evaluation.criteria.map((c) => (
-            <CriterionRow key={c.id} c={c} referenceAverage={isCurrent ? referenceAverages.get(c.id) : undefined} canFix={canAct && isCurrent} isFixing={fixingAgent === c.fixAgent} onFix={() => onFix(c.fixAgent as 'text' | 'color')} />
+            <CriterionRow key={c.id} c={c} referenceAverage={isCurrent ? referenceAverages.get(c.id) : undefined} canFix={canAct && isCurrent} isFixing={fixingAgent === c.fixAgent} onFix={() => onFix(c.fixAgent as FixAgentId)} />
           ))}
         </ul>
       )}

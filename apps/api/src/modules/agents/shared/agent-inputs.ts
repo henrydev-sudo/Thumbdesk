@@ -133,6 +133,16 @@ export function userRequest(input: { request?: unknown }): string {
   return typeof input.request === 'string' && input.request.trim() ? `\nThe user asked for this change (Vietnamese): "${input.request.trim()}"` : '';
 }
 
+/**
+ * What the critic said about the criteria this agent can fix. The service adds `critique`
+ * to the input of a fix run; it is the critic's text, not the user's.
+ */
+export function criticNotes(input: { critique?: unknown }): string {
+  return typeof input.critique === 'string' && input.critique.trim()
+    ? `\nThe critic scored the current design. Fix these points first (criterion, score, the critic's reason):\n${input.critique.trim()}`
+    : '';
+}
+
 export const SYSTEM_BASE = `You are one agent in ThumbDesk, a YouTube thumbnail design tool used by a Vietnamese video team.
 The canvas is ${CANVAS_WIDTH} × ${CANVAS_HEIGHT} design units; x grows right, y grows down; a layer's box starts at its top-left corner.
 Layers are listed top first. Locked layers must not be changed.

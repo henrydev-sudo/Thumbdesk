@@ -54,7 +54,7 @@ export const AGENT_META: Record<AgentId, { label: string; job: string }> = {
 export const TEAMS = {
   create: ['brief', 'cutout', 'research', 'idea'],
   design: ['text', 'retouch', 'color', 'critic'],
-  fix: ['text', 'color'],
+  fix: ['layout', 'retouch', 'text', 'color'],
   export: ['export', 'copyright'],
 } as const satisfies Record<string, readonly ActiveAgentId[]>;
 
@@ -119,17 +119,19 @@ export function isCriterionGood(c: { score: number; max: number }): boolean {
 export const RUBRIC_VERSION = 1;
 
 export const RUBRIC_V1 = [
-  { id: 'focal_point', label: 'One clear focal point', max: 20, fixAgent: null },
+  { id: 'focal_point', label: 'One clear focal point', max: 20, fixAgent: 'layout' },
   { id: 'phone_readable', label: 'Readable at phone size', max: 20, fixAgent: 'text' },
-  { id: 'curiosity', label: 'Makes you curious, with the title', max: 15, fixAgent: null },
-  { id: 'contrast', label: 'Contrast, subject vs background', max: 15, fixAgent: null },
-  { id: 'face_emotion', label: 'Face and emotion', max: 10, fixAgent: null },
+  { id: 'curiosity', label: 'Makes you curious, with the title', max: 15, fixAgent: 'text' },
+  { id: 'contrast', label: 'Contrast, subject vs background', max: 15, fixAgent: 'color' },
+  { id: 'face_emotion', label: 'Face and emotion', max: 10, fixAgent: 'retouch' },
   { id: 'different', label: 'Different from competitors', max: 10, fixAgent: 'color' },
   { id: 'channel_style', label: 'Matches the channel style', max: 5, fixAgent: null },
   { id: 'technical', label: 'Technical', max: 5, fixAgent: null },
 ] as const satisfies ReadonlyArray<{ id: string; label: string; max: number; fixAgent: AgentId | null }>;
 
 export type CriterionId = (typeof RUBRIC_V1)[number]['id'];
+/** The agents that can fix a weak criterion. */
+export type FixAgentId = NonNullable<(typeof RUBRIC_V1)[number]['fixAgent']>;
 
 export const CRITERION_IDS = RUBRIC_V1.map((c) => c.id) as [CriterionId, ...CriterionId[]];
 

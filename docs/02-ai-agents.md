@@ -63,8 +63,13 @@ idle → running → done
 |---|---|---|
 | Create with AI (bước 1) | brief → cutout → research → idea | 3 phương án |
 | Run the whole team (bước 2) | text → retouch → color → critic | 1 đề xuất gộp, duyệt một lần |
-| Fix everything with AI (bước 3) | các agent sửa của tiêu chí chưa đạt | điểm mới |
+| Fix everything with AI (bước 3) | layout → retouch → text → color, chỉ agent nào có tiêu chí chưa đạt | 1 đề xuất gộp; giữ thì chấm lại |
 | Export (bước 4) | export → copyright | file zip |
+
+Tiêu chí nào thuộc agent nào: One clear focal point → layout; Face and emotion → retouch;
+Readable at phone size và Makes you curious → text; Contrast và Different from competitors →
+color. Matches the channel style và Technical không có agent sửa. Khi sửa, agent nhận nguyên
+văn điểm và lý do của critic cho các tiêu chí của mình (`critique` trong input của run).
 
 Một agent trong chuỗi lỗi thì chuỗi dừng, giữ kết quả các agent trước.
 

@@ -460,3 +460,37 @@ test('cutout: a simulated mask is replaced by the model, a model mask is not cut
   assert.equal(recut?.sha256, simulated.sha256, 'the original is untouched');
   assert.equal(after.sourceImages.find((i) => i.id === kept.id)?.maskFileId, kept.maskFileId);
 });
+
+test('fix team: each weak criterion goes to the agent that can fix it, with what the critic said', async () => {
+  const weak = new Set(['focal_point', 'contrast', 'face_emotion']);
+  answers.set('critic.score', () => ({
+    criteria: shared.RUBRIC_V1.map((c) => ({ id: c.id, score: weak.has(c.id) ? 1 : c.max, reason: `Nhận xét ${c.id}` })),
+  }));
+  const scored = await call<AgentRun>('POST', `/design-options/${optionA.id}/evaluations`);
+  assert.ok(scored.status < 300, JSON.stringify(scored.json.error));
+  await waitIdle(pid);
+
+  const option = (await call<DesignOption>('GET', `/design-options/${optionA.id}`)).json.data;
+  const text = option.document.layers.find((l): l is TextLayer => l.kind === 'text');
+  assert.ok(text);
+  answers.set('layout', () => ({ label: 'Text off the face', note: 'Đưa chữ ra khỏi mặt.', moves: [{ layerId: text.id, x: 40, y: 40, scaleFactor: 1 }] }));
+  answers.set('retouch', () => ({ hasFace: false, face: { left: 0, top: 0, width: 0.1, height: 0.1 }, note: '' }));
+  answers.set('color.fix', () => ({ label: 'Subject pops', note: 'Nền tối hơn.', adjustment: { appliesTo: 'background', brightness: -20, contrast: 0, saturation: 0, hue: 0 }, textColors: [] }));
+  answers.delete('text.fix');
+  requests.length = 0;
+
+  const started = await call<import('@thumbdesk/shared').TeamRun>('POST', `/projects/${pid}/team-runs`, { team: 'fix', optionId: optionA.id });
+  assert.equal(started.status, 202, JSON.stringify(started.json.error));
+  await waitIdle(pid);
+  const team = (await call<import('@thumbdesk/shared').TeamRun>('GET', `/team-runs/${started.json.data.id}`)).json.data;
+  assert.equal(team.status, 'done', team.errorMessage ?? '');
+  const agents = [];
+  for (const id of team.runIds) agents.push((await call<AgentRun>('GET', `/agent-runs/${id}`)).json.data.agentId);
+  assert.deepEqual(agents, ['layout', 'retouch', 'color'], 'text had nothing weak, so it did not run');
+  const layout = requests.find((r) => r.purpose === 'layout');
+  assert.ok(layout?.prompt.includes('Nhận xét focal_point'), 'the layout agent reads the critic on its criterion');
+  assert.ok(!layout?.prompt.includes('Nhận xét contrast'), 'and not the criteria of other agents');
+  assert.ok(requests.find((r) => r.purpose === 'color.fix')?.prompt.includes('Nhận xét contrast'));
+  assert.ok(team.proposal?.patch && team.proposal.patch.length >= 2, 'one proposal carries the changes of all agents');
+  assert.equal((await call('POST', `/team-runs/${team.id}/decision`, { decision: 'discarded' })).status, 200);
+});

@@ -250,11 +250,18 @@ export async function startAgentRun(input: {
   if (!parsed.success) throw new AppError('VALIDATION_FAILED', `Invalid input for ${AGENT_META[input.agentId].label}`);
   const optionId = await resolveOptionId(input.projectId, input.agentId, input.optionId);
   await ensureIdle(input.projectId);
+  let runInput = (input.input ?? {}) as Record<string, unknown>;
+  // "Fix with AI" on one criterion: the agent gets what the critic said, as in the fix team.
+  if (runInput.mode === 'fix' && optionId) {
+    const option = await findOption(db, optionId);
+    const evaluation = option ? await findLatestEvaluationForVersion(db, optionId, option.documentVersion) : undefined;
+    if (evaluation) runInput = { ...runInput, critique: critiqueFor(evaluation.criteria, input.agentId) };
+  }
   const run = await insertRunningRun({
     projectId: input.projectId,
     agentId: input.agentId,
     optionId,
-    input: (input.input ?? {}) as Record<string, unknown>,
+    input: runInput,
     teamRunId: null,
     userId: input.userId,
   });
@@ -263,6 +270,14 @@ export async function startAgentRun(input: {
 }
 
 type TeamStep = { agentId: AgentId; input: Record<string, unknown> };
+
+/** The weak criteria one agent can fix, as lines the agent reads: label, score, the critic's reason. */
+function critiqueFor(criteria: ReadonlyArray<{ label: string; score: number; max: number; reason: string; fixAgent: AgentId | null }>, agentId: AgentId): string {
+  return criteria
+    .filter((c) => c.fixAgent === agentId && !isCriterionGood(c))
+    .map((c) => `- ${c.label} (${c.score}/${c.max}): ${c.reason}`)
+    .join('\n');
+}
 
 /**
  * Scored references help but are not needed to make options: when research fails (the model
@@ -365,7 +380,7 @@ export async function startTeamRun(input: { projectId: string; team: TeamId; opt
       const agents = new Set(
         evaluation.criteria.filter((c) => c.fixAgent && !isCriterionGood(c)).map((c) => c.fixAgent as AgentId),
       );
-      steps = TEAMS.fix.filter((a) => agents.has(a)).map((agentId) => ({ agentId, input: { mode: 'fix' } }));
+      steps = TEAMS.fix.filter((a) => agents.has(a)).map((agentId) => ({ agentId, input: { mode: 'fix', critique: critiqueFor(evaluation.criteria, agentId) } }));
       if (steps.length === 0) throw new AppError('CONFLICT', 'Không còn tiêu chí nào agent sửa được.');
     }
   }

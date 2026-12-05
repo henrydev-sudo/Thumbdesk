@@ -1,5 +1,5 @@
 import { provenanceLabel, provenanceTone, type DesignDocument, type DocumentPatch, type Layer, type ProvenanceContext } from '@thumbdesk/shared';
-import { ChevronDown, ChevronUp, Eye, EyeOff, Image as ImageIcon, Lock, LockOpen, Shapes, SlidersHorizontal, Type } from 'lucide-react';
+import { Brush, ChevronDown, ChevronUp, Eye, EyeOff, Image as ImageIcon, Lock, LockOpen, Shapes, SlidersHorizontal, Type } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { Dot } from '@/components/ui/status';
 import { TONE } from '@/components/provenance';
@@ -9,21 +9,23 @@ function KindIcon({ layer }: { layer: Layer }) {
   if (layer.kind === 'text') return <Type className={cls} aria-hidden />;
   if (layer.kind === 'adjustment') return <SlidersHorizontal className={cls} aria-hidden />;
   if (layer.kind === 'shape') return <Shapes className={cls} aria-hidden />;
+  if (layer.kind === 'paint') return <Brush className={cls} aria-hidden />;
   return <ImageIcon className={cls} aria-hidden />;
 }
 
 export function LayersPanel({
   document: doc,
   names,
-  selectedId,
+  selectedIds,
   onSelect,
   onEdit,
   isReadOnly,
 }: {
   document: DesignDocument;
   names: ProvenanceContext;
-  selectedId: string | null;
-  onSelect: (id: string) => void;
+  selectedIds: string[];
+  /** `isAdditive`: Shift, Ctrl or Cmd was held, so the layer joins or leaves the selection. */
+  onSelect: (id: string, isAdditive: boolean) => void;
   onEdit: (patch: DocumentPatch, summary: string) => void;
   isReadOnly: boolean;
 }) {
@@ -31,7 +33,7 @@ export function LayersPanel({
   return (
     <ul className="space-y-0.5" aria-label="Layers">
       {doc.layers.map((layer, index) => {
-        const isSelected = layer.id === selectedId;
+        const isSelected = selectedIds.includes(layer.id);
         const tone = provenanceTone(layer.provenance);
         return (
           <li
@@ -48,7 +50,7 @@ export function LayersPanel({
             >
               {layer.isVisible ? <Eye className="h-3.5 w-3.5" aria-hidden /> : <EyeOff className="h-3.5 w-3.5" aria-hidden />}
             </button>
-            <button type="button" className="min-w-0 flex-1 text-left" onClick={() => onSelect(layer.id)} aria-current={isSelected}>
+            <button type="button" className="min-w-0 flex-1 text-left" onClick={(e) => onSelect(layer.id, e.shiftKey || e.ctrlKey || e.metaKey)} aria-current={isSelected}>
               <span className={cn('flex items-center gap-1.5 text-sm', !layer.isVisible && 'text-text-3')}>
                 <KindIcon layer={layer} />
                 <span className="truncate">{layer.name}</span>

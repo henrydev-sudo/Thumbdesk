@@ -1,5 +1,5 @@
 import { applyPatch, clampRegion, provenanceLabel, uuidv7, type DesignDocument, type DocumentPatch, type Layer, type LayerChanges, type ProjectBundle, type Region, type SourceImage, type Transform } from '@thumbdesk/shared';
-import { ArrowRight, Minus, Plus, Redo2, Trash2, Type, Undo2 } from 'lucide-react';
+import { ArrowRight, Clock, Minus, Plus, Redo2, Trash2, Type, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { navigate, screenPath } from '@/lib/router';
 import { layerBox } from '@/canvas/render';
@@ -11,8 +11,10 @@ import { Banner, EmptyState, ErrorState, Skeleton } from '@/components/ui/feedba
 import { StatusDot } from '@/components/ui/status';
 import { errorMessage } from '@/lib/api';
 import { AiTeamPanel } from './ai-team-panel';
-import { defaultCrop, EditorCanvas, type CropRect } from './editor-canvas';
+import { defaultCrop, EditorCanvas, isMovable, type CropRect, type LayerMove, type StrokeLook } from './editor-canvas';
+import { brushStroke, eraserStroke, lassoOutline, outlineCut, outlineShape, RETOUCH_STRENGTHS, retouchStroke, type HandResult, type RetouchStrength } from './hand-tools';
 import { HistoryList } from './history-panel';
+import { LayerName } from './layer-name';
 import { LayersPanel } from './layers-panel';
 import { buildPhotoLayer, buildTextLayer } from './new-layers';
 import { OptionsStrip } from './options-strip';
@@ -20,7 +22,7 @@ import { pendingProposal } from '@/data/pending-proposal';
 import { PhotoPicker } from './photo-picker';
 import { PropertiesPanel } from './properties-panel';
 import { SaveAsTemplate } from './save-as-template';
-import { canDuplicate, duplicatePatch, SelectionActions } from './selection-actions';
+import { canDuplicate, duplicatePatch, MultiSelectionActions, SelectionActions } from './selection-actions';
 import { buildAreaAdjustment, buildShape, DEFAULT_SHAPE_COLOR, dragArea, SHAPE_VARIANTS, type DragLine, type ShapeVariant } from './shape-presets';
 import { ToolBar } from './tool-bar';
 import { TOOLS, toolById, type ToolId } from './tools';
@@ -33,19 +35,34 @@ const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 type Live = { layerId: string; changes: LayerChanges };
 
 const DRAFT_SHAPE_ID = 'draft-shape';
+const DURATION_LABEL_KEY = 'thumbdesk.showDurationLabel';
 
-function withLive(doc: DesignDocument, live: Live | null): DesignDocument {
-  if (!live) return doc;
-  return { ...doc, layers: doc.layers.map((l) => (l.id === live.layerId ? ({ ...l, ...live.changes } as Layer) : l)) };
+function withLive(doc: DesignDocument, live: Live[] | null): DesignDocument {
+  if (!live || live.length === 0) return doc;
+  const byId = new Map(live.map((l) => [l.layerId, l.changes]));
+  return { ...doc, layers: doc.layers.map((l) => (byId.has(l.id) ? ({ ...l, ...byId.get(l.id) } as Layer) : l)) };
 }
 
+const round = (v: number, places: number) => Math.round(v * 10 ** places) / 10 ** places;
+
 /**
- * Layers the user can delete: shapes, adjustments and text they made with a tool, and photo
- * layers (the original photo stays in the project). Text an agent wrote is hidden, not deleted.
+ * Layers the user can delete: shapes, brush drawings, adjustments and text they made with a
+ * tool, and photo layers (the original photo stays in the project). Text an agent wrote is
+ * hidden, not deleted; a copy the user made of it can be deleted.
  */
 function isDeletable(layer: Layer): boolean {
-  if (layer.kind === 'text') return layer.provenance.origin === 'user';
-  return layer.kind === 'shape' || layer.kind === 'adjustment' || layer.kind === 'image';
+  if (layer.kind === 'text') return layer.provenance.origin === 'user' || layer.provenance.copyOf !== undefined;
+  return layer.kind === 'shape' || layer.kind === 'paint' || layer.kind === 'adjustment' || layer.kind === 'image';
+}
+
+function SizeField({ id, label, value, min, max, onChange }: { id: string; label: string; value: number; min: number; max: number; onChange: (v: number) => void }) {
+  return (
+    <label htmlFor={id} className="flex h-7 items-center gap-1.5 rounded border border-border-strong px-1.5 text-xs text-text-2">
+      {label}
+      <input id={id} type="range" className="h-4 w-20 accent-accent" min={min} max={max} value={value} onChange={(e) => onChange(Number(e.target.value))} />
+      <span className="num w-7 text-right">{value}</span>
+    </label>
+  );
 }
 
 function TextButton({ isActive, onClick, children }: { isActive: boolean; onClick: () => void; children: string }) {
@@ -79,8 +96,8 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
   const names = useNameMaps(bundle);
   const [tool, setTool] = useState<ToolId>('move');
   const [zoomIndex, setZoomIndex] = useState(2);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [live, setLive] = useState<Live | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [live, setLive] = useState<Live[] | null>(null);
   const [crop, setCrop] = useState<CropRect | null>(null);
   const [drag, setDrag] = useState<DragLine | null>(null);
   const [area, setArea] = useState<Region | null>(null);
@@ -88,9 +105,20 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
   const [shapeColor, setShapeColor] = useState(DEFAULT_SHAPE_COLOR);
   const [pickedColor, setPickedColor] = useState<string | null>(null);
   const [hoverColor, setHoverColor] = useState<string | null>(null);
+  const [brushSize, setBrushSize] = useState(24);
+  const [eraserSize, setEraserSize] = useState(48);
+  const [retouchSize, setRetouchSize] = useState(64);
+  const [retouchStrength, setRetouchStrength] = useState<RetouchStrength>('medium');
+  /** A finished Lasso or Pen outline, in design units, waiting for the user to say what to do with it. */
+  const [outline, setOutline] = useState<number[] | null>(null);
+  /** The corners the Pen has placed so far. */
+  const [penPoints, setPenPoints] = useState<number[]>([]);
+  /** What a hand tool needs before it can work, e.g. a selected photo layer. */
+  const [notice, setNotice] = useState<string | null>(null);
+  const [showDurationLabel, setShowDurationLabel] = useState(() => window.localStorage.getItem(DURATION_LABEL_KEY) === '1');
   const textInput = useRef<HTMLTextAreaElement>(null);
   /** Arrow-key moves in progress: shown live, saved as one change when the keys rest. */
-  const nudge = useRef<{ layerId: string; dx: number; dy: number; timer: number } | null>(null);
+  const nudge = useRef<{ key: string; dx: number; dy: number; timer: number } | null>(null);
 
   const doc = editor.document;
   const pending = pendingProposal(agentState.data, optionId);
@@ -108,9 +136,16 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
   const shownDoc = previewDoc ?? (workingDoc && draftShape ? { ...workingDoc, layers: [draftShape, ...workingDoc.layers] } : workingDoc);
   const { assets, error: assetError, retry: retryAssets } = useDocumentAssets(shownDoc);
   const isReadOnly = Boolean(previewDoc) || agentState.isWorking;
-  const selected = doc?.layers.find((l) => l.id === selectedId);
+  const selectedLayers = useMemo(() => (doc ? doc.layers.filter((l) => selectedIds.includes(l.id)) : []), [doc, selectedIds]);
+  /** The one selected layer; undefined when none or several are selected. */
+  const selected = selectedLayers.length === 1 ? selectedLayers[0] : undefined;
+  const selectedId = selected?.id ?? null;
+  const setSelectedId = useCallback((id: string | null) => setSelectedIds(id ? [id] : []), []);
+  const selectLayer = useCallback((id: string | null, isAdditive: boolean) => {
+    setSelectedIds((now) => (id === null ? [] : isAdditive ? (now.includes(id) ? now.filter((x) => x !== id) : [...now, id]) : [id]));
+  }, []);
 
-  useEffect(() => setSelectedId(null), [optionId]);
+  useEffect(() => setSelectedIds([]), [optionId]);
   useEffect(() => {
     if (tool === 'crop' && !crop) setCrop(defaultCrop());
     if (tool !== 'crop') setCrop(null);
@@ -119,7 +154,11 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
     if (tool !== 'select') setArea(null);
     if (tool !== 'picker') setHoverColor(null);
     setDrag(null);
+    setOutline(null);
+    setPenPoints([]);
+    setNotice(null);
   }, [tool]);
+  useEffect(() => window.localStorage.setItem(DURATION_LABEL_KEY, showDurationLabel ? '1' : '0'), [showDurationLabel]);
 
   const edit = useCallback(
     (patch: DocumentPatch, summary: string) => {
@@ -133,7 +172,6 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
     setLive(null);
     const layer = doc?.layers.find((l) => l.id === layerId);
     if (!layer) return;
-    const round = (v: number, places: number) => Math.round(v * 10 ** places) / 10 ** places;
     const next: Transform = { x: round(raw.x, 1), y: round(raw.y, 1), scaleX: round(raw.scaleX, 4), scaleY: round(raw.scaleY, 4), rotation: round(raw.rotation, 1) };
     const t = layer.transform;
     // Konva can report the same drag twice; a change that changes nothing is not a step.
@@ -153,6 +191,66 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
       return;
     }
     edit([{ op: 'updateLayer', layerId, changes: { transform: next } }], transformSummary(layer, next));
+  };
+
+  /** A drag or a resize from the canvas. Several layers dragged together are one change. */
+  const commitMoves = (moves: LayerMove[]) => {
+    const only = moves.length === 1 ? moves[0] : undefined;
+    if (only) return commitTransform(only.layerId, only.transform);
+    setLive(null);
+    const patch = moves.flatMap((m): DocumentPatch => {
+      const layer = doc?.layers.find((l) => l.id === m.layerId);
+      if (!layer) return [];
+      const transform = { ...layer.transform, x: round(m.transform.x, 1), y: round(m.transform.y, 1) };
+      return transform.x === round(layer.transform.x, 1) && transform.y === round(layer.transform.y, 1) ? [] : [{ op: 'updateLayer', layerId: layer.id, changes: { transform } }];
+    });
+    if (patch.length > 0) edit(patch, `Moved ${patch.length} layers`);
+  };
+
+  /** Saves what a hand tool made, or shows what it needs first. */
+  const applyHand = (result: HandResult): boolean => {
+    if ('notice' in result) {
+      setNotice(result.notice);
+      return false;
+    }
+    setNotice(null);
+    edit(result.patch, result.summary);
+    if (result.selectId) setSelectedId(result.selectId);
+    return true;
+  };
+
+  const finishStroke = (points: number[]) => {
+    if (isReadOnly || points.length < 2) return;
+    if (tool === 'lasso') setOutline(lassoOutline(points));
+    else if (tool === 'brush') applyHand(brushStroke(selected, points, shapeColor, brushSize));
+    else if (tool === 'eraser') applyHand(eraserStroke(selected, points, eraserSize));
+    else if (tool === 'retouch') applyHand(retouchStroke(selected, points, retouchSize, retouchStrength));
+  };
+
+  const closePen = useCallback(() => {
+    if (penPoints.length < 6) return;
+    setOutline(penPoints);
+    setPenPoints([]);
+  }, [penPoints]);
+
+  const addPenPoint = (p: { x: number; y: number }) => {
+    setOutline(null);
+    setPenPoints((now) => {
+      // The second click of a double click lands on the first; it adds nothing.
+      const isRepeat = now.length >= 2 && Math.hypot(p.x - (now.at(-2) ?? 0), p.y - (now.at(-1) ?? 0)) < 2;
+      return isRepeat || now.length >= 480 ? now : [...now, round(p.x, 1), round(p.y, 1)];
+    });
+  };
+
+  const cutToOutline = (isKept: boolean) => {
+    if (outline && applyHand(outlineCut(selected, outline, isKept))) setOutline(null);
+  };
+
+  const shapeFromOutline = () => {
+    if (!outline) return;
+    applyHand(outlineShape(outline, shapeColor));
+    setOutline(null);
+    setTool('move');
   };
 
   const applyCrop = () => {
@@ -240,61 +338,75 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
   };
 
   const duplicateSelected = useCallback(() => {
-    if (!doc || !selected || !canDuplicate(selected) || selected.isLocked || isReadOnly) return;
-    const { patch, id } = duplicatePatch(doc, selected);
-    edit(patch, `Duplicated ${selected.name}`);
-    setSelectedId(id);
-  }, [doc, selected, isReadOnly, edit]);
+    const layers = selectedLayers.filter((l) => canDuplicate(l) && !l.isLocked);
+    if (!doc || layers.length === 0 || isReadOnly) return;
+    const { patch, ids } = duplicatePatch(doc, layers);
+    edit(patch, layers.length === 1 ? `Duplicated ${layers[0]?.name}` : `Duplicated ${layers.length} layers`);
+    setSelectedIds(ids);
+  }, [doc, selectedLayers, isReadOnly, edit]);
 
   /** Arrow keys: 1 unit a press, 10 with Shift. The presses of one burst are one history row. */
   const nudgeSelected = useCallback(
     (dx: number, dy: number) => {
-      if (!selected || selected.isLocked || isReadOnly || selected.kind === 'adjustment' || selected.kind === 'group') return;
-      const now = nudge.current?.layerId === selected.id ? nudge.current : null;
+      const layers = selectedLayers.filter(isMovable);
+      if (layers.length === 0 || isReadOnly) return;
+      const key = layers.map((l) => l.id).join(',');
+      const now = nudge.current?.key === key ? nudge.current : null;
       if (nudge.current) window.clearTimeout(nudge.current.timer);
       const total = { dx: (now?.dx ?? 0) + dx, dy: (now?.dy ?? 0) + dy };
-      const base = selected.transform;
-      const transform = { ...base, x: base.x + total.dx, y: base.y + total.dy };
-      const { id: layerId, name } = selected;
-      setLive({ layerId, changes: { transform } });
+      const moves = layers.map((l) => ({ layerId: l.id, changes: { transform: { ...l.transform, x: l.transform.x + total.dx, y: l.transform.y + total.dy } } }));
+      const summary = layers.length === 1 ? `Moved ${layers[0]?.name}` : `Moved ${layers.length} layers`;
+      setLive(moves);
       const timer = window.setTimeout(() => {
         nudge.current = null;
         setLive(null);
-        edit([{ op: 'updateLayer', layerId, changes: { transform } }], `Moved ${name}`);
+        edit(moves.map((m) => ({ op: 'updateLayer' as const, ...m })), summary);
       }, 450);
-      nudge.current = { layerId, ...total, timer };
+      nudge.current = { key, ...total, timer };
     },
-    [selected, isReadOnly, edit],
+    [selectedLayers, isReadOnly, edit],
   );
 
+  const deletable = useMemo(() => selectedLayers.filter((l) => isDeletable(l) && !l.isLocked), [selectedLayers]);
   const deleteSelected = useCallback(() => {
-    if (!selected || !isDeletable(selected) || selected.isLocked || isReadOnly) return;
-    edit([{ op: 'removeLayer', layerId: selected.id }], `Deleted ${selected.name}`);
-    setSelectedId(null);
-  }, [selected, isReadOnly, edit]);
+    if (deletable.length === 0 || isReadOnly) return;
+    edit(deletable.map((l) => ({ op: 'removeLayer' as const, layerId: l.id })), deletable.length === 1 ? `Deleted ${deletable[0]?.name}` : `Deleted ${deletable.length} layers`);
+    setSelectedIds((now) => now.filter((id) => !deletable.some((l) => l.id === id)));
+  }, [deletable, isReadOnly, edit]);
 
   // Undo, redo and delete from the keyboard, outside text fields.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) return;
+      if (tool === 'pen' && penPoints.length > 0 && !e.metaKey && !e.ctrlKey) {
+        // While the Pen is placing corners the keys act on the outline, not on the layer.
+        if (e.key === 'Enter') return closePen();
+        if (e.key === 'Backspace' || e.key === 'Delete') {
+          e.preventDefault();
+          return setPenPoints((now) => now.slice(0, -2));
+        }
+        if (e.key === 'Escape') return setPenPoints([]);
+      }
       if ((e.key === 'Delete' || e.key === 'Backspace') && !e.metaKey && !e.ctrlKey) {
-        if (selected && isDeletable(selected)) {
+        if (selectedLayers.some(isDeletable)) {
           e.preventDefault();
           deleteSelected();
         }
         return;
       }
       if (e.key === 'Escape') {
+        // The first Escape drops an outline; the next one deselects and goes back to Move.
+        if (outline) return setOutline(null);
         setArea(null);
-        setSelectedId(null);
+        setSelectedIds([]);
         setTool('move');
         return;
       }
       const step = e.shiftKey ? 10 : 1;
       const arrows: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
       const arrow = arrows[e.key];
-      if (arrow && selected && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      if (arrow && selectedLayers.length > 0 && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
         nudgeSelected(arrow[0], arrow[1]);
         return;
@@ -317,6 +429,11 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
         duplicateSelected();
         return;
       }
+      if (key === 'a' && doc) {
+        e.preventDefault();
+        setSelectedIds(doc.layers.filter(isMovable).map((l) => l.id));
+        return;
+      }
       if (key === 'z' && !e.shiftKey && editor.canUndo && !isReadOnly) {
         e.preventDefault();
         editor.undo();
@@ -327,7 +444,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [editor, isReadOnly, selected, deleteSelected, duplicateSelected, nudgeSelected, doc, edit]);
+  }, [editor, isReadOnly, selected, selectedLayers, deleteSelected, duplicateSelected, nudgeSelected, doc, edit, tool, penPoints, outline, closePen]);
 
   const viewerNames = useMemo(() => ({ ...names, viewerUserId: bundle.me.id }), [names, bundle.me.id]);
   const current = toolById(tool);
@@ -353,6 +470,24 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
   // The dashed outline: the area being selected, else the area of the selected adjustment.
   const shownArea = tool === 'select' ? (drag ? dragArea(drag) : area) : selected?.kind === 'adjustment' ? (selected.region ?? null) : null;
   const optionEvents = (events.data ?? []).filter((e) => e.optionId === null || e.optionId === optionId);
+  const strokeLook: StrokeLook | null =
+    tool === 'lasso'
+      ? { color: '#E8ECF1', width: 1, opacity: 1, isOutline: true }
+      : tool === 'brush'
+        ? { color: shapeColor, width: brushSize, opacity: 1, isOutline: false }
+        : tool === 'eraser'
+          ? { color: '#E040C8', width: eraserSize, opacity: 0.45, isOutline: false }
+          : tool === 'retouch'
+            ? { color: '#FFFFFF', width: retouchSize, opacity: 0.35, isOutline: false }
+            : null;
+  // The outline on the canvas: a finished one, or the corners the Pen has placed so far.
+  const shownOutline = outline ? { points: outline, isClosed: true } : tool === 'pen' && penPoints.length > 0 ? { points: penPoints, isClosed: false } : null;
+  const colorField = (label: string) => (
+    <label className="flex h-7 items-center gap-1.5 rounded border border-border-strong px-1.5 text-xs text-text-2">
+      {label}
+      <input type="color" aria-label={label} className="h-5 w-6 cursor-pointer border-0 bg-transparent p-0" value={shapeColor} onChange={(e) => setShapeColor(e.target.value)} />
+    </label>
+  );
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -401,10 +536,54 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
                 {v.label}
               </TextButton>
             ))}
-            <label className="ml-1 flex h-7 items-center gap-1.5 rounded border border-border-strong px-1.5 text-xs text-text-2">
-              Color
-              <input type="color" aria-label="Shape color" className="h-5 w-6 cursor-pointer border-0 bg-transparent p-0" value={shapeColor} onChange={(e) => setShapeColor(e.target.value)} />
-            </label>
+            {colorField('Shape color')}
+          </div>
+        )}
+        {tool === 'brush' && !isReadOnly && (
+          <div className="flex items-center gap-1.5">
+            {colorField('Brush color')}
+            <SizeField id="brush-size" label="Size" value={brushSize} min={2} max={160} onChange={setBrushSize} />
+          </div>
+        )}
+        {tool === 'eraser' && !isReadOnly && <SizeField id="eraser-size" label="Size" value={eraserSize} min={4} max={300} onChange={setEraserSize} />}
+        {tool === 'retouch' && !isReadOnly && (
+          <div className="flex items-center gap-1.5" role="group" aria-label="Smoothing">
+            <SizeField id="retouch-size" label="Size" value={retouchSize} min={8} max={300} onChange={setRetouchSize} />
+            {RETOUCH_STRENGTHS.map((s) => (
+              <TextButton key={s.id} isActive={s.id === retouchStrength} onClick={() => setRetouchStrength(s.id)}>
+                {s.label}
+              </TextButton>
+            ))}
+          </div>
+        )}
+        {(tool === 'lasso' || tool === 'pen') && !isReadOnly && (
+          <div className="flex items-center gap-1.5">
+            {tool === 'pen' && !outline && (
+              <Button size="sm" variant="outline" onClick={closePen} disabled={penPoints.length < 6} title="Enter">
+                Close outline
+              </Button>
+            )}
+            <Button size="sm" variant="outline" onClick={() => cutToOutline(true)} disabled={!outline} title="Giữ lại phần bên trong đường viền của layer ảnh đang chọn">
+              Keep inside
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => cutToOutline(false)} disabled={!outline} title="Xoá phần bên trong đường viền của layer ảnh đang chọn">
+              Erase inside
+            </Button>
+            <Button size="sm" variant="outline" onClick={shapeFromOutline} disabled={!outline} title="Tạo một hình tô màu theo đường viền">
+              Make a shape
+            </Button>
+            {colorField('Shape color')}
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={!outline && penPoints.length === 0}
+              onClick={() => {
+                setOutline(null);
+                setPenPoints([]);
+              }}
+            >
+              Clear
+            </Button>
           </div>
         )}
         {tool === 'text' && !isReadOnly && (
@@ -439,6 +618,17 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
             <Plus className="h-3.5 w-3.5" aria-hidden />
           </Button>
         </div>
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label="Show the YouTube video length label"
+          aria-pressed={showDurationLabel}
+          title="Hiện chỗ YouTube đặt nhãn thời lượng video, để bạn không đặt chữ hay mặt người vào đó. Nhãn này không có trong file xuất."
+          className={showDurationLabel ? 'text-accent' : undefined}
+          onClick={() => setShowDurationLabel((on) => !on)}
+        >
+          <Clock className="h-3.5 w-3.5" aria-hidden />
+        </Button>
         <span className="num text-xs text-text-3">1280 × 720</span>
         <span className="h-5 w-px bg-border" aria-hidden />
         {editor.status === 'saving' || editor.pendingCount > 0 ? (
@@ -463,6 +653,11 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
       {editor.status === 'offline' && (
         <Banner tone="warning" className="rounded-none border-x-0 border-t-0">
           Mất kết nối khi lưu. {editor.pendingCount} thao tác đang được giữ trong máy và sẽ tự lưu khi có mạng.
+        </Banner>
+      )}
+      {notice && (
+        <Banner tone="warning" className="rounded-none border-x-0 border-t-0" action={<Button size="sm" variant="ghost" onClick={() => setNotice(null)}>Dismiss</Button>}>
+          {notice}
         </Banner>
       )}
       {editor.error && (
@@ -512,14 +707,20 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
               assets={assets}
               tool={isReadOnly ? 'zoom' : tool}
               zoom={zoom}
-              selectedId={selectedId}
-              onSelect={setSelectedId}
-              onLive={(l) => setLive(l ? { layerId: l.layerId, changes: { transform: l.transform } } : null)}
+              selectedIds={selectedIds}
+              onSelect={selectLayer}
+              onLive={(moves) => setLive(moves ? moves.map((m) => ({ layerId: m.layerId, changes: { transform: m.transform } })) : null)}
+              strokeLook={strokeLook}
+              onStroke={finishStroke}
+              outline={shownOutline}
+              onPenPoint={addPenPoint}
+              onPenClose={closePen}
+              showDurationLabel={showDurationLabel}
               area={shownArea}
               onDrag={setDrag}
               onDragEnd={finishDrag}
               onPickColor={pickColor}
-              onCommit={(layerId, t) => commitTransform(layerId, t)}
+              onCommit={commitMoves}
               crop={crop}
               onCrop={setCrop}
               onZoom={(d) => setZoomIndex((i) => Math.min(ZOOMS.length - 1, Math.max(0, i + d)))}
@@ -546,25 +747,42 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
         <aside className="scrollbar-thin flex w-[250px] shrink-0 flex-col overflow-y-auto border-l border-border bg-surface" aria-label="Layers and history">
           <section className="border-b border-border p-3">
             <h2 className="text-sm font-semibold">Layers</h2>
-            <p className="mb-2 text-xs text-text-2">Bấm con mắt để ẩn hoặc hiện một layer.</p>
+            <p className="mb-2 text-xs text-text-2">Bấm con mắt để ẩn hoặc hiện một layer. Giữ Shift và bấm để chọn nhiều layer.</p>
             {doc ? (
-              <LayersPanel document={doc} names={viewerNames} selectedId={selectedId} onSelect={setSelectedId} onEdit={edit} isReadOnly={isReadOnly} />
+              <LayersPanel document={doc} names={viewerNames} selectedIds={selectedIds} onSelect={selectLayer} onEdit={edit} isReadOnly={isReadOnly} />
             ) : (
               <Skeleton className="h-32" />
             )}
           </section>
           {selected && (
             <section className="border-b border-border p-3" aria-label="Selected layer">
-              <h2 className="mb-0.5 truncate text-sm font-semibold">{selected.name}</h2>
+              <LayerName key={`name-${selected.id}`} name={selected.name} isDisabled={isReadOnly || selected.isLocked} onRename={(name) => edit([{ op: 'updateLayer', layerId: selected.id, changes: { name } }], `Renamed ${selected.name} to ${name}`)} />
               <p className="mb-2 truncate text-[11px] text-text-2">{provenanceLabel(selected.provenance, viewerNames)}</p>
               {doc && <SelectionActions document={doc} layer={selected} size={assets ? layerBox(selected, assets) : null} onEdit={edit} onDuplicate={duplicateSelected} isReadOnly={isReadOnly} />}
-              <PropertiesPanel key={selected.id} ref={textInput} layer={selected} onEdit={edit} onLive={(changes) => setLive(changes ? { layerId: selected.id, changes } : null)} isReadOnly={isReadOnly} />
+              <PropertiesPanel key={selected.id} ref={textInput} layer={selected} onEdit={edit} onLive={(changes) => setLive(changes ? [{ layerId: selected.id, changes }] : null)} isReadOnly={isReadOnly} />
               {isDeletable(selected) && (
                 <Button size="sm" variant="ghost" className="mt-2" onClick={deleteSelected} disabled={isReadOnly || selected.isLocked} title="Delete">
                   <Trash2 className="h-3.5 w-3.5" aria-hidden />
                   Delete layer
                 </Button>
               )}
+            </section>
+          )}
+          {selectedLayers.length > 1 && (
+            <section className="border-b border-border p-3" aria-label="Selected layers">
+              <h2 className="mb-0.5 text-sm font-semibold">
+                <span className="num">{selectedLayers.length}</span> layers selected
+              </h2>
+              <p className="mb-2 text-xs text-text-2">Kéo trên ảnh hoặc dùng phím mũi tên để di chuyển cả nhóm.</p>
+              <MultiSelectionActions
+                layers={selectedLayers}
+                sizes={new Map(assets ? selectedLayers.map((l) => [l.id, layerBox(l, assets)] as const) : [])}
+                onEdit={edit}
+                onDuplicate={duplicateSelected}
+                onDelete={deleteSelected}
+                canDelete={deletable.length > 0}
+                isReadOnly={isReadOnly}
+              />
             </section>
           )}
           <section className="p-3">

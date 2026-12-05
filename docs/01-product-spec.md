@@ -208,7 +208,25 @@ Bố cục từ trái sang phải:
 - **Thanh công cụ dọc (48 px):** Move, Select area, Lasso, Crop, Brush, Eraser, Retouch,
   Pen, Shape, Text, Photo, Color picker, Zoom. Công cụ đang chọn có viền màu nhấn. Dải ngang phía
   trên hiện tên công cụ và một dòng hướng dẫn tiếng Việt, cùng các nút riêng của công cụ đó.
-  Lasso, Brush, Eraser, Retouch và Pen chưa làm, hiện mờ với nhãn "Coming later".
+  Cả 13 công cụ đều dùng được (Lasso, Brush, Eraser, Retouch và Pen thêm 12/2026, Henry
+  duyệt làm sớm hơn kế hoạch).
+  - **Brush:** chọn màu và cỡ cọ rồi kéo để vẽ. Nét vẽ vào layer "Drawing" đang chọn; chưa
+    chọn layer Drawing thì tạo layer Drawing mới của người dùng. Layer Drawing di chuyển,
+    đổi cỡ, xoay được như layer hình.
+  - **Eraser:** chọn một layer ảnh hoặc layer Drawing rồi kéo để xoá. Với layer ảnh, phần xoá
+    được lưu thành dữ liệu trên layer; file ảnh gốc không đổi (quy tắc tin cậy số 1). Nút
+    "Restore erased parts" ở cột Layers trả lại toàn bộ phần đã xoá.
+  - **Retouch:** chọn một layer ảnh rồi kéo qua chỗ cần làm mịn (vết xước, nếp nhăn, chi tiết
+    thừa), ba mức Soft, Medium, Strong. Đây là cọ làm mịn, không phải công cụ sao chép vùng
+    ảnh. Vùng làm mịn cũng là dữ liệu trên layer; "Remove smoothing" bỏ hết.
+  - **Lasso:** kéo một đường tự do quanh một vùng. Sau đó chọn "Keep inside" (layer ảnh đang
+    chọn chỉ còn phần trong đường vẽ), "Erase inside" (xoá phần trong đường vẽ), hoặc "Make a
+    shape" (tạo một layer hình có viền đúng đường vừa vẽ, tô màu đang chọn).
+  - **Pen:** bấm từng điểm để vẽ đường viền bằng các đoạn thẳng. Bấm lại điểm đầu, bấm đúp
+    hoặc nhấn Enter để khép; Backspace bỏ điểm cuối; Esc bỏ cả đường. Khép xong có ba nút như
+    Lasso. Bản này chưa có đường cong.
+  - Mỗi layer nhận tối đa 120 nét (xoá, làm mịn hoặc vẽ). Đủ số thì phần mềm báo và chỉ cách
+    làm tiếp. Eraser, Lasso và Pen không cắt được layer chữ và layer hình.
   - **Select area:** kéo để khoanh một vùng chữ nhật (khung nét đứt). "Adjust this area"
     thêm một layer chỉnh sáng và màu chỉ tác động trong vùng đó; chỉnh bằng bốn thanh trượt
     Brightness, Contrast, Saturation, Hue ở cột Layers. Layer này nằm trên cùng nên đổi mọi
@@ -235,19 +253,32 @@ Bố cục từ trái sang phải:
 - **Thao tác nhanh với layer đang chọn** (thêm 12/2026, để bớt kéo thả bằng tay). Mỗi thao
   tác là một dòng lịch sử:
   - Hàng nút ở cột Layers: căn layer vào mép trái, giữa, phải, trên, giữa dọc, dưới của
-    khung; "Bring to front", "Send to back"; với layer ảnh có thêm "Fill the canvas" (phủ
-    kín khung), "Fit inside the canvas" (nằm gọn trong khung) và "Flip horizontally" (lật
-    trái phải, layer đứng yên tại chỗ).
-  - "Duplicate" (Ctrl+D) chỉ có ở layer của chính người dùng: hình, chữ tự thêm, ảnh đặt
-    bằng tay chưa cắt nền. Chữ agent viết, ảnh AI cắt nền và layer agent đã sửa không nhân
-    bản được, vì bản sao sẽ mất ghi nhận ai làm (quy tắc tin cậy số 3).
+    khung; "Bring to front", "Send to back"; "Flip horizontally" (lật trái phải, layer đứng
+    yên tại chỗ) cho ảnh, chữ, hình và layer Drawing; với layer ảnh có thêm "Fill the canvas"
+    (phủ kín khung) và "Fit inside the canvas" (nằm gọn trong khung).
+  - "Duplicate" (Ctrl+D) có ở mọi layer trừ nhóm. Bản sao giữ nguyên ghi nhận ai làm của
+    layer gốc và thêm "edited by you": bản sao của chữ agent viết vẫn ghi là của agent (quy
+    tắc tin cậy số 3). Trình duyệt gửi kèm id của layer gốc; máy chủ so bản sao với layer gốc
+    và từ chối nếu nội dung khác. Bản sao của chữ agent viết thì xoá được (chữ gốc vẫn chỉ ẩn,
+    không xoá).
+  - Bấm vào tên layer ở đầu bảng thuộc tính để đổi tên. Tên mới cũng là tên layer trong PSD;
+    phần ghi nguồn gốc không đổi theo.
+  - **Chọn nhiều layer:** giữ Shift rồi bấm trên ảnh, hoặc giữ Shift, Ctrl (Cmd) rồi bấm ở
+    cột Layers; Ctrl+A chọn mọi layer di chuyển được. Khi chọn nhiều: kéo để dời cả nhóm,
+    phím mũi tên, căn cả nhóm vào mép khung (các layer giữ khoảng cách với nhau), Duplicate,
+    ẩn hiện, khoá và xoá. Mỗi việc là một dòng lịch sử. Chưa có đổi cỡ và xoay cả nhóm.
   - Kéo layer thì nó tự bắt dính vào mép khung và hai đường giữa, kèm đường dẫn màu nhấn;
     giữ Ctrl (hoặc Cmd) để kéo tự do.
   - Phím: mũi tên dịch 1 đơn vị, Shift + mũi tên dịch 10 (một loạt bấm liền nhau là một
     dòng lịch sử); `[` và `]` đổi thứ tự; Esc bỏ chọn; phím chọn công cụ V (Move), M (Select
-    area), C (Crop), U (Shape), T (Text), P (Photo), I (Color picker), Z (Zoom).
+    area), L (Lasso), C (Crop), B (Brush), E (Eraser), R (Retouch), N (Pen), U (Shape),
+    T (Text), P (Photo), I (Color picker), Z (Zoom).
   - Layer chữ: chọn font (Anton, Inter, JetBrains Mono) và nút đổi nhanh chữ in hoa, chữ
-    thường.
+    thường; căn dòng trái, giữa, phải; "Letter spacing" (khoảng cách chữ) và "Line height"
+    (khoảng cách dòng). Căn dòng chỉ thấy khác khi chữ có từ hai dòng.
+  - Nút đồng hồ cạnh thanh zoom bật nhãn thời lượng "12:34" ở góc dưới phải, đúng chỗ YouTube
+    đè lên thumbnail, để bạn tránh đặt chữ vào đó. Nhãn chỉ hiện trong lúc sửa, không nằm
+    trong thiết kế, ảnh xuất hay PSD.
 - **Vùng làm việc (nền xám #222222):** canvas 1280 × 720, thu nhỏ vừa khung. Layer đang
   chọn có khung và 4 tay nắm (layer hình có 8 tay nắm để đổi riêng chiều rộng, chiều cao). Bên dưới là dải "AI options" gồm ba phương án A, B, C để
   chuyển qua lại, và một ô xem trước cỡ điện thoại cập nhật trực tiếp.
@@ -274,8 +305,8 @@ agent sửa đúng chỗ mà người dùng không phải tả lại. Bản th�
 
 **Thao tác tay phải có ở bản đầu:** di chuyển, đổi cỡ, xoay layer; sửa chữ (nội dung, cỡ,
 màu, viền, bóng); ẩn hiện, đổi thứ tự, khoá layer; cắt khung giữ 16:9; hoàn tác và làm lại
-không giới hạn trong phiên. Các công cụ Brush, Eraser, Retouch, Pen, Lasso làm sau, theo
-`docs/06-build-plan.md`.
+không giới hạn trong phiên. Brush, Eraser, Retouch, Pen và Lasso đã có từ 12/2026 (mô tả
+ở trên).
 
 **Trạng thái phải có:** đang tải thiết kế (khung xương), agent đang chạy (khoá các nút Run
 khác, hiện tên agent đang làm), agent lỗi (thẻ đề xuất hiện lý do và nút thử lại), mất kết

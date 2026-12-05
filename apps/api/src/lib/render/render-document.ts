@@ -3,16 +3,20 @@ import {
   adjustPixels,
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
+  DEFAULT_TEXT_LINE_HEIGHT,
+  pointsPath,
   regionPixels,
   shapeGeometry,
+  SMOOTH_PASSES,
   type AdjustmentLayer,
   type DesignDocument,
   type ImageLayer,
   type Layer,
+  type PaintLayer,
   type ShapeLayer,
   type TextLayer,
 } from '@thumbdesk/shared';
-import { configureFonts, TEXT_LINE_HEIGHT, textAscent } from './fonts.js';
+import { configureFonts, textAscent } from './fonts.js';
 
 /**
  * Server-side twin of apps/web/src/canvas/render.ts, for agents that need to look at a
@@ -20,7 +24,9 @@ import { configureFonts, TEXT_LINE_HEIGHT, textAscent } from './fonts.js';
  * the middle of a team run. Same coordinate rules: layers[0] is the top layer; a layer's
  * transform is scale, then rotation around its top-left corner, then translation.
  *
- * Image, text and shape layers are drawn as SVG and rasterised by sharp (librsvg);
+ * Image, text, shape and brush layers are drawn as SVG and rasterised by sharp (librsvg);
+ * a photo's hand edits (softened lines, erased and cut-away parts) are applied to the photo
+ * with sharp before it is embedded;
  * adjustment layers run the shared adjustPixels on the pixels below them, all of them or
  * only the layer's region. Exports still use the
  * browser renderer, so thumbnail.png and the PSD never depend on this file.
@@ -28,7 +34,7 @@ import { configureFonts, TEXT_LINE_HEIGHT, textAscent } from './fonts.js';
 
 export type LoadFile = (fileId: string) => Promise<Buffer>;
 
-type DrawItem = { layer: ImageLayer | TextLayer | ShapeLayer | AdjustmentLayer; alpha: number };
+type DrawItem = { layer: ImageLayer | TextLayer | ShapeLayer | AdjustmentLayer | PaintLayer; alpha: number };
 
 /** Largest image side embedded in the SVG; bigger photos are downsampled (same box size). */
 const MAX_EMBED_SIDE = 2560;
@@ -57,19 +63,56 @@ function flatten(layers: Layer[], alpha: number, out: DrawItem[]): DrawItem[] {
 
 type EmbeddedImage = { href: string; width: number; height: number };
 
+function svgSheet(width: number, height: number, body: string): Buffer {
+  return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${body}</svg>`);
+}
+
+const LINE = 'fill="none" stroke-linecap="round" stroke-linejoin="round"';
+
+/**
+ * The user's hand edits on a photo, like handEdited in the web renderer: softened along
+ * the Retouch lines, then the erased and cut-away parts removed, in order.
+ */
+async function applyHandEdits(pixels: Buffer, width: number, height: number, layer: ImageLayer): Promise<Buffer> {
+  let out: Buffer = pixels;
+  const blurs = [...new Set((layer.smooths ?? []).map((s) => s.blur))];
+  for (const blur of blurs) {
+    const lines = SMOOTH_PASSES.map((pass) =>
+      (layer.smooths ?? [])
+        .filter((s) => s.blur === blur)
+        .map((s) => `<path d="${pointsPath(s.points, false)}" ${LINE} stroke="#fff" stroke-opacity="${pass.alpha}" stroke-width="${num(s.width * pass.widthShare)}"/>`)
+        .join(''),
+    ).join('');
+    // Half the radius as sigma is about what shrinking and enlarging by the radius gives in the browser.
+    const soft = await sharp(out).blur(Math.max(0.3, blur / 2)).composite([{ input: svgSheet(width, height, lines), blend: 'dest-in' }]).png().toBuffer();
+    out = await sharp(out).composite([{ input: soft }]).png().toBuffer();
+  }
+  for (const cut of layer.cuts ?? []) {
+    const shape =
+      cut.type === 'stroke'
+        ? `<path d="${pointsPath(cut.points, false)}" ${LINE} stroke="#000" stroke-width="${num(cut.width)}"/>`
+        : `<path d="${pointsPath(cut.points, true)}" fill="#000"/>`;
+    const blend = cut.type === 'area' && cut.isKept ? 'dest-in' : 'dest-out';
+    out = await sharp(out).composite([{ input: svgSheet(width, height, shape), blend }]).png().toBuffer();
+  }
+  return out;
+}
+
 /** The photo, oriented like the browser shows it, with its cut-out mask applied. */
 async function embedImage(layer: ImageLayer, load: LoadFile, cache: Map<string, Promise<EmbeddedImage>>): Promise<EmbeddedImage> {
-  const key = `${layer.fileId}|${layer.maskFileId ?? ''}`;
+  const hasHandEdits = Boolean(layer.cuts?.length || layer.smooths?.length);
+  const key = `${layer.fileId}|${layer.maskFileId ?? ''}|${hasHandEdits ? JSON.stringify([layer.smooths ?? [], layer.cuts ?? []]) : ''}`;
   let hit = cache.get(key);
   if (!hit) {
     hit = (async () => {
       const oriented = await sharp(await load(layer.fileId)).rotate().ensureAlpha().png().toBuffer({ resolveWithObject: true });
       const { width, height } = oriented.info;
-      let pixels = oriented.data;
+      let pixels: Buffer = oriented.data;
       if (layer.maskFileId) {
         const mask = await sharp(await load(layer.maskFileId)).ensureAlpha().resize(width, height, { fit: 'fill' }).png().toBuffer();
         pixels = await sharp(pixels).composite([{ input: mask, blend: 'dest-in' }]).png().toBuffer();
       }
+      if (hasHandEdits) pixels = await applyHandEdits(pixels, width, height, layer);
       const factor = Math.min(1, MAX_EMBED_SIDE / Math.max(width, height));
       if (factor < 1) pixels = await sharp(pixels).resize(Math.round(width * factor), Math.round(height * factor)).png().toBuffer();
       return { href: `data:image/png;base64,${pixels.toString('base64')}`, width, height };
@@ -83,21 +126,58 @@ function imageSvg(layer: ImageLayer, alpha: number, image: EmbeddedImage): strin
   return `<g opacity="${num(alpha * layer.opacity)}"><image href="${image.href}" xlink:href="${image.href}" x="0" y="0" width="${image.width}" height="${image.height}" preserveAspectRatio="none" transform="${transformAttr(layer)}"/></g>`;
 }
 
-function textLinesSvg(layer: TextLayer, paint: string): string {
-  const lineHeight = layer.fontSize * TEXT_LINE_HEIGHT;
-  const ascent = textAscent(layer.fontFamily, layer.fontSize);
+function textAttrs(layer: TextLayer, fontSize: number): string {
+  const spacing = layer.letterSpacing ? ` letter-spacing="${num((layer.letterSpacing * fontSize) / layer.fontSize)}"` : '';
+  return `font-family="'${escapeXml(layer.fontFamily)}', Impact, sans-serif" font-size="${num(fontSize)}"${spacing} xml:space="preserve"`;
+}
+
+/** Font size the lines are measured at; the result is scaled to the layer's size. */
+const MEASURE_SIZE = 40;
+
+/**
+ * Where each line starts, measured from the left edge of the layer's box without its
+ * outline. Left-aligned text needs no measuring. For centred and right-aligned text the
+ * lines are drawn once and their inked widths read back, because nothing here can ask the
+ * font for a width; that is within a pixel or two of the browser, which is enough for the
+ * pictures the agents look at.
+ */
+async function lineStarts(layer: TextLayer): Promise<number[]> {
+  const lines = layer.text.split('\n');
+  const align = layer.align ?? 'left';
+  if (align === 'left' || lines.length < 2) return lines.map(() => 0);
+  const band = MEASURE_SIZE * 2;
+  const longest = Math.max(1, ...lines.map((l) => l.length));
+  const sheetWidth = Math.min(8000, Math.ceil(longest * (MEASURE_SIZE + Math.max(0, layer.letterSpacing ?? 0)) + MEASURE_SIZE * 2));
+  const body = lines.map((line, i) => `<text x="${MEASURE_SIZE}" y="${i * band + MEASURE_SIZE * 1.4}" ${textAttrs(layer, MEASURE_SIZE)} fill="#fff">${escapeXml(line)}</text>`).join('');
+  const { data, info } = await sharp(svgSheet(sheetWidth, band * lines.length, body)).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const widths = lines.map((_, i) => {
+    let first = Infinity;
+    let last = -Infinity;
+    for (let y = i * band; y < (i + 1) * band; y += 1) {
+      for (let x = 0; x < info.width; x += 1) {
+        if ((data[(y * info.width + x) * info.channels + 3] ?? 0) > 8) {
+          if (x < first) first = x;
+          if (x > last) last = x;
+        }
+      }
+    }
+    return last >= first ? ((last - first + 1) * layer.fontSize) / MEASURE_SIZE : 0;
+  });
+  const inner = Math.max(1, ...widths);
+  return widths.map((w) => (inner - w) * (align === 'center' ? 0.5 : 1));
+}
+
+function textLinesSvg(layer: TextLayer, paint: string, starts: number[]): string {
+  const lineHeight = layer.fontSize * (layer.lineHeight ?? DEFAULT_TEXT_LINE_HEIGHT);
+  const ascent = textAscent(layer.fontFamily, layer.fontSize, layer.lineHeight);
   const stroke = layer.strokeColor && layer.strokeWidth ? layer.strokeWidth : 0;
-  const family = `'${escapeXml(layer.fontFamily)}', Impact, sans-serif`;
   return layer.text
     .split('\n')
-    .map(
-      (line, i) =>
-        `<text x="${num(stroke)}" y="${num(i * lineHeight + ascent)}" font-family="${family}" font-size="${num(layer.fontSize)}" xml:space="preserve" ${paint}>${escapeXml(line)}</text>`,
-    )
+    .map((line, i) => `<text x="${num(stroke + (starts[i] ?? 0))}" y="${num(i * lineHeight + ascent)}" ${textAttrs(layer, layer.fontSize)} ${paint}>${escapeXml(line)}</text>`)
     .join('');
 }
 
-function textSvg(layer: TextLayer, alpha: number, id: number): { defs: string; body: string } {
+function textSvg(layer: TextLayer, alpha: number, id: number, starts: number[]): { defs: string; body: string } {
   const stroke = layer.strokeColor && layer.strokeWidth ? layer.strokeWidth : 0;
   const strokePaint = stroke ? `stroke="${escapeXml(layer.strokeColor ?? '#000')}" stroke-width="${num(stroke * 2)}" stroke-linejoin="round"` : '';
   const transform = transformAttr(layer);
@@ -111,10 +191,10 @@ function textSvg(layer: TextLayer, alpha: number, id: number): { defs: string; b
     defs = `<filter id="${filterId}" filterUnits="userSpaceOnUse" x="${-CANVAS_WIDTH}" y="${-CANVAS_HEIGHT}" width="${CANVAS_WIDTH * 3}" height="${CANVAS_HEIGHT * 3}" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="${num((layer.shadow.blur * s) / 2)}"/><feOffset dx="${num(layer.shadow.x * s)}" dy="${num(layer.shadow.y * s)}" result="offset"/><feFlood flood-color="${escapeXml(layer.shadow.color)}"/><feComposite in2="offset" operator="in"/></filter>`;
     // The canvas draws the shadow from the stroke when there is one, else from the fill.
     const shadowPaint = stroke ? `fill="none" ${strokePaint}` : `fill="${escapeXml(layer.fill)}"`;
-    shadow = `<g filter="url(#${filterId})"><g transform="${transform}">${textLinesSvg(layer, shadowPaint)}</g></g>`;
+    shadow = `<g filter="url(#${filterId})"><g transform="${transform}">${textLinesSvg(layer, shadowPaint, starts)}</g></g>`;
   }
   const paint = `fill="${escapeXml(layer.fill)}" ${strokePaint} paint-order="stroke"`;
-  const body = `<g opacity="${num(alpha * layer.opacity)}">${shadow}<g transform="${transform}">${textLinesSvg(layer, paint)}</g></g>`;
+  const body = `<g opacity="${num(alpha * layer.opacity)}">${shadow}<g transform="${transform}">${textLinesSvg(layer, paint, starts)}</g></g>`;
   return { defs, body };
 }
 
@@ -132,16 +212,49 @@ function shapeSvg(layer: ShapeLayer, alpha: number): string {
   return `<g opacity="${num(alpha * layer.opacity)}"><g transform="${transformAttr(layer)}">${element}</g></g>`;
 }
 
+/**
+ * Brush lines in order. An eraser line removes what the lines before it painted, so each
+ * run of painted lines is masked by the eraser lines that come after it.
+ */
+function paintSvg(layer: PaintLayer, alpha: number, id: number): { defs: string; body: string } {
+  const defs: string[] = [];
+  const body: string[] = [];
+  const line = (s: PaintLayer['strokes'][number], color: string) => `<path d="${pointsPath(s.points, false)}" ${LINE} stroke="${escapeXml(color)}" stroke-width="${num(s.width)}"/>`;
+  let run: string[] = [];
+  const flush = (from: number) => {
+    if (run.length === 0) return;
+    const erasers = layer.strokes.slice(from).filter((s) => s.isEraser);
+    if (erasers.length === 0) body.push(run.join(''));
+    else {
+      const maskId = `paint${id}-${defs.length}`;
+      defs.push(`<mask id="${maskId}" maskUnits="userSpaceOnUse" x="-20000" y="-20000" width="40000" height="40000"><rect x="-20000" y="-20000" width="40000" height="40000" fill="#fff"/>${erasers.map((s) => line(s, '#000')).join('')}</mask>`);
+      body.push(`<g mask="url(#${maskId})">${run.join('')}</g>`);
+    }
+    run = [];
+  };
+  layer.strokes.forEach((s, i) => {
+    if (s.isEraser) flush(i);
+    else run.push(line(s, s.color));
+  });
+  flush(layer.strokes.length);
+  return { defs: defs.join(''), body: `<g opacity="${num(alpha * layer.opacity)}"><g transform="${transformAttr(layer)}">${body.join('')}</g></g>` };
+}
+
 async function drawRun(canvas: Buffer, items: DrawItem[], load: LoadFile, cache: Map<string, Promise<EmbeddedImage>>): Promise<Buffer> {
   const defs: string[] = [];
   const body: string[] = [];
   for (const [i, item] of items.entries()) {
     if (item.layer.kind === 'image') body.push(imageSvg(item.layer, item.alpha, await embedImage(item.layer, load, cache)));
     else if (item.layer.kind === 'text') {
-      const svg = textSvg(item.layer, item.alpha, i);
+      const svg = textSvg(item.layer, item.alpha, i, await lineStarts(item.layer));
       defs.push(svg.defs);
       body.push(svg.body);
     } else if (item.layer.kind === 'shape') body.push(shapeSvg(item.layer, item.alpha));
+    else if (item.layer.kind === 'paint') {
+      const svg = paintSvg(item.layer, item.alpha, i);
+      defs.push(svg.defs);
+      body.push(svg.body);
+    }
   }
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${CANVAS_WIDTH}" height="${CANVAS_HEIGHT}" viewBox="0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}"><defs>${defs.join('')}</defs>${body.join('')}</svg>`;
   return sharp(canvas, { raw: { width: CANVAS_WIDTH, height: CANVAS_HEIGHT, channels: 4 } })

@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DEFAULT_TEXT_LINE_HEIGHT } from '@thumbdesk/shared';
 
 const FONT_DIR = new URL('../../../assets/fonts/render/', import.meta.url).pathname;
 
@@ -19,14 +20,12 @@ const FONT_METRICS: Record<string, { ascent: number; descent: number }> = {
 /** The browser renderer's fallback when a font reports no metrics. */
 const FALLBACK_METRICS = { ascent: 0.9, descent: 0.22 };
 
-export const TEXT_LINE_HEIGHT = 1.12;
-
 /** Distance from the top of a line box to the alphabetic baseline (same formula as the web renderer). */
-export function textAscent(fontFamily: string, fontSize: number): number {
+export function textAscent(fontFamily: string, fontSize: number, lineHeight: number = DEFAULT_TEXT_LINE_HEIGHT): number {
   const m = FONT_METRICS[fontFamily] ?? FALLBACK_METRICS;
   const ascent = m.ascent * fontSize;
   const descent = m.descent * fontSize;
-  return ascent + (fontSize * TEXT_LINE_HEIGHT - ascent - descent) / 2;
+  return ascent + (fontSize * lineHeight - ascent - descent) / 2;
 }
 
 let isConfigured = false;

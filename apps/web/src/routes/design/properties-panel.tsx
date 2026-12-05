@@ -1,6 +1,9 @@
-import { TEXT_FONTS, type AdjustmentLayer, type DocumentPatch, type Layer, type LayerChanges, type ShapeLayer, type TextLayer } from '@thumbdesk/shared';
+import { DEFAULT_TEXT_LINE_HEIGHT, TEXT_FONTS, type AdjustmentLayer, type DocumentPatch, type ImageLayer, type Layer, type LayerChanges, type ShapeLayer, type TextAlign, type TextLayer } from '@thumbdesk/shared';
+import { AlignCenter, AlignLeft, AlignRight, type LucideIcon } from 'lucide-react';
 import { forwardRef, useEffect, useRef, useState } from 'react';
+import { Button } from '@/components/ui/button';
 import { Checkbox, Input, Label } from '@/components/ui/field';
+import { cn } from '@/lib/cn';
 import { textLayerName } from './new-layers';
 
 type Props = {
@@ -172,6 +175,38 @@ function ShapeFields({ layer, onEdit, isReadOnly }: { layer: ShapeLayer } & Omit
   );
 }
 
+const TEXT_ALIGN_BUTTONS: Array<{ id: TextAlign; label: string; icon: LucideIcon }> = [
+  { id: 'left', label: 'Align lines left', icon: AlignLeft },
+  { id: 'center', label: 'Center lines', icon: AlignCenter },
+  { id: 'right', label: 'Align lines right', icon: AlignRight },
+];
+
+/** What the user did by hand on a photo layer, with a way back. The photo file itself is never changed. */
+function ImageFields({ layer, onEdit, isReadOnly }: { layer: ImageLayer } & Omit<Props, 'layer' | 'onLive'>) {
+  const cuts = layer.cuts?.length ?? 0;
+  const smooths = layer.smooths?.length ?? 0;
+  if (cuts === 0 && smooths === 0) return null;
+  return (
+    <div className="space-y-1.5">
+      <p className="text-xs text-text-2">
+        Layer này có {[cuts > 0 ? `${cuts} nét xoá hoặc vùng cắt` : '', smooths > 0 ? `${smooths} nét làm mịn` : ''].filter(Boolean).join(' và ')} do bạn làm tay. Ảnh gốc vẫn nguyên.
+      </p>
+      <div className="flex flex-wrap gap-1.5">
+        {cuts > 0 && (
+          <Button size="sm" variant="outline" disabled={isReadOnly} onClick={() => onEdit([{ op: 'updateLayer', layerId: layer.id, changes: { cuts: [] } }], `Restored the erased parts of ${layer.name}`)}>
+            Restore erased parts
+          </Button>
+        )}
+        {smooths > 0 && (
+          <Button size="sm" variant="outline" disabled={isReadOnly} onClick={() => onEdit([{ op: 'updateLayer', layerId: layer.id, changes: { smooths: [] } }], `Removed the smoothing of ${layer.name}`)}>
+            Remove smoothing
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<Props, 'layer' | 'onLive'>>(function TextFields({ layer, onEdit, isReadOnly }, ref) {
   const [text, setText] = useState(layer.text);
   useEffect(() => setText(layer.text), [layer.text]);
@@ -238,6 +273,43 @@ const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<P
           {isUpper ? 'lowercase' : 'UPPERCASE'}
         </button>
       </div>
+      <div>
+        <p className="mb-1 text-xs font-medium text-text-2">Align</p>
+        <div className="flex gap-1" role="group" aria-label="Line alignment" title="Căn các dòng trong khối chữ. Thấy rõ khi chữ có từ 2 dòng, xuống dòng bằng Shift+Enter.">
+          {TEXT_ALIGN_BUTTONS.map((a) => {
+            const isActive = (layer.align ?? 'left') === a.id;
+            return (
+              <button
+                key={a.id}
+                type="button"
+                aria-label={a.label}
+                aria-pressed={isActive}
+                disabled={isReadOnly}
+                onClick={() => !isActive && change({ align: a.id }, `Aligned the lines of ${layer.name} ${a.id}`)}
+                className={cn(
+                  'flex h-7 w-8 items-center justify-center rounded border disabled:cursor-not-allowed disabled:opacity-50',
+                  isActive ? 'border-accent bg-accent-soft text-accent' : 'border-border-strong text-text-2 hover:bg-surface-2 hover:text-text',
+                )}
+              >
+                <a.icon className="h-3.5 w-3.5" aria-hidden />
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <NumberField id="letter-spacing" label="Letter spacing" value={layer.letterSpacing ?? 0} min={-20} max={200} disabled={isReadOnly} onCommit={(v) => change({ letterSpacing: v }, `Set letter spacing to ${v}`)} />
+        <NumberField
+          id="line-height"
+          label="Line height"
+          value={layer.lineHeight ?? DEFAULT_TEXT_LINE_HEIGHT}
+          min={0.6}
+          max={3}
+          step={0.05}
+          disabled={isReadOnly}
+          onCommit={(v) => change({ lineHeight: Math.round(v * 100) / 100 }, `Set line height to ${Math.round(v * 100) / 100}`)}
+        />
+      </div>
       <div className="grid grid-cols-2 gap-2">
         <NumberField id="font-size" label="Size" suffix="px" value={layer.fontSize} min={4} max={600} disabled={isReadOnly} onCommit={(v) => change({ fontSize: v }, `Set text size to ${v}`)} />
         <ColorField id="fill" label="Color" value={layer.fill} disabled={isReadOnly} onCommit={(v) => change({ fill: v }, `Set text color to ${v}`)} />
@@ -258,8 +330,9 @@ const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<P
 
 /**
  * Properties of the selected layer: opacity for all, position for all but adjustments;
- * content, size, colours, outline and shadow for text; size, fill and outline for shapes;
- * light and colour sliders for adjustments.
+ * content, font, alignment, spacing, size, colours, outline and shadow for text; size, fill
+ * and outline for shapes; light and colour sliders for adjustments; the hand edits of a
+ * photo with a way to take them back.
  */
 export const PropertiesPanel = forwardRef<HTMLTextAreaElement, Props>(function PropertiesPanel({ layer, onEdit, onLive, isReadOnly }, ref) {
   const t = layer.transform;
@@ -270,6 +343,8 @@ export const PropertiesPanel = forwardRef<HTMLTextAreaElement, Props>(function P
       {layer.isLocked && <p className="text-xs text-text-2">Layer đang khoá. Bạn mở khoá ở danh sách trên để sửa.</p>}
       {layer.kind === 'text' && <TextFields ref={ref} layer={layer} onEdit={onEdit} isReadOnly={disabled} />}
       {layer.kind === 'shape' && <ShapeFields layer={layer} onEdit={onEdit} isReadOnly={disabled} />}
+      {layer.kind === 'image' && <ImageFields layer={layer} onEdit={onEdit} isReadOnly={disabled} />}
+      {layer.kind === 'paint' && <p className="text-xs text-text-2">Layer nét vẽ tay, {layer.strokes.length} nét. Bạn dùng Brush để vẽ thêm và Eraser để xoá bớt.</p>}
       {layer.kind === 'adjustment' && <AdjustmentFields layer={layer} onEdit={onEdit} onLive={onLive} isReadOnly={disabled} />}
       {layer.kind !== 'adjustment' && (
         <div className="grid grid-cols-3 gap-2">

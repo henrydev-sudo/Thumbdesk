@@ -2,12 +2,15 @@ import {
   adjustPixels,
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
+  DEFAULT_TEXT_LINE_HEIGHT,
   regionPixels,
   shapeGeometry,
+  SMOOTH_PASSES,
   type AdjustmentLayer,
   type DesignDocument,
   type ImageLayer,
   type Layer,
+  type PaintLayer,
   type ShapeLayer,
   type TextLayer,
 } from '@thumbdesk/shared';
@@ -20,13 +23,11 @@ import type { Assets } from './assets';
  * and "thumbnail.png matches the PSD composite" true.
  *
  * Coordinates are design units (1280 × 720). A layer's transform maps its local box
- * (image: natural pixels; text: measured lines; shape: its width × height) with scale and then rotation around the
+ * (image: natural pixels; text: measured lines; shape and brush drawing: its width × height) with scale and then rotation around the
  * layer's top-left corner, then translation.
  */
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
-
-export const TEXT_LINE_HEIGHT = 1.12;
 
 export type LayerBox = { width: number; height: number };
 
@@ -48,6 +49,48 @@ export function textLines(layer: TextLayer): string[] {
   return layer.text.split('\n');
 }
 
+function lineHeightOf(layer: TextLayer): number {
+  return layer.fontSize * (layer.lineHeight ?? DEFAULT_TEXT_LINE_HEIGHT);
+}
+
+/**
+ * Width of one line with the layer's letter spacing (none after the last letter). Spaced
+ * text is measured and drawn letter by letter, so it looks the same in every browser.
+ */
+function lineWidth(ctx: Ctx, line: string, spacing: number): number {
+  if (!spacing) return ctx.measureText(line).width;
+  const letters = [...line];
+  return letters.reduce((sum, letter) => sum + ctx.measureText(letter).width, 0) + spacing * Math.max(0, letters.length - 1);
+}
+
+function paintLine(ctx: Ctx, how: 'fill' | 'stroke', line: string, x: number, y: number, spacing: number): void {
+  if (!spacing) {
+    if (how === 'fill') ctx.fillText(line, x, y);
+    else ctx.strokeText(line, x, y);
+    return;
+  }
+  let at = x;
+  for (const letter of line) {
+    if (how === 'fill') ctx.fillText(letter, at, y);
+    else ctx.strokeText(letter, at, y);
+    at += ctx.measureText(letter).width + spacing;
+  }
+}
+
+const ALIGN_SHARE = { left: 0, center: 0.5, right: 1 } as const;
+
+/** Where each line starts inside the layer's box, and the box width without the outline. */
+export function textLayout(layer: TextLayer): { widths: number[]; inner: number; starts: number[] } {
+  const ctx = measurer();
+  ctx.font = textFont(layer);
+  const spacing = layer.letterSpacing ?? 0;
+  const widths = textLines(layer).map((line) => lineWidth(ctx, line, spacing));
+  const inner = Math.max(1, ...widths);
+  const share = ALIGN_SHARE[layer.align ?? 'left'];
+  const stroke = layer.strokeColor && layer.strokeWidth ? layer.strokeWidth : 0;
+  return { widths, inner, starts: widths.map((w) => stroke + (inner - w) * share) };
+}
+
 /** Distance from the top of a line box to the alphabetic baseline. */
 export function textAscent(layer: TextLayer): number {
   const ctx = measurer();
@@ -55,8 +98,7 @@ export function textAscent(layer: TextLayer): number {
   const m = ctx.measureText('Hg');
   const ascent = m.fontBoundingBoxAscent || layer.fontSize * 0.9;
   const descent = m.fontBoundingBoxDescent || layer.fontSize * 0.22;
-  const lineHeight = layer.fontSize * TEXT_LINE_HEIGHT;
-  return ascent + (lineHeight - ascent - descent) / 2;
+  return ascent + (lineHeightOf(layer) - ascent - descent) / 2;
 }
 
 export function layerBox(layer: Layer, assets: Assets): LayerBox {
@@ -65,13 +107,10 @@ export function layerBox(layer: Layer, assets: Assets): LayerBox {
     return { width: img?.width ?? 1, height: img?.height ?? 1 };
   }
   if (layer.kind === 'text') {
-    const ctx = measurer();
-    ctx.font = textFont(layer);
-    const lines = textLines(layer);
-    const width = Math.max(1, ...lines.map((line) => ctx.measureText(line).width)) + (layer.strokeWidth ?? 0) * 2;
-    return { width, height: lines.length * layer.fontSize * TEXT_LINE_HEIGHT };
+    const { inner, widths } = textLayout(layer);
+    return { width: inner + (layer.strokeWidth ?? 0) * 2, height: widths.length * lineHeightOf(layer) };
   }
-  if (layer.kind === 'shape') return { width: layer.width, height: layer.height };
+  if (layer.kind === 'shape' || layer.kind === 'paint') return { width: layer.width, height: layer.height };
   return { width: CANVAS_WIDTH, height: CANVAS_HEIGHT };
 }
 
@@ -127,23 +166,130 @@ function maskedImage(img: ImageBitmap, mask: ImageBitmap): OffscreenCanvas {
 
 export type ImageDrawOptions = { applyMask: boolean };
 
+function tracePoints(ctx: Ctx, points: readonly number[], isClosed: boolean): void {
+  ctx.beginPath();
+  for (let i = 0; i + 1 < points.length; i += 2) {
+    if (i === 0) ctx.moveTo(points[i] ?? 0, points[i + 1] ?? 0);
+    else ctx.lineTo(points[i] ?? 0, points[i + 1] ?? 0);
+  }
+  if (isClosed) ctx.closePath();
+}
+
+function workCanvas(width: number, height: number): { canvas: OffscreenCanvas; ctx: OffscreenCanvasRenderingContext2D } {
+  const canvas = new OffscreenCanvas(Math.max(1, Math.round(width)), Math.max(1, Math.round(height)));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D is not available');
+  ctx.imageSmoothingQuality = 'high';
+  return { canvas, ctx };
+}
+
+/** Hand edits are worked out on a copy no larger than this on its long side; exports are at most 1920 wide. */
+const MAX_HAND_EDIT_SIDE = 2560;
+const handEditCache = new WeakMap<object, { key: string; canvas: OffscreenCanvas }>();
+
+/**
+ * The photo with the user's hand edits: softened along the Retouch lines, then with the
+ * erased and cut-away parts removed. The stored photo is not changed; this copy is made
+ * again whenever the edits change.
+ */
+function handEdited(source: ImageBitmap | OffscreenCanvas, width: number, height: number, layer: ImageLayer): OffscreenCanvas {
+  const key = JSON.stringify([layer.smooths ?? [], layer.cuts ?? []]);
+  const hit = handEditCache.get(source);
+  if (hit && hit.key === key) return hit.canvas;
+  const f = Math.min(1, MAX_HAND_EDIT_SIDE / Math.max(width, height));
+  const { canvas, ctx } = workCanvas(width * f, height * f);
+  ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+  // Softening: a blurred copy of the photo, shown only along the lines. Shrinking and
+  // enlarging the picture is a blur every browser draws the same way.
+  const blurs = [...new Set((layer.smooths ?? []).map((s) => s.blur))];
+  for (const blur of blurs) {
+    const shrink = Math.max(1, blur * f);
+    const small = workCanvas(canvas.width / shrink, canvas.height / shrink);
+    small.ctx.drawImage(canvas, 0, 0, small.canvas.width, small.canvas.height);
+    const soft = workCanvas(canvas.width, canvas.height);
+    soft.ctx.lineCap = 'round';
+    soft.ctx.lineJoin = 'round';
+    soft.ctx.scale(f, f);
+    for (const pass of SMOOTH_PASSES) {
+      soft.ctx.strokeStyle = `rgba(255,255,255,${pass.alpha})`;
+      for (const s of layer.smooths ?? []) {
+        if (s.blur !== blur) continue;
+        soft.ctx.lineWidth = s.width * pass.widthShare;
+        tracePoints(soft.ctx, s.points, false);
+        soft.ctx.stroke();
+      }
+    }
+    soft.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    soft.ctx.globalCompositeOperation = 'source-in';
+    soft.ctx.drawImage(small.canvas, 0, 0, canvas.width, canvas.height);
+    ctx.drawImage(soft.canvas, 0, 0);
+  }
+  ctx.scale(f, f);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.fillStyle = '#000';
+  ctx.strokeStyle = '#000';
+  for (const cut of layer.cuts ?? []) {
+    if (cut.type === 'stroke') {
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.lineWidth = cut.width;
+      tracePoints(ctx, cut.points, false);
+      ctx.stroke();
+    } else {
+      ctx.globalCompositeOperation = cut.isKept ? 'destination-in' : 'destination-out';
+      tracePoints(ctx, cut.points, true);
+      ctx.fill();
+    }
+  }
+  handEditCache.set(source, { key, canvas });
+  return canvas;
+}
+
 function drawImageLayer(ctx: Ctx, layer: ImageLayer, assets: Assets, scale: number, opts: ImageDrawOptions): void {
   const img = assets.get(layer.fileId);
   if (!img) return;
   const mask = layer.maskFileId ? assets.get(layer.maskFileId) : undefined;
-  const source = mask && opts.applyMask ? maskedImage(img, mask) : img;
+  const masked = mask && opts.applyMask ? maskedImage(img, mask) : img;
+  const hasHandEdits = Boolean(layer.cuts?.length || layer.smooths?.length);
+  const source = hasHandEdits ? handEdited(masked, img.width, img.height, layer) : masked;
   ctx.save();
   ctx.globalAlpha *= layer.opacity;
   applyTransform(ctx, layer, scale);
-  ctx.drawImage(source, 0, 0);
+  ctx.drawImage(source, 0, 0, img.width, img.height);
+  ctx.restore();
+}
+
+/**
+ * Brush lines are drawn on their own sheet first, so an eraser line only removes paint of
+ * this layer and the layer's opacity applies to the drawing as a whole.
+ */
+function drawPaintLayer(ctx: Ctx, layer: PaintLayer, scale: number): void {
+  const sheet = workCanvas(ctx.canvas.width, ctx.canvas.height);
+  sheet.ctx.setTransform(ctx.getTransform());
+  applyTransform(sheet.ctx, layer, scale);
+  sheet.ctx.lineCap = 'round';
+  sheet.ctx.lineJoin = 'round';
+  for (const stroke of layer.strokes) {
+    sheet.ctx.globalCompositeOperation = stroke.isEraser ? 'destination-out' : 'source-over';
+    sheet.ctx.strokeStyle = stroke.isEraser ? '#000' : stroke.color;
+    sheet.ctx.lineWidth = stroke.width;
+    tracePoints(sheet.ctx, stroke.points, false);
+    sheet.ctx.stroke();
+  }
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha *= layer.opacity;
+  ctx.drawImage(sheet.canvas, 0, 0);
   ctx.restore();
 }
 
 function drawTextLayer(ctx: Ctx, layer: TextLayer, scale: number, effects = true): void {
   const lines = textLines(layer);
-  const lineHeight = layer.fontSize * TEXT_LINE_HEIGHT;
+  const lineHeight = lineHeightOf(layer);
   const ascent = textAscent(layer);
   const stroke = layer.strokeColor && layer.strokeWidth ? layer.strokeWidth : 0;
+  const spacing = layer.letterSpacing ?? 0;
+  const { starts } = textLayout(layer);
   const deviceScale = scale * Math.abs(layer.transform.scaleY);
   ctx.save();
   ctx.globalAlpha *= layer.opacity;
@@ -153,7 +299,7 @@ function drawTextLayer(ctx: Ctx, layer: TextLayer, scale: number, effects = true
   ctx.lineJoin = 'round';
   ctx.miterLimit = 2;
   lines.forEach((line, i) => {
-    const x = stroke;
+    const x = starts[i] ?? stroke;
     const y = i * lineHeight + ascent;
     if (effects && layer.shadow) {
       ctx.save();
@@ -164,20 +310,20 @@ function drawTextLayer(ctx: Ctx, layer: TextLayer, scale: number, effects = true
       if (stroke && layer.strokeColor) {
         ctx.strokeStyle = layer.strokeColor;
         ctx.lineWidth = stroke * 2;
-        ctx.strokeText(line, x, y);
+        paintLine(ctx, 'stroke', line, x, y, spacing);
       } else {
         ctx.fillStyle = layer.fill;
-        ctx.fillText(line, x, y);
+        paintLine(ctx, 'fill', line, x, y, spacing);
       }
       ctx.restore();
     }
     if (effects && stroke && layer.strokeColor) {
       ctx.strokeStyle = layer.strokeColor;
       ctx.lineWidth = stroke * 2;
-      ctx.strokeText(line, x, y);
+      paintLine(ctx, 'stroke', line, x, y, spacing);
     }
     ctx.fillStyle = layer.fill;
-    ctx.fillText(line, x, y);
+    paintLine(ctx, 'fill', line, x, y, spacing);
   });
   ctx.restore();
 }
@@ -237,6 +383,7 @@ function drawLayers(ctx: Ctx, layers: Layer[], assets: Assets, opts: Required<Om
     if (layer.kind === 'image') drawImageLayer(ctx, layer, assets, opts.scale, { applyMask: opts.applyMasks });
     else if (layer.kind === 'text') drawTextLayer(ctx, layer, opts.scale);
     else if (layer.kind === 'shape') drawShapeLayer(ctx, layer, opts.scale);
+    else if (layer.kind === 'paint') drawPaintLayer(ctx, layer, opts.scale);
     else if (layer.kind === 'adjustment') drawAdjustment(ctx, layer, opts.scale);
     else {
       ctx.save();
@@ -275,7 +422,7 @@ export type LayerPixels = { left: number; top: number; width: number; height: nu
 
 /**
  * One layer alone, in document coordinates, clipped to the canvas and trimmed to its
- * bounds. Used for PSD layers (photos, text and shapes). Text is drawn without stroke and shadow when the PSD keeps
+ * bounds. Used for PSD layers (photos, text, shapes and brush drawings). Text is drawn without stroke and shadow when the PSD keeps
  * them as layer effects, so Photoshop does not draw them twice.
  */
 export function renderLayerPixels(layer: Layer, assets: Assets, opts: { applyMask: boolean; textEffects: boolean }): LayerPixels | null {
@@ -285,7 +432,9 @@ export function renderLayerPixels(layer: Layer, assets: Assets, opts: { applyMas
       ? Math.ceil((layer.strokeWidth ?? 0) + (layer.shadow ? Math.abs(layer.shadow.y) + layer.shadow.blur : 0))
       : layer.kind === 'shape'
         ? Math.ceil(layer.strokeWidth * Math.max(Math.abs(layer.transform.scaleX), Math.abs(layer.transform.scaleY)))
-        : 0;
+        : layer.kind === 'paint'
+          ? 2
+          : 0;
   const left = Math.max(0, Math.floor(bounds.left) - pad);
   const top = Math.max(0, Math.floor(bounds.top) - pad);
   const right = Math.min(CANVAS_WIDTH, Math.ceil(bounds.right) + pad);
@@ -301,6 +450,7 @@ export function renderLayerPixels(layer: Layer, assets: Assets, opts: { applyMas
   if (visible.kind === 'image') drawImageLayer(ctx, visible, assets, 1, { applyMask: opts.applyMask });
   else if (visible.kind === 'text') drawTextLayer(ctx, visible, 1, opts.textEffects);
   else if (visible.kind === 'shape') drawShapeLayer(ctx, visible, 1);
+  else if (visible.kind === 'paint') drawPaintLayer(ctx, visible, 1);
   else return null;
   return { left, top, width, height, data: ctx.getImageData(0, 0, width, height).data };
 }
@@ -319,7 +469,8 @@ export function maskPixels(layer: ImageLayer, assets: Assets): LayerPixels | nul
   if (!layer.maskFileId) return null;
   const mask = assets.get(layer.maskFileId);
   if (!mask) return null;
-  const asLayer: ImageLayer = { ...layer, fileId: layer.maskFileId, maskFileId: undefined };
+  // The hand-erased parts are hidden by the mask too; softening only concerns the picture.
+  const asLayer: ImageLayer = { ...layer, fileId: layer.maskFileId, maskFileId: undefined, smooths: undefined };
   const assetsWithMask = new Map(assets);
   // Mask alpha → grey on black, the way PSD masks are stored (red channel is read).
   const canvas = new OffscreenCanvas(mask.width, mask.height);

@@ -110,3 +110,123 @@ test('hidden layers and empty documents render black', async () => {
   const stats = await sharp(png).stats();
   assert.ok(stats.channels.slice(0, 3).every((c) => c.max === 0));
 });
+
+const mapLoader = (files: Map<string, Buffer>) => async (id: string) => {
+  const file = files.get(id);
+  if (!file) throw new Error(`missing ${id}`);
+  return file;
+};
+
+/** First and last column with ink brighter than the grey ground in a band of rows. */
+async function inkSpan(png: Buffer, top: number, height: number): Promise<{ first: number; last: number }> {
+  const { data, info } = await sharp(png).extract({ left: 0, top, width: 1280, height }).raw().toBuffer({ resolveWithObject: true });
+  let first = Infinity;
+  let last = -Infinity;
+  for (let y = 0; y < info.height; y += 1) {
+    for (let x = 0; x < info.width; x += 1) {
+      if ((data[(y * info.width + x) * info.channels] ?? 0) > 240) {
+        first = Math.min(first, x);
+        last = Math.max(last, x);
+      }
+    }
+  }
+  return { first, last };
+}
+
+test('hand edits on a photo: erased lines, cut areas and softened lines; the photo file is not touched', async () => {
+  const half = await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400"><rect width="400" height="400" fill="#000"/><rect width="200" height="400" fill="#fff"/></svg>')).png().toBuffer();
+  const files = new Map<string, Buffer>([
+    ['grey', await solid(1280, 720, '#808080')],
+    ['red', await solid(400, 400, '#FF0000')],
+    ['half', half],
+  ]);
+  const layers: Layer[] = [
+    // Softened across the black and white border.
+    { ...base, id: 'soft', name: 'Soft', kind: 'image', fileId: 'half', transform: { ...base.transform, x: 800, y: 200 }, smooths: [{ points: [150, 200, 250, 200], width: 80, blur: 20 }] },
+    // Only the top-left quarter is kept.
+    { ...base, id: 'kept', name: 'Kept', kind: 'image', fileId: 'red', transform: { ...base.transform, x: 100, y: 500, scaleX: 0.5, scaleY: 0.5 }, cuts: [{ type: 'area', points: [0, 0, 200, 0, 200, 200, 0, 200], isKept: true }] },
+    {
+      ...base,
+      id: 'red',
+      name: 'Prop',
+      kind: 'image',
+      fileId: 'red',
+      transform: { ...base.transform, x: 100, y: 50 },
+      cuts: [
+        { type: 'stroke', points: [50, 200, 350, 200], width: 40 },
+        { type: 'area', points: [300, 0, 400, 0, 400, 100, 300, 100], isKept: false },
+      ],
+    },
+    { ...base, id: 'bg', name: 'Background', kind: 'image', fileId: 'grey' },
+  ] as Layer[];
+  const png = await renderDocumentPng(doc(layers), mapLoader(files));
+  const isGrey = (p: [number, number, number]) => Math.abs(p[0] - 0x80) < 6 && Math.abs(p[1] - 0x80) < 6;
+  const isRed = (p: [number, number, number]) => p[0] > 240 && p[1] < 20;
+  assert.ok(isRed(await pixel(png, 300, 100)), 'untouched part of the photo');
+  assert.ok(isGrey(await pixel(png, 300, 250)), 'the erased line shows what is below');
+  assert.ok(isRed(await pixel(png, 300, 290)), 'just outside the erased line');
+  assert.ok(isGrey(await pixel(png, 450, 100)), 'the cut-away corner shows what is below');
+  assert.ok(isRed(await pixel(png, 150, 550)), 'inside the kept area (layer at half size)');
+  assert.ok(isGrey(await pixel(png, 250, 650)), 'outside the kept area');
+  // On the border, inside the softened line: neither black nor white any more.
+  const mid = await pixel(png, 1000 - 6, 400);
+  assert.ok(mid[0] > 130 && mid[0] < 252, `softened border is a grey step (${mid[0]})`);
+  // The same border away from the line is still hard.
+  assert.equal((await pixel(png, 1000 - 6, 250))[0], 255);
+  assert.equal((await pixel(png, 1000 + 6, 250))[0], 0);
+  assert.equal(files.get('red')?.length, (await solid(400, 400, '#FF0000')).length, 'the photo bytes are as uploaded');
+});
+
+test('brush drawings, polygons and text layout are drawn', async () => {
+  const files = new Map<string, Buffer>([['grey', await solid(1280, 720, '#808080')]]);
+  const text = { ...base, kind: 'text', fontFamily: 'Anton', fontSize: 80, fill: '#FFFFFF' } as const;
+  const layers: Layer[] = [
+    {
+      ...base,
+      id: 'paint',
+      name: 'Drawing',
+      kind: 'paint',
+      width: 300,
+      height: 100,
+      transform: { ...base.transform, x: 100, y: 100 },
+      strokes: [
+        { points: [0, 50, 300, 50], width: 30, color: '#FF0000', isEraser: false },
+        { points: [100, 0, 100, 100], width: 40, color: '#000000', isEraser: true },
+        // Painted after the eraser line, across the gap it made: stays.
+        { points: [90, 50, 110, 50], width: 10, color: '#0000FF', isEraser: false },
+      ],
+    },
+    { ...base, id: 'tri', name: 'Shape · outline', kind: 'shape', shape: 'polygon', points: [0, 0, 1, 0, 0, 1], width: 200, height: 200, isFilled: true, fill: '#00FF00', strokeColor: '#000000', strokeWidth: 0, transform: { ...base.transform, x: 600, y: 50 } },
+    { ...text, id: 'left', name: 'Left', text: 'WIDE LINE HERE\nNO', transform: { ...base.transform, x: 100, y: 330 } },
+    { ...text, id: 'centre', name: 'Centre', text: 'WIDE LINE HERE\nNO', align: 'center', transform: { ...base.transform, x: 100, y: 530 } },
+    { ...text, id: 'spaced', name: 'Spaced', text: 'WIDE LINE HERE', letterSpacing: 20, lineHeight: 1.5, transform: { ...base.transform, x: 100, y: 205 } },
+    { ...base, id: 'bg', name: 'Background', kind: 'image', fileId: 'grey' },
+  ] as Layer[];
+  const png = await renderDocumentPng(doc(layers), mapLoader(files));
+  const red = await pixel(png, 300, 150);
+  assert.ok(red[0] > 240 && red[1] < 20, 'the brush line');
+  const gap = await pixel(png, 200, 162);
+  assert.ok(Math.abs(gap[0] - 0x80) < 6 && Math.abs(gap[2] - 0x80) < 6, 'the eraser line removed the paint under it');
+  const blue = await pixel(png, 200, 150);
+  assert.ok(blue[2] > 240 && blue[0] < 20, 'paint added after the eraser line stays');
+  const green = await pixel(png, 640, 90);
+  assert.ok(green[1] > 240 && green[0] < 20, 'inside the polygon');
+  const outside = await pixel(png, 780, 230);
+  assert.ok(Math.abs(outside[1] - 0x80) < 6, 'outside the polygon, inside its box');
+
+  const lineHeight = Math.round(80 * 1.12);
+  const leftWide = await inkSpan(png, 330, lineHeight);
+  const leftShort = await inkSpan(png, 330 + lineHeight, lineHeight);
+  assert.ok(Math.abs(leftWide.first - leftShort.first) < 6, 'left-aligned lines start together');
+  const centreWide = await inkSpan(png, 530, lineHeight);
+  const centreShort = await inkSpan(png, 530 + lineHeight, lineHeight);
+  const middle = (s: { first: number; last: number }) => (s.first + s.last) / 2;
+  assert.ok(Math.abs(middle(centreWide) - middle(centreShort)) < 4, `centred lines share a middle (${middle(centreWide)} and ${middle(centreShort)})`);
+  assert.ok(centreShort.first - centreWide.first > 40, 'the short line is moved in');
+
+  // 14 letters: 13 gaps of 20 more than the same words without spacing.
+  const spaced = await inkSpan(png, 205, 120);
+  const plainWidth = leftWide.last - leftWide.first;
+  const spacedWidth = spaced.last - spaced.first;
+  assert.ok(Math.abs(spacedWidth - (plainWidth + 13 * 20)) < 12, `letter spacing widens the line (${spacedWidth} against ${plainWidth})`);
+});

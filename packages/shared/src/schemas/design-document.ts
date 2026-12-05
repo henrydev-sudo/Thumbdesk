@@ -16,6 +16,8 @@ export const provenanceSchema = z.object({
   note: z.string().optional(),
   /** Who changed the layer after it was made, in order, without repeats. Server-managed. */
   editedBy: z.array(z.union([z.literal('user'), agentIdSchema])).optional(),
+  /** Id of the layer this one was duplicated from. Server-managed. */
+  copyOf: z.string().optional(),
 });
 
 export type Provenance = z.infer<typeof provenanceSchema>;
@@ -48,12 +50,49 @@ export const shadowSchema = z.object({
   y: z.number().finite(),
 });
 
+/** Most marks (eraser strokes, cut areas, smoothing strokes, brush strokes) one layer may carry. */
+export const MAX_MARKS_PER_LAYER = 120;
+/** Most points in one mark. Strokes are simplified to fit before they are saved. */
+export const MAX_MARK_POINTS = 240;
+
+/** A line or an outline as x,y pairs, in the layer's own units (before its transform). */
+const pointListSchema = (minPoints: number) =>
+  z
+    .array(z.number().finite())
+    .min(minPoints * 2)
+    .max(MAX_MARK_POINTS * 2)
+    .refine((v) => v.length % 2 === 0, 'points come in x,y pairs');
+
+/**
+ * A part of a photo layer the user removed by hand. The stored photo is never changed
+ * (CLAUDE.md trust rule 1): the renderers hide these parts every time they draw the layer.
+ * `stroke` is an eraser line; `area` is an outline from the Lasso or Pen tool, which either
+ * removes what is inside it or keeps only what is inside it.
+ */
+export const cutSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('stroke'), points: pointListSchema(2), width: z.number().min(0.5).max(4000) }),
+  z.object({ type: z.literal('area'), points: pointListSchema(3), isKept: z.boolean() }),
+]);
+export type Cut = z.infer<typeof cutSchema>;
+
+/** A line along which a photo layer is softened (the Retouch tool). `blur` is the softening radius in the photo's pixels. */
+export const smoothSchema = z.object({ points: pointListSchema(2), width: z.number().min(0.5).max(4000), blur: z.number().min(0.5).max(400) });
+export type Smooth = z.infer<typeof smoothSchema>;
+
 export const imageLayerSchema = z.object({
   ...layerBaseShape,
   kind: z.literal('image'),
   fileId: z.string().min(1),
   maskFileId: z.string().min(1).optional(),
+  /** Parts removed by hand, applied in order after the cut-out mask and the smoothing. */
+  cuts: z.array(cutSchema).max(MAX_MARKS_PER_LAYER).optional(),
+  smooths: z.array(smoothSchema).max(MAX_MARKS_PER_LAYER).optional(),
 });
+
+export const TEXT_ALIGNS = ['left', 'center', 'right'] as const;
+export type TextAlign = (typeof TEXT_ALIGNS)[number];
+/** Line height as a multiple of the font size when a text layer does not set its own. */
+export const DEFAULT_TEXT_LINE_HEIGHT = 1.12;
 
 export const textLayerSchema = z.object({
   ...layerBaseShape,
@@ -65,9 +104,15 @@ export const textLayerSchema = z.object({
   strokeColor: z.string().optional(),
   strokeWidth: z.number().min(0).max(80).optional(),
   shadow: shadowSchema.optional(),
+  /** How the lines sit inside the layer's box. Absent: left. */
+  align: z.enum(TEXT_ALIGNS).optional(),
+  /** Extra space between letters, in font pixels. Absent: 0. */
+  letterSpacing: z.number().min(-20).max(200).optional(),
+  /** Line height as a multiple of the font size. Absent: DEFAULT_TEXT_LINE_HEIGHT. */
+  lineHeight: z.number().min(0.6).max(3).optional(),
 });
 
-export const SHAPE_KINDS = ['rectangle', 'ellipse', 'arrow'] as const;
+export const SHAPE_KINDS = ['rectangle', 'ellipse', 'arrow', 'polygon'] as const;
 export type ShapeKind = (typeof SHAPE_KINDS)[number];
 
 /**
@@ -87,6 +132,25 @@ export const shapeLayerSchema = z.object({
   strokeColor: z.string(),
   /** 0 means no outline. */
   strokeWidth: z.number().min(0).max(80),
+  /** A polygon's corners as fractions (0 to 1) of the box, so resizing the box resizes the outline. */
+  points: pointListSchema(3).optional(),
+});
+
+/** One brush line. An eraser line removes what earlier lines of the same layer painted. */
+export const paintStrokeSchema = z.object({ points: pointListSchema(2), width: z.number().min(0.5).max(400), color: z.string(), isEraser: z.boolean() });
+export type PaintStroke = z.infer<typeof paintStrokeSchema>;
+
+/**
+ * Freehand drawing made with the Brush tool: lines in the layer's own units, drawn in order.
+ * `width` and `height` are the box around the painted lines, kept by the editor so the
+ * selection frame fits the drawing.
+ */
+export const paintLayerSchema = z.object({
+  ...layerBaseShape,
+  kind: z.literal('paint'),
+  width: z.number().min(1).max(4000),
+  height: z.number().min(1).max(4000),
+  strokes: z.array(paintStrokeSchema).min(1).max(MAX_MARKS_PER_LAYER),
 });
 
 /** A rectangle on the canvas, in design units. */
@@ -127,8 +191,9 @@ export type ImageLayer = z.infer<typeof imageLayerSchema>;
 export type TextLayer = z.infer<typeof textLayerSchema>;
 export type ShapeLayer = z.infer<typeof shapeLayerSchema>;
 export type AdjustmentLayer = z.infer<typeof adjustmentLayerSchema>;
+export type PaintLayer = z.infer<typeof paintLayerSchema>;
 export type GroupLayer = z.infer<z.ZodObject<typeof layerBaseShape>> & { kind: 'group'; children: Layer[] };
-export type Layer = ImageLayer | TextLayer | ShapeLayer | AdjustmentLayer | GroupLayer;
+export type Layer = ImageLayer | TextLayer | ShapeLayer | AdjustmentLayer | PaintLayer | GroupLayer;
 
 export const layerSchema: z.ZodType<Layer> = z.lazy(() =>
   z.union([
@@ -136,6 +201,7 @@ export const layerSchema: z.ZodType<Layer> = z.lazy(() =>
     textLayerSchema,
     shapeLayerSchema,
     adjustmentLayerSchema,
+    paintLayerSchema,
     z.object({ ...layerBaseShape, kind: z.literal('group'), children: z.array(layerSchema) }),
   ]),
 );
@@ -174,6 +240,13 @@ export const layerChangesSchema = z
     contrast: z.number().min(-100).max(100),
     saturation: z.number().min(-100).max(100),
     hue: z.number().min(-180).max(180),
+    cuts: z.array(cutSchema).max(MAX_MARKS_PER_LAYER),
+    smooths: z.array(smoothSchema).max(MAX_MARKS_PER_LAYER),
+    align: z.enum(TEXT_ALIGNS),
+    letterSpacing: z.number().min(-20).max(200),
+    lineHeight: z.number().min(0.6).max(3),
+    points: pointListSchema(3),
+    strokes: z.array(paintStrokeSchema).min(1).max(MAX_MARKS_PER_LAYER),
   })
   .partial()
   .strict();
@@ -181,7 +254,13 @@ export const layerChangesSchema = z
 export type LayerChanges = z.infer<typeof layerChangesSchema>;
 
 export const patchOpSchema = z.discriminatedUnion('op', [
-  z.object({ op: z.literal('addLayer'), layer: layerSchema, index: z.number().int().min(0) }),
+  z.object({
+    op: z.literal('addLayer'),
+    layer: layerSchema,
+    index: z.number().int().min(0),
+    /** Set when the user duplicates a layer: the id of the layer this one copies. The server checks it and keeps that layer's provenance. */
+    copyOf: z.string().min(1).optional(),
+  }),
   z.object({ op: z.literal('removeLayer'), layerId: z.string() }),
   z.object({ op: z.literal('updateLayer'), layerId: z.string(), changes: layerChangesSchema }),
   z.object({ op: z.literal('reorderLayer'), layerId: z.string(), toIndex: z.number().int().min(0) }),
@@ -236,10 +315,11 @@ function applyOp(layers: Layer[], op: PatchOp): Layer[] {
 }
 
 const OPTIONAL_KEYS: Record<Layer['kind'], string[]> = {
-  image: ['maskFileId'],
-  text: ['strokeColor', 'strokeWidth', 'shadow'],
-  shape: [],
+  image: ['maskFileId', 'cuts', 'smooths'],
+  text: ['strokeColor', 'strokeWidth', 'shadow', 'align', 'letterSpacing', 'lineHeight'],
+  shape: ['points'],
   adjustment: ['region'],
+  paint: [],
   group: [],
 };
 
@@ -308,6 +388,25 @@ export function touchedLayers(patch: DocumentPatch): Array<{ layerId: string; ho
 
 export type Actor = { type: 'user'; userId: string } | { type: 'agent'; agentId: AgentId; approvedByUserId: string };
 
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const keysA = Object.keys(a).filter((k) => (a as Record<string, unknown>)[k] !== undefined);
+  const keysB = Object.keys(b).filter((k) => (b as Record<string, unknown>)[k] !== undefined);
+  return keysA.length === keysB.length && keysA.every((k) => sameValue((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+}
+
+/**
+ * True when `copy` is `source` again under a new id: the same kind and content. A copy may
+ * differ in name, place (transform), visibility and lock only. Groups are not copied.
+ */
+export function isLayerCopy(copy: Layer, source: Layer): boolean {
+  if (copy.kind === 'group' || source.kind === 'group' || copy.id === source.id) return false;
+  const content = (layer: Layer) => ({ ...layer, id: '', name: '', transform: null, provenance: null, isVisible: true, isLocked: false });
+  return sameValue(content(copy), content(source));
+}
+
 function withEditor(p: Provenance, editor: 'user' | AgentId): Provenance {
   const editedBy = p.editedBy ?? [];
   return editedBy.includes(editor) ? p : { ...p, editedBy: [...editedBy, editor] };
@@ -349,6 +448,11 @@ export function stampProvenance(
     const sourceImageId = layer.kind === 'image' ? sourceImageByFileId.get(layer.fileId) : undefined;
     const incoming = layer.provenance;
     if (actor.type === 'user') {
+      // A checked copy keeps the record of who made the layer it copies: an agent's layer
+      // stays an agent's layer, and the copying is noted as the user's edit.
+      const copyOf = touched.find((op) => op.op === 'addLayer')?.copyOf;
+      const source = copyOf ? before.layers.find((l) => l.id === copyOf) : undefined;
+      if (source && isLayerCopy(layer, source)) return { ...layer, provenance: { ...withEditor(source.provenance, 'user'), copyOf: source.id } };
       // Client-sent provenance is ignored. Undo/redo restore stored layers and are not stamped.
       return { ...layer, provenance: sourceImageId ? { origin: 'user_photo' as const, sourceImageId } : { origin: 'user' as const } };
     }

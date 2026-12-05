@@ -2,6 +2,7 @@ import {
   AGENT_META,
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
+  DEFAULT_TEXT_LINE_HEIGHT,
   describeChannelIdentity,
   describeGuide,
   describeLayout,
@@ -39,9 +40,9 @@ function bounds(layer: Layer, ctx: AgentContext): { left: number; top: number; w
   }
   if (layer.kind === 'text') {
     const lines = layer.text.split('\n').length;
-    return { left: Math.round(t.x), top: Math.round(t.y), width: Math.round(textWidth(layer)), height: Math.round(lines * layer.fontSize * 1.12 * Math.abs(t.scaleY)) };
+    return { left: Math.round(t.x), top: Math.round(t.y), width: Math.round(textWidth(layer)), height: Math.round(lines * layer.fontSize * (layer.lineHeight ?? DEFAULT_TEXT_LINE_HEIGHT) * Math.abs(t.scaleY)) };
   }
-  if (layer.kind === 'shape') {
+  if (layer.kind === 'shape' || layer.kind === 'paint') {
     return { left: Math.round(t.x), top: Math.round(t.y), width: Math.round(layer.width * Math.abs(t.scaleX)), height: Math.round(layer.height * Math.abs(t.scaleY)) };
   }
   if (layer.kind === 'adjustment' && layer.region) {
@@ -65,7 +66,7 @@ export function describeLayers(doc: DesignDocument, ctx: AgentContext): string {
       rotation: layer.transform.rotation,
     };
     if (layer.kind === 'text') {
-      return { ...base, text: layer.text, fontFamily: layer.fontFamily, fontSize: layer.fontSize, scale: layer.transform.scaleY, fill: layer.fill, strokeColor: layer.strokeColor, strokeWidth: layer.strokeWidth };
+      return { ...base, text: layer.text, fontFamily: layer.fontFamily, fontSize: layer.fontSize, scale: layer.transform.scaleY, fill: layer.fill, strokeColor: layer.strokeColor, strokeWidth: layer.strokeWidth, align: layer.align ?? 'left' };
     }
     if (layer.kind === 'adjustment') {
       return { ...base, brightness: layer.brightness, contrast: layer.contrast, saturation: layer.saturation, hue: layer.hue, onlyInBox: Boolean(layer.region) };
@@ -73,7 +74,8 @@ export function describeLayers(doc: DesignDocument, ctx: AgentContext): string {
     if (layer.kind === 'shape') {
       return { ...base, shape: layer.shape, fill: layer.isFilled ? layer.fill : null, strokeColor: layer.strokeWidth > 0 ? layer.strokeColor : null, strokeWidth: layer.strokeWidth };
     }
-    if (layer.kind === 'image') return { ...base, scale: layer.transform.scaleX, isCutOut: Boolean(layer.maskFileId) };
+    if (layer.kind === 'image') return { ...base, scale: layer.transform.scaleX, isCutOut: Boolean(layer.maskFileId), hasHandErasedParts: Boolean(layer.cuts?.length) };
+    if (layer.kind === 'paint') return { ...base, note: 'freehand brush drawing by the user' };
     return base;
   });
   return JSON.stringify(rows, null, 1);

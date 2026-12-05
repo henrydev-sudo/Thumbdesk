@@ -1,4 +1,4 @@
-import { alignToCanvas, fitToCanvas, flipHorizontally, uuidv7, type AlignEdge, type DesignDocument, type DocumentPatch, type Layer, type LocalSize } from '@thumbdesk/shared';
+import { alignGroupShift, alignToCanvas, applyPatch, fitToCanvas, flipHorizontally, uuidv7, type AlignEdge, type DesignDocument, type DocumentPatch, type Layer, type LocalSize } from '@thumbdesk/shared';
 import {
   AlignCenterHorizontal,
   AlignCenterVertical,
@@ -9,9 +9,14 @@ import {
   BringToFront,
   Copy,
   Expand,
+  Eye,
+  EyeOff,
+  Lock,
+  LockOpen,
   FlipHorizontal2,
   Minimize2,
   SendToBack,
+  Trash2,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -25,21 +30,30 @@ const ALIGN: Array<{ edge: AlignEdge; label: string; summary: string; icon: Luci
 ];
 
 /**
- * A copy is a new layer the user makes, and the server stamps it as the user's. So only
- * layers that are already the user's own can be copied: copying an agent's text or an AI
- * cut-out would drop who made it (CLAUDE.md trust rule 3).
+ * Every layer but a group can be copied. The patch names the layer each copy is made from
+ * (`copyOf`); the server checks the copy is that layer again and keeps its record of who
+ * made it, so a copy of an agent's layer is still an agent's layer (CLAUDE.md trust rule 3).
  */
 export function canDuplicate(layer: Layer): boolean {
-  // A layer an agent changed afterwards carries that in its record; a copy would lose it.
-  if ((layer.provenance.editedBy ?? []).some((editor) => editor !== 'user')) return false;
-  if (layer.kind === 'shape' || layer.kind === 'text') return layer.provenance.origin === 'user';
-  return layer.kind === 'image' && !layer.maskFileId && layer.provenance.origin === 'user_photo' && !layer.provenance.agentId;
+  return layer.kind !== 'group';
 }
 
-export function duplicatePatch(doc: DesignDocument, layer: Layer): { patch: DocumentPatch; id: string } {
-  const id = uuidv7();
-  const copy = { ...layer, id, name: `${layer.name} copy`.slice(0, 120), transform: { ...layer.transform, x: layer.transform.x + 24, y: layer.transform.y + 24 } } as Layer;
-  return { patch: [{ op: 'addLayer', layer: copy, index: Math.max(0, doc.layers.findIndex((l) => l.id === layer.id)) }], id };
+/** One patch that copies the layers, each copy just above the layer it copies and a little down and to the right. */
+export function duplicatePatch(doc: DesignDocument, layers: Layer[]): { patch: DocumentPatch; ids: string[] } {
+  const patch: DocumentPatch = [];
+  const ids: string[] = [];
+  let working = doc;
+  for (const layer of layers) {
+    const id = uuidv7();
+    // An area adjustment has no place of its own to shift; the copy starts on the same area.
+    const transform = layer.kind === 'adjustment' ? layer.transform : { ...layer.transform, x: layer.transform.x + 24, y: layer.transform.y + 24 };
+    const copy = { ...layer, id, name: `${layer.name} copy`.slice(0, 120), transform } as Layer;
+    const op = { op: 'addLayer' as const, layer: copy, index: Math.max(0, working.layers.findIndex((l) => l.id === layer.id)), copyOf: layer.id };
+    working = applyPatch(working, [op]);
+    patch.push(op);
+    ids.push(id);
+  }
+  return { patch, ids };
 }
 
 function IconButton({ label, icon: Icon, onClick, disabled, title }: { label: string; icon: LucideIcon; onClick: () => void; disabled: boolean; title?: string }) {
@@ -58,8 +72,8 @@ function IconButton({ label, icon: Icon, onClick, disabled, title }: { label: st
 }
 
 /**
- * One-click actions for the selected layer: align to the canvas, fill or fit the canvas and
- * mirror (photos), copy, and bring to the front or send to the back. Each is one saved
+ * One-click actions for the selected layer: align to the canvas, mirror, fill or fit the
+ * canvas (photos), copy, and bring to the front or send to the back. Each is one saved
  * change with one history row.
  */
 export function SelectionActions({
@@ -100,8 +114,10 @@ export function SelectionActions({
           <>
             <IconButton label="Fill the canvas" title="Fill the canvas · phủ kín khung" icon={Expand} disabled={disabled} onClick={() => move(fitToCanvas(layer.transform, size, 'fill'), `Made ${layer.name} fill the canvas`)} />
             <IconButton label="Fit inside the canvas" title="Fit inside the canvas · nằm gọn trong khung" icon={Minimize2} disabled={disabled} onClick={() => move(fitToCanvas(layer.transform, size, 'fit'), `Fitted ${layer.name} inside the canvas`)} />
-            <IconButton label="Flip horizontally" title="Flip horizontally · lật trái phải" icon={FlipHorizontal2} disabled={disabled} onClick={() => move(flipHorizontally(layer.transform, size), `Flipped ${layer.name} horizontally`)} />
           </>
+        )}
+        {canPlace && size && (
+          <IconButton label="Flip horizontally" title="Flip horizontally · lật trái phải" icon={FlipHorizontal2} disabled={disabled} onClick={() => move(flipHorizontally(layer.transform, size), `Flipped ${layer.name} horizontally`)} />
         )}
         <IconButton label="Bring to front" title="Bring to front · ]" icon={BringToFront} disabled={isReadOnly || index <= 0} onClick={() => onEdit([{ op: 'reorderLayer', layerId: layer.id, toIndex: 0 }], `Brought ${layer.name} to the front`)} />
         <IconButton
@@ -112,6 +128,61 @@ export function SelectionActions({
           onClick={() => onEdit([{ op: 'reorderLayer', layerId: layer.id, toIndex: doc.layers.length - 1 }], `Sent ${layer.name} to the back`)}
         />
         {canDuplicate(layer) && <IconButton label="Duplicate" title="Duplicate · Ctrl+D" icon={Copy} disabled={disabled} onClick={onDuplicate} />}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Actions for several selected layers at once. Aligning moves them together, as one block,
+ * so they keep their places relative to each other. Each action is one saved change.
+ */
+export function MultiSelectionActions({
+  layers,
+  sizes,
+  onEdit,
+  onDuplicate,
+  onDelete,
+  canDelete,
+  isReadOnly,
+}: {
+  layers: Layer[];
+  /** Each layer's own size by layer id; a layer whose picture is still loading is missing. */
+  sizes: ReadonlyMap<string, LocalSize>;
+  onEdit: (patch: DocumentPatch, summary: string) => void;
+  onDuplicate: () => void;
+  onDelete: () => void;
+  canDelete: boolean;
+  isReadOnly: boolean;
+}) {
+  const count = layers.length;
+  const placed = layers.flatMap((l) => {
+    const size = sizes.get(l.id);
+    return size && l.kind !== 'adjustment' && l.kind !== 'group' && !l.isLocked ? [{ layer: l, transform: l.transform, size }] : [];
+  });
+  const align = (edge: AlignEdge, summary: string) => {
+    const { dx, dy } = alignGroupShift(placed, edge);
+    if (dx === 0 && dy === 0) return;
+    onEdit(
+      placed.map((p) => ({ op: 'updateLayer' as const, layerId: p.layer.id, changes: { transform: { ...p.transform, x: Math.round((p.transform.x + dx) * 10) / 10, y: Math.round((p.transform.y + dy) * 10) / 10 } } })),
+      `Aligned ${placed.length} layers ${summary}`,
+    );
+  };
+  const setAll = (changes: { isVisible: boolean } | { isLocked: boolean }, summary: string) => onEdit(layers.map((l) => ({ op: 'updateLayer' as const, layerId: l.id, changes })), summary);
+  const allHidden = layers.every((l) => !l.isVisible);
+  const allLocked = layers.every((l) => l.isLocked);
+  return (
+    <div className="space-y-1.5" role="group" aria-label="Actions for the selected layers">
+      <div className="flex gap-1">
+        {ALIGN.map((a) => (
+          <IconButton key={a.edge} label={a.label} title={`${a.label} · cả nhóm`} icon={a.icon} disabled={isReadOnly || placed.length === 0} onClick={() => align(a.edge, a.summary)} />
+        ))}
+      </div>
+      <div className="flex gap-1">
+        <IconButton label="Duplicate" title="Duplicate · Ctrl+D" icon={Copy} disabled={isReadOnly} onClick={onDuplicate} />
+        <IconButton label={allHidden ? 'Show' : 'Hide'} icon={allHidden ? Eye : EyeOff} disabled={isReadOnly} onClick={() => setAll({ isVisible: allHidden }, `${allHidden ? 'Showed' : 'Hid'} ${count} layers`)} />
+        <IconButton label={allLocked ? 'Unlock' : 'Lock'} icon={allLocked ? LockOpen : Lock} disabled={isReadOnly} onClick={() => setAll({ isLocked: !allLocked }, `${allLocked ? 'Unlocked' : 'Locked'} ${count} layers`)} />
+        <IconButton label="Delete" title="Delete · Del" icon={Trash2} disabled={isReadOnly || !canDelete} onClick={onDelete} />
       </div>
     </div>
   );

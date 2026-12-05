@@ -54,6 +54,7 @@ Từ trên xuống, đúng thứ tự trong `DesignDocument`:
 |---|---|---|
 | `Text · It runs` | Chữ, sửa được | `[You · AI resized]` |
 | `Shape · arrow` | Hình vẽ, đã chuyển thành ảnh | `[Henry]` |
+| `Drawing` | Nét cọ vẽ tay, đã chuyển thành ảnh | `[Henry]` |
 | `Adjustment · area` | Layer chỉnh màu có mask theo vùng đã khoanh | `[Henry]` |
 | `Adjustment · light and color` | Layer chỉnh màu | `[AI · approved by Henry]` |
 | `Character · mechanic` | Ảnh + mask | `[Your photo IMG_2041 · AI cut-out]` |
@@ -102,6 +103,19 @@ Hình vẽ (mũi tên, khung, vòng tròn, hộp) được ghi thành layer ản
 vector: trong Photoshop di chuyển và đổi cỡ được, không sửa lại được nét. Layer chỉnh màu
 theo vùng được ghi kèm layer mask: trắng trong vùng đã khoanh, đen ở ngoài. Đã đọc lại file
 bằng `ag-psd` và thấy đủ mask; chưa mở thử bằng Photoshop.
+
+Sửa tay (thêm 12/2026):
+
+- Layer Drawing (nét cọ) và hình tạo từ Lasso hoặc Pen được ghi thành layer ảnh thường, như
+  các hình vẽ khác.
+- Phần xoá tay và vùng làm mịn trên một layer ảnh được áp thẳng vào điểm ảnh của layer đó
+  trong PSD, và phần xoá cũng nằm trong mask cắt nền khi bật "Keep masks". Ảnh chưa sửa vẫn
+  có trong nhóm `Originals` và thư mục `originals/`.
+- Layer chữ sửa được ghi thêm căn dòng (`justification`), khoảng cách dòng (`leading` = cỡ
+  chữ × line height) và khoảng cách chữ (`tracking`, tính bằng phần nghìn cỡ chữ).
+- Đã đọc lại file bằng `ag-psd`: đủ layer, đúng ba giá trị chữ ở trên. Chưa mở bằng
+  Photoshop, nên chưa biết Photoshop có hiện chữ căn giữa và chữ đã lật đúng như trên phần
+  mềm không.
 
 ## 6. Lịch sử và manifest
 

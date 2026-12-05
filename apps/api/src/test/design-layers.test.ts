@@ -215,6 +215,108 @@ test('the server renderer draws the hand-made text and photo layers', async () =
   assert.notEqual(sha(withLayers), sha(without), 'the added layers change the picture');
 });
 
+test('a duplicate keeps the record of who made the layer; a copy that is not a copy is refused', async () => {
+  const bundle = await bundleOf();
+  const option = bundle.options.find((o) => o.id === bundle.project.selectedOptionId);
+  assert.ok(option);
+  const agentText = option.document.layers.find((l) => l.kind === 'text' && l.provenance.origin === 'agent');
+  const cutOut = option.document.layers.find((l) => l.kind === 'image' && l.maskFileId !== undefined);
+  assert.ok(agentText && cutOut, 'the option has text an agent wrote and a cut-out photo');
+  const copyOf = (layer: Layer, id: string): Layer => ({ ...layer, id, name: `${layer.name} copy`, transform: { ...layer.transform, x: layer.transform.x + 24 }, provenance: { origin: 'user' } });
+
+  const textCopyId = shared.uuidv7();
+  const cutCopyId = shared.uuidv7();
+  const copied = await call<{ option: DesignOption }>('POST', `/design-options/${option.id}/patches`, {
+    baseVersion: option.documentVersion,
+    patch: [
+      { op: 'addLayer', layer: copyOf(agentText, textCopyId), index: 0, copyOf: agentText.id },
+      // A cut-out carries a mask, which a hand-made layer may not; a checked copy may.
+      { op: 'addLayer', layer: copyOf(cutOut, cutCopyId), index: 0, copyOf: cutOut.id },
+    ],
+    summary: 'Duplicated 2 layers',
+  });
+  assert.equal(copied.status, 200);
+  const layers = copied.json.data.option.document.layers;
+  const textCopy = layers.find((l) => l.id === textCopyId);
+  const cutCopy = layers.find((l) => l.id === cutCopyId);
+  assert.equal(textCopy?.provenance.origin, 'agent', 'an agent layer is never relabelled as the user\'s');
+  assert.equal(textCopy?.provenance.agentId, agentText.provenance.agentId);
+  assert.ok(textCopy?.provenance.editedBy?.includes('user'), 'the copying is noted as the user\'s edit');
+  assert.equal(textCopy?.provenance.copyOf, agentText.id, 'the copy says which layer it copies');
+  assert.equal(cutCopy?.provenance.origin, 'user_photo');
+  assert.equal(cutCopy?.provenance.agentId, cutOut.provenance.agentId);
+  assert.equal(cutCopy?.provenance.note, cutOut.provenance.note);
+  assert.deepEqual(layers.find((l) => l.id === agentText.id)?.provenance, agentText.provenance, 'the copied layer is unchanged');
+
+  const version = copied.json.data.option.documentVersion;
+  const forged = await call('POST', `/design-options/${option.id}/patches`, {
+    baseVersion: version,
+    patch: [{ op: 'addLayer', layer: { ...copyOf(agentText, shared.uuidv7()), text: 'Not the same words' }, index: 0, copyOf: agentText.id }],
+    summary: 'Duplicated',
+  });
+  assert.equal(forged.json.error?.code, 'VALIDATION_FAILED');
+  const missing = await call('POST', `/design-options/${option.id}/patches`, {
+    baseVersion: version,
+    patch: [{ op: 'addLayer', layer: copyOf(agentText, shared.uuidv7()), index: 0, copyOf: 'no-such-layer' }],
+    summary: 'Duplicated',
+  });
+  assert.equal(missing.json.error?.code, 'VALIDATION_FAILED');
+  assert.equal((await optionOf(option.id)).documentVersion, version, 'refused patches change nothing');
+
+  // Leave the option as the next tests expect it.
+  await call('POST', `/design-options/${option.id}/undo`);
+});
+
+test('hand tools save layer data: a brush drawing, erased and softened parts of a photo, text layout; the photo file stays as uploaded', async () => {
+  const bundle = await bundleOf();
+  const option = bundle.options.find((o) => o.id === bundle.project.selectedOptionId);
+  assert.ok(option);
+  const photo = option.document.layers.find((l) => l.kind === 'image' && l.maskFileId !== undefined);
+  const text = option.document.layers.find((l) => l.kind === 'text');
+  assert.ok(photo && photo.kind === 'image' && text);
+  const load = async (fileId: string) => (await readFileBytes(db, storage, fileId)).data;
+  const fileBefore = sha(await load(photo.fileId));
+  const pictureBefore = sha(await renderDocumentPng(option.document, load));
+
+  const drawingId = shared.uuidv7();
+  const drawing: Layer = { ...base, id: drawingId, kind: 'paint', name: 'Drawing', transform: at(200, 200), provenance: { origin: 'agent', agentId: 'idea' }, width: 300, height: 40, strokes: [{ points: [20, 20, 280, 20], width: 40, color: '#ff2d2d', isEraser: false }] };
+  const saved = await call<{ option: DesignOption; event: DesignEvent }>('POST', `/design-options/${option.id}/patches`, {
+    baseVersion: option.documentVersion,
+    patch: [
+      { op: 'addLayer', layer: drawing, index: 0 },
+      { op: 'updateLayer', layerId: photo.id, changes: { cuts: [{ type: 'stroke', points: [0, 300, 4000, 300], width: 200 }, { type: 'area', points: [0, 0, 300, 0, 300, 300, 0, 300], isKept: false }], smooths: [{ points: [100, 500, 600, 500], width: 120, blur: 12 }] } },
+      { op: 'updateLayer', layerId: text.id, changes: { align: 'center', letterSpacing: 6, lineHeight: 1 } },
+    ],
+    summary: 'Drew, erased and set the text layout',
+  });
+  assert.equal(saved.status, 200);
+  const doc = saved.json.data.option.document;
+  assert.deepEqual(doc.layers.find((l) => l.id === drawingId)?.provenance, { origin: 'user' }, 'a drawing made by hand is the user\'s');
+  const edited = doc.layers.find((l) => l.id === photo.id);
+  assert.ok(edited?.kind === 'image' && edited.cuts?.length === 2 && edited.smooths?.length === 1);
+  assert.equal(edited.fileId, photo.fileId, 'the layer still points at the same stored photo');
+  assert.equal(edited.provenance.origin, 'user_photo');
+  assert.ok(edited.provenance.editedBy?.includes('user'));
+  assert.equal(sha(await load(photo.fileId)), fileBefore, 'the stored photo is not changed by erasing');
+  assert.notEqual(sha(await renderDocumentPng(doc, load)), pictureBefore, 'the server renderer draws the hand edits');
+
+  // A text field does not go on a photo, and marks have limits.
+  const wrongKind = await call('POST', `/design-options/${option.id}/patches`, { baseVersion: saved.json.data.option.documentVersion, patch: [{ op: 'updateLayer', layerId: photo.id, changes: { align: 'center' } }], summary: 'x' });
+  assert.equal(wrongKind.json.error?.code, 'VALIDATION_FAILED');
+  const tooMany = await call('POST', `/design-options/${option.id}/patches`, {
+    baseVersion: saved.json.data.option.documentVersion,
+    patch: [{ op: 'updateLayer', layerId: photo.id, changes: { cuts: Array.from({ length: shared.MAX_MARKS_PER_LAYER + 1 }, () => ({ type: 'stroke', points: [0, 0, 5, 5], width: 3 })) } }],
+    summary: 'x',
+  });
+  assert.equal(tooMany.json.error?.code, 'VALIDATION_FAILED');
+
+  // Undo takes all of it back in one step.
+  const undone = await call<{ option: DesignOption }>('POST', `/design-options/${option.id}/undo`);
+  const back = undone.json.data.option.document.layers.find((l) => l.id === photo.id);
+  assert.ok(back?.kind === 'image' && back.cuts === undefined && back.smooths === undefined);
+  assert.ok(!undone.json.data.option.document.layers.some((l) => l.id === drawingId));
+});
+
 test('creating options again keeps the option the user worked on, hand-made layers included', async () => {
   const before = await bundleOf();
   const worked = before.options.find((o) => o.id === before.project.selectedOptionId);

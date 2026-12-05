@@ -79,8 +79,9 @@ Build the Design screen:
   routing for now, behind a function that can later call a model).
 - Live phone-size preview and the A/B/C option switcher.
 
-The remaining toolbar tools (lasso, brush, eraser, retouch, pen) render as disabled buttons
-with a tooltip "Coming later". Do not implement them now.
+The remaining toolbar tools (lasso, brush, eraser, retouch, pen) were first shipped as
+disabled buttons. Henry approved building them in 12/2026; see `docs/01-product-spec.md`
+section 4 for what each one does.
 
 Added after phase 5, on Henry's request: Select area (an adjustment limited to a dragged
 rectangle), Shape (arrow, frame, circle, box as a `shape` layer) and Color picker (sample
@@ -161,5 +162,5 @@ Làm từng cái một, mỗi cái thay một agent giả:
 ## Không làm ở bản đầu
 
 Giao diện sáng, bản điện thoại, nhiều người cùng sửa một lúc, thư viện mẫu, sản xuất hàng
-loạt, công cụ vẽ nâng cao (brush, pen, lasso, retouch tay), đọc file PSD có sẵn, phân
-quyền chi tiết.
+loạt, đọc file PSD có sẵn, phân quyền chi tiết. (Brush, Pen, Lasso, Eraser và Retouch tay
+từng nằm ở đây; Henry duyệt làm trong 12/2026.)

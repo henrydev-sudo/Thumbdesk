@@ -103,18 +103,32 @@ function entryFor(layer: Layer, input: PsdPlanInput): PsdPlanEntry[] {
       },
     ];
   }
-  if (layer.kind === 'image') {
-    const source = prov.sourceImageId ? input.sourceImages.find((s) => s.id === prov.sourceImageId) : undefined;
-    const photo = source ? `Ảnh ${baseName(source.originalFileName)}` : 'Ảnh do AI tạo';
-    const hasMask = Boolean(layer.maskFileId);
-    const separate = hasMask && input.psdOptions.keepMasks;
+  if (layer.kind === 'paint') {
     return [
       {
         ...common,
         key: layer.id,
         psdName: `${layer.name} [${psdLabel}]`,
         title: layer.name,
-        note: hasMask ? `${photo} · ${separate ? 'mask cắt nền giữ riêng' : 'mask đã áp vào ảnh'}` : photo,
+        note: 'Nét vẽ tay đã chuyển thành ảnh, đổi cỡ và di chuyển được',
+        render: { type: 'layer', layerId: layer.id, asText: false, separateMask: false },
+      },
+    ];
+  }
+  if (layer.kind === 'image') {
+    const source = prov.sourceImageId ? input.sourceImages.find((s) => s.id === prov.sourceImageId) : undefined;
+    const photo = source ? `Ảnh ${baseName(source.originalFileName)}` : 'Ảnh do AI tạo';
+    const hasMask = Boolean(layer.maskFileId);
+    const separate = hasMask && input.psdOptions.keepMasks;
+    const byHand = [layer.cuts?.length ? 'phần xoá tay' : '', layer.smooths?.length ? 'vùng làm mịn' : ''].filter(Boolean);
+    const handNote = byHand.length > 0 ? ` · ${byHand.join(' và ')} đã áp vào ảnh` : '';
+    return [
+      {
+        ...common,
+        key: layer.id,
+        psdName: `${layer.name} [${psdLabel}]`,
+        title: layer.name,
+        note: `${hasMask ? `${photo} · ${separate ? 'mask cắt nền giữ riêng' : 'mask đã áp vào ảnh'}` : photo}${handNote}`,
         render: { type: 'layer', layerId: layer.id, asText: false, separateMask: separate },
       },
     ];

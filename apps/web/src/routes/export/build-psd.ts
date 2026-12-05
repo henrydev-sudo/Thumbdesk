@@ -1,6 +1,7 @@
 import {
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
+  DEFAULT_TEXT_LINE_HEIGHT,
   findLayer,
   regionPixels,
   type AdjustmentLayer,
@@ -13,7 +14,7 @@ import {
 } from '@thumbdesk/shared';
 import type { Layer as PsdLayer, LayerEffectsInfo, Psd } from 'ag-psd';
 import type { Assets } from '@/canvas/assets';
-import { bitmapPixels, maskPixels, renderDocument, renderLayerPixels, textAscent, type LayerPixels } from '@/canvas/render';
+import { bitmapPixels, maskPixels, renderDocument, renderLayerPixels, textAscent, textLayout, type LayerPixels } from '@/canvas/render';
 import type { PsdWorkerRequest, PsdWorkerResponse } from './psd.worker';
 
 type Rgb = { r: number; g: number; b: number };
@@ -68,8 +69,12 @@ function textData(layer: TextLayer): NonNullable<PsdLayer['text']> {
   const rad = (t.rotation * Math.PI) / 180;
   const cos = Math.cos(rad);
   const sin = Math.sin(rad);
-  // Baseline origin of the first line, in document coordinates.
-  const lx = (layer.strokeWidth ?? 0) * t.scaleX;
+  // Baseline origin of the first line, in document coordinates: its left end, its middle or
+  // its right end, the point Photoshop justifies the lines around.
+  const align = layer.align ?? 'left';
+  const { inner } = textLayout(layer);
+  const stroke = layer.strokeColor && layer.strokeWidth ? layer.strokeWidth : 0;
+  const lx = (stroke + inner * (align === 'center' ? 0.5 : align === 'right' ? 1 : 0)) * t.scaleX;
   const ly = textAscent(layer) * t.scaleY;
   const x = t.x + lx * cos - ly * sin;
   const y = t.y + lx * sin + ly * cos;
@@ -80,9 +85,11 @@ function textData(layer: TextLayer): NonNullable<PsdLayer['text']> {
       font: { name: POSTSCRIPT[layer.fontFamily] ?? layer.fontFamily },
       fontSize: layer.fontSize,
       fillColor: parseColor(layer.fill).rgb,
-      leading: layer.fontSize * 1.12,
+      leading: layer.fontSize * (layer.lineHeight ?? DEFAULT_TEXT_LINE_HEIGHT),
+      // Photoshop counts tracking in thousandths of the font size.
+      ...(layer.letterSpacing ? { tracking: Math.round((layer.letterSpacing / layer.fontSize) * 1000) } : {}),
     },
-    paragraphStyle: { justification: 'left' },
+    paragraphStyle: { justification: align },
   };
 }
 
@@ -143,7 +150,7 @@ function toPsdLayer(entry: PsdPlanEntry, src: PsdSources): PsdLayer {
     }
     return { ...base, opacity, ...pixelLayer(renderLayerPixels(layer, src.assets, { applyMask: false, textEffects: true })) };
   }
-  if (layer.kind === 'shape') return { ...base, opacity, ...pixelLayer(renderLayerPixels(layer, src.assets, { applyMask: false, textEffects: true })) };
+  if (layer.kind === 'shape' || layer.kind === 'paint') return { ...base, opacity, ...pixelLayer(renderLayerPixels(layer, src.assets, { applyMask: false, textEffects: true })) };
   if (layer.kind === 'image') {
     const pixels = renderLayerPixels(layer, src.assets, { applyMask: !r.separateMask, textEffects: true });
     const out: PsdLayer = { ...base, opacity, ...pixelLayer(pixels) };

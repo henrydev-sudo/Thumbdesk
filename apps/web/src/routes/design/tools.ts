@@ -8,16 +8,19 @@ export type Tool = { id: ToolId; label: string; hint: string; icon: LucideIcon; 
 /** Tools the user drags a line or a box with on the canvas. */
 export const DRAWING_TOOLS: readonly ToolId[] = ['select', 'shape'];
 
-/** Tools marked not ready are listed so the toolbar matches the spec; they come in a later phase (docs/06). */
+/** Tools the user draws a freehand line with: the canvas reports every point of the line. */
+export const STROKE_TOOLS: readonly ToolId[] = ['lasso', 'brush', 'eraser', 'retouch'];
+
+/** The toolbar, top to bottom, as in the spec. */
 export const TOOLS: Tool[] = [
   { id: 'move', label: 'Move', hint: 'Kéo để di chuyển layer đang chọn, layer tự bắt dính vào mép và đường giữa khung (giữ Ctrl để tắt). Phím mũi tên dịch 1 đơn vị, thêm Shift dịch 10. Kéo góc để đổi cỡ.', icon: Move, isReady: true, shortcut: 'v' },
   { id: 'select', label: 'Select area', hint: 'Kéo trên ảnh để khoanh một vùng, rồi bấm Adjust this area để chỉnh sáng và màu riêng vùng đó.', icon: SquareDashed, isReady: true, shortcut: 'm' },
-  { id: 'lasso', label: 'Lasso', hint: 'Vẽ tự do quanh vật thể để chọn.', icon: Lasso, isReady: false },
+  { id: 'lasso', label: 'Lasso', hint: 'Vẽ tự do quanh một vùng. Xong thì chọn giữ lại hoặc xoá phần bên trong của layer ảnh đang chọn, hoặc tạo hình từ đường vừa vẽ.', icon: Lasso, isReady: true, shortcut: 'l' },
   { id: 'crop', label: 'Crop', hint: 'Cắt khung, giữ tỉ lệ 16:9. Kéo khung rồi bấm Apply crop.', icon: Crop, isReady: true, shortcut: 'c' },
-  { id: 'brush', label: 'Brush', hint: 'Vẽ tay lên layer.', icon: Brush, isReady: false },
-  { id: 'eraser', label: 'Eraser', hint: 'Xoá một phần layer.', icon: Eraser, isReady: false },
-  { id: 'retouch', label: 'Retouch', hint: 'Xoá vết, làm mịn, sửa chi tiết nhỏ.', icon: WandSparkles, isReady: false },
-  { id: 'pen', label: 'Pen', hint: 'Vẽ đường nét chính xác để cắt hình.', icon: PenTool, isReady: false },
+  { id: 'brush', label: 'Brush', hint: 'Chọn màu và cỡ cọ rồi vẽ lên ảnh. Nét vẽ vào layer Drawing đang chọn; chưa chọn thì tạo layer Drawing mới.', icon: Brush, isReady: true, shortcut: 'b' },
+  { id: 'eraser', label: 'Eraser', hint: 'Chọn một layer ảnh hoặc layer Drawing rồi kéo để xoá. Ảnh gốc được giữ nguyên, bạn khôi phục phần đã xoá ở cột Layers.', icon: Eraser, isReady: true, shortcut: 'e' },
+  { id: 'retouch', label: 'Retouch', hint: 'Chọn một layer ảnh rồi kéo qua chỗ cần làm mịn: vết xước, nếp nhăn, chi tiết thừa. Ảnh gốc được giữ nguyên.', icon: WandSparkles, isReady: true, shortcut: 'r' },
+  { id: 'pen', label: 'Pen', hint: 'Bấm từng điểm để vẽ đường viền chính xác. Bấm lại điểm đầu hoặc nhấn Enter để khép, Backspace để bỏ điểm cuối. Dùng để cắt layer ảnh đang chọn hoặc tạo hình.', icon: PenTool, isReady: true, shortcut: 'n' },
   { id: 'shape', label: 'Shape', hint: 'Chọn kiểu hình và màu, rồi kéo trên ảnh để vẽ. Giữ Shift để vẽ hình vuông, tròn đều hoặc mũi tên thẳng góc.', icon: Shapes, isReady: true, shortcut: 'u' },
   { id: 'text', label: 'Text', hint: 'Bấm Add text để thêm chữ mới, hoặc bấm vào chữ trên ảnh để sửa. Sửa nội dung, cỡ, màu, viền và bóng ở cột Layers.', icon: Type, isReady: true, shortcut: 't' },
   { id: 'photo', label: 'Photo', hint: 'Chọn một ảnh gốc của dự án để đặt lên thiết kế thành layer mới. Ảnh gốc được giữ nguyên.', icon: ImagePlus, isReady: true, shortcut: 'p' },

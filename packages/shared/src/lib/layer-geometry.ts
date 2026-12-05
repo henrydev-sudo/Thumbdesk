@@ -33,6 +33,20 @@ export function alignToCanvas(t: Transform, size: LocalSize, edge: AlignEdge): T
 }
 
 /**
+ * How far to move a set of layers, all by the same amount, so the box around the whole set
+ * sits against one edge of the canvas or on its centre line. The layers keep their places
+ * relative to each other.
+ */
+export function alignGroupShift(items: ReadonlyArray<{ transform: Transform; size: LocalSize }>, edge: AlignEdge): { dx: number; dy: number } {
+  if (items.length === 0) return { dx: 0, dy: 0 };
+  const boxes = items.map((i) => layerBounds(i.transform, i.size));
+  const b = { left: Math.min(...boxes.map((x) => x.left)), top: Math.min(...boxes.map((x) => x.top)), right: Math.max(...boxes.map((x) => x.right)), bottom: Math.max(...boxes.map((x) => x.bottom)) };
+  const dx = edge === 'left' ? -b.left : edge === 'right' ? CANVAS_WIDTH - b.right : edge === 'center' ? CANVAS_WIDTH / 2 - (b.left + b.right) / 2 : 0;
+  const dy = edge === 'top' ? -b.top : edge === 'bottom' ? CANVAS_HEIGHT - b.bottom : edge === 'middle' ? CANVAS_HEIGHT / 2 - (b.top + b.bottom) / 2 : 0;
+  return { dx: round1(dx), dy: round1(dy) };
+}
+
+/**
  * The transform that makes the layer cover the whole canvas ('fill', parts may fall outside)
  * or sit whole inside it ('fit'), centred and upright. A mirrored layer stays mirrored.
  */

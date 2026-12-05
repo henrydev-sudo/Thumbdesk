@@ -2,11 +2,11 @@ import { CANVAS_HEIGHT, CANVAS_WIDTH, snapToCanvas, type DesignDocument, type La
 import type Konva from 'konva';
 import { Eye } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Layer as KonvaLayer, Line, Rect, Stage, Transformer } from 'react-konva';
+import { Circle, Group, Layer as KonvaLayer, Line, Rect, Stage, Text, Transformer } from 'react-konva';
 import type { Assets } from '@/canvas/assets';
 import { layerBox, renderDocument } from '@/canvas/render';
 import type { DragLine, Point } from './shape-presets';
-import { DRAWING_TOOLS, type ToolId } from './tools';
+import { DRAWING_TOOLS, STROKE_TOOLS, type ToolId } from './tools';
 
 export type CropRect = { x: number; y: number; width: number; height: number };
 
@@ -15,14 +15,31 @@ const MIN_CROP_WIDTH = 160;
 /** How close, in screen pixels, a dragged layer must be to a line to snap to it. */
 const SNAP_PIXELS = 6;
 const RATIO = CANVAS_WIDTH / CANVAS_HEIGHT;
+/** How close, in screen pixels, a Pen click must be to the first point to close the outline. */
+const CLOSE_PIXELS = 10;
+
+/**
+ * Where YouTube draws the video length over a thumbnail, at the size of a 1280 × 720
+ * canvas: on a home-feed thumbnail about 360 wide the label is about 40 × 20 with an
+ * 8 pixel margin.
+ */
+const DURATION_LABEL = { width: 146, height: 68, margin: 28 };
+
+export type LayerMove = { layerId: string; transform: Transform };
+/** How the freehand line being drawn looks. Width in design units; an outline is a thin dashed line. */
+export type StrokeLook = { color: string; width: number; opacity: number; isOutline: boolean };
 
 export function defaultCrop(): CropRect {
   const width = CANVAS_WIDTH * 0.9;
   return { x: (CANVAS_WIDTH - width) / 2, y: (CANVAS_HEIGHT - width / RATIO) / 2, width, height: width / RATIO };
 }
 
+export function isMovable(layer: Layer): boolean {
+  return layer.isVisible && !layer.isLocked && layer.kind !== 'adjustment' && layer.kind !== 'group';
+}
+
 function isInteractive(layer: Layer, tool: ToolId): boolean {
-  if (!layer.isVisible || layer.isLocked || layer.kind === 'adjustment' || layer.kind === 'group') return false;
+  if (!isMovable(layer)) return false;
   if (tool === 'text') return layer.kind === 'text';
   return tool === 'move';
 }
@@ -34,16 +51,17 @@ const hex = (v: number) => v.toString(16).padStart(2, '0');
 
 /**
  * The editor surface. The design is drawn by the shared Canvas2D renderer; Konva sits on
- * top only for picking, the selection frame with its handles, rotation, the crop frame and
- * the dashed outline of a selected area. Drags of the drawing tools and colour picks are
- * reported to the page, which decides what they change.
+ * top only for picking, the selection frame with its handles, rotation, the crop frame, the
+ * dashed outline of a selected area, the line or outline being drawn and the YouTube length
+ * label. Drags, freehand lines, Pen clicks and colour picks are reported to the page, which
+ * decides what they change.
  */
 export function EditorCanvas({
   document: doc,
   assets,
   tool,
   zoom,
-  selectedId,
+  selectedIds,
   onSelect,
   onLive,
   onCommit,
@@ -56,15 +74,23 @@ export function EditorCanvas({
   onDrag,
   onDragEnd,
   onPickColor,
+  strokeLook,
+  onStroke,
+  outline,
+  onPenPoint,
+  onPenClose,
+  showDurationLabel,
 }: {
   document: DesignDocument;
   assets: Assets;
   tool: ToolId;
   zoom: number;
-  selectedId: string | null;
-  onSelect: (layerId: string | null) => void;
-  onLive: (live: { layerId: string; transform: Transform } | null) => void;
-  onCommit: (layerId: string, transform: Transform, kind: 'move' | 'transform') => void;
+  selectedIds: string[];
+  /** `isAdditive`: Shift was held, so the layer joins or leaves the selection. */
+  onSelect: (layerId: string | null, isAdditive: boolean) => void;
+  /** Layers moving under the pointer right now (all the selected ones move together), not saved yet. */
+  onLive: (moves: LayerMove[] | null) => void;
+  onCommit: (moves: LayerMove[], kind: 'move' | 'transform') => void;
   crop: CropRect | null;
   onCrop: (rect: CropRect) => void;
   onZoom: (direction: 1 | -1) => void;
@@ -77,6 +103,15 @@ export function EditorCanvas({
   onDragEnd: (drag: DragLine) => void;
   /** Color picker tool: the colour under the pointer; `isPicked` when the user clicked. */
   onPickColor: (color: string, isPicked: boolean) => void;
+  /** Lasso, Brush, Eraser and Retouch: how the line looks while it is drawn. */
+  strokeLook: StrokeLook | null;
+  /** The finished freehand line as x,y pairs in design units. */
+  onStroke: (points: number[]) => void;
+  /** The Lasso or Pen outline to show: closed when it is finished, open while the Pen adds points. */
+  outline: { points: number[]; isClosed: boolean } | null;
+  onPenPoint: (point: Point) => void;
+  onPenClose: () => void;
+  showDurationLabel: boolean;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -88,8 +123,15 @@ export function EditorCanvas({
   /** Lines the dragged layer is snapped to, in design units. */
   const [guides, setGuides] = useState<{ x: number | null; y: number | null } | null>(null);
   const dragging = useRef<DragLine | null>(null);
-  const dragHandlers = useRef({ onDrag, onDragEnd });
-  dragHandlers.current = { onDrag, onDragEnd };
+  const dragHandlers = useRef({ onDrag, onDragEnd, onStroke });
+  dragHandlers.current = { onDrag, onDragEnd, onStroke };
+  /** The freehand line being drawn, in design units. */
+  const stroking = useRef<number[] | null>(null);
+  const [stroke, setStroke] = useState<number[] | null>(null);
+  /** Pen: the pointer, for the line from the last point to it. */
+  const [hover, setHover] = useState<Point | null>(null);
+  /** Where the selected layers were when a drag started. */
+  const moveStart = useRef<Map<string, Transform>>(new Map());
 
   useLayoutEffect(() => {
     const el = container.current;
@@ -121,6 +163,7 @@ export function EditorCanvas({
     renderDocument(ctx, doc, assets, { scale: scale * dpr, background: '#000000' });
   }, [doc, assets, width, height, scale]);
 
+  const selectedId = selectedIds.length === 1 ? (selectedIds[0] ?? null) : null;
   const selected = selectedId ? doc.layers.find((l) => l.id === selectedId) : undefined;
   const showFrame = Boolean(selected && !isPreview && tool !== 'crop' && selected.isVisible && selected.kind !== 'adjustment' && selected.kind !== 'group');
   const canTransform = Boolean(showFrame && selected && !selected.isLocked && (tool === 'move' || (tool === 'text' && selected.kind === 'text')));
@@ -144,6 +187,12 @@ export function EditorCanvas({
   // A drag ends wherever the button is released, also outside the canvas.
   useEffect(() => {
     const finish = () => {
+      const line = stroking.current;
+      if (line) {
+        stroking.current = null;
+        setStroke(null);
+        dragHandlers.current.onStroke(line);
+      }
       const drag = dragging.current;
       if (!drag) return;
       dragging.current = null;
@@ -175,9 +224,24 @@ export function EditorCanvas({
   };
 
   const isDrawingTool = DRAWING_TOOLS.includes(tool);
+  const isStrokeTool = STROKE_TOOLS.includes(tool);
   const isShape = selected?.kind === 'shape';
+  const penPoints = tool === 'pen' && outline && !outline.isClosed ? outline.points : null;
+
+  useEffect(() => {
+    if (tool !== 'pen') setHover(null);
+  }, [tool]);
 
   const readTransform = (node: Konva.Node): Transform => ({ x: node.x(), y: node.y(), scaleX: node.scaleX(), scaleY: node.scaleY(), rotation: node.rotation() });
+
+  /** The dragged layer at its new place, and the other selected layers moved by the same amount. */
+  const movesWith = (layerId: string, now: Transform): LayerMove[] => {
+    const from = moveStart.current.get(layerId);
+    if (!from) return [{ layerId, transform: now }];
+    const dx = now.x - from.x;
+    const dy = now.y - from.y;
+    return [...moveStart.current].map(([id, start]) => (id === layerId ? { layerId: id, transform: now } : { layerId: id, transform: { ...start, x: start.x + dx, y: start.y + dy } }));
+  };
 
   // Interactive boxes, bottom layer first so the top layer wins the click.
   const boxes = [...doc.layers].reverse().filter((l) => l.kind !== 'adjustment' && l.kind !== 'group' && l.isVisible);
@@ -194,7 +258,7 @@ export function EditorCanvas({
             scaleX={scale}
             scaleY={scale}
             className="absolute inset-0"
-            style={{ cursor: tool === 'zoom' ? 'zoom-in' : isDrawingTool || tool === 'picker' ? 'crosshair' : undefined }}
+            style={{ cursor: tool === 'zoom' ? 'zoom-in' : isDrawingTool || isStrokeTool || tool === 'pen' || tool === 'picker' ? 'crosshair' : undefined }}
             onMouseDown={(e) => {
               if (tool === 'zoom') {
                 onZoom(e.evt.altKey ? -1 : 1);
@@ -207,19 +271,44 @@ export function EditorCanvas({
                 onDrag(dragging.current);
                 return;
               }
+              if (isStrokeTool) {
+                const p = pointer();
+                if (!p || e.evt.button !== 0) return;
+                stroking.current = [p.x, p.y];
+                setStroke(stroking.current);
+                return;
+              }
+              if (tool === 'pen') {
+                const p = pointer();
+                if (!p || e.evt.button !== 0) return;
+                const first = penPoints && penPoints.length >= 6 ? { x: penPoints[0] ?? 0, y: penPoints[1] ?? 0 } : null;
+                if (first && Math.hypot(p.x - first.x, p.y - first.y) <= CLOSE_PIXELS / scale) onPenClose();
+                else onPenPoint(p);
+                return;
+              }
               if (tool === 'picker') {
                 const color = sample();
                 if (color) onPickColor(color, true);
                 return;
               }
-              if (e.target === e.target.getStage() && tool !== 'crop') onSelect(null);
+              if (e.target === e.target.getStage() && tool !== 'crop' && !e.evt.shiftKey) onSelect(null, false);
             }}
+            onDblClick={() => tool === 'pen' && onPenClose()}
             onMouseMove={(e) => {
-              if (dragging.current) {
+              if (stroking.current) {
+                const p = pointer();
+                const line = stroking.current;
+                // A new point once the pointer has moved about a screen pixel.
+                if (!p || Math.hypot(p.x - (line.at(-2) ?? 0), p.y - (line.at(-1) ?? 0)) < 1 / scale) return;
+                stroking.current = [...line, p.x, p.y];
+                setStroke(stroking.current);
+              } else if (dragging.current) {
                 const p = pointer();
                 if (!p) return;
                 dragging.current = { ...dragging.current, to: p, isConstrained: e.evt.shiftKey };
                 onDrag(dragging.current);
+              } else if (penPoints) {
+                setHover(pointer());
               } else if (tool === 'picker') {
                 const color = sample();
                 if (color) onPickColor(color, false);
@@ -244,9 +333,16 @@ export function EditorCanvas({
                     rotation={t.rotation}
                     fill="rgba(0,0,0,0)"
                     listening={interactive}
-                    draggable={interactive && layer.id === selectedId}
-                    onMouseDown={() => onSelect(layer.id)}
+                    draggable={interactive && selectedIds.includes(layer.id)}
+                    onMouseDown={(e) => {
+                      // A click on a layer that is already one of several selected keeps them all, so they can be dragged together.
+                      if (e.evt.shiftKey) onSelect(layer.id, true);
+                      else if (!selectedIds.includes(layer.id)) onSelect(layer.id, false);
+                    }}
                     onDblClick={() => layer.kind === 'text' && onEditText(layer.id)}
+                    onDragStart={() => {
+                      moveStart.current = new Map(doc.layers.filter((l) => selectedIds.includes(l.id) && isMovable(l)).map((l) => [l.id, l.transform]));
+                    }}
                     onDragMove={(e) => {
                       // The layer snaps to the canvas edges and centre lines; Ctrl or Cmd moves it freely.
                       if (e.evt.ctrlKey || e.evt.metaKey) {
@@ -256,14 +352,14 @@ export function EditorCanvas({
                         e.target.position({ x: snap.x, y: snap.y });
                         setGuides(snap.guideX === null && snap.guideY === null ? null : { x: snap.guideX, y: snap.guideY });
                       }
-                      onLive({ layerId: layer.id, transform: readTransform(e.target) });
+                      onLive(movesWith(layer.id, readTransform(e.target)));
                     }}
                     onDragEnd={(e) => {
                       setGuides(null);
-                      onCommit(layer.id, readTransform(e.target), 'move');
+                      onCommit(movesWith(layer.id, readTransform(e.target)), 'move');
                     }}
-                    onTransform={(e) => onLive({ layerId: layer.id, transform: readTransform(e.target) })}
-                    onTransformEnd={(e) => onCommit(layer.id, readTransform(e.target), 'transform')}
+                    onTransform={(e) => onLive([{ layerId: layer.id, transform: readTransform(e.target) }])}
+                    onTransformEnd={(e) => onCommit([{ layerId: layer.id, transform: readTransform(e.target) }], 'transform')}
                   />
                 );
               })}
@@ -284,6 +380,51 @@ export function EditorCanvas({
                 boundBoxFunc={(oldBox, newBox) => (Math.abs(newBox.width) < 8 || Math.abs(newBox.height) < 8 ? oldBox : newBox)}
               />
             </KonvaLayer>
+            {selectedIds.length > 1 && !isPreview && tool !== 'crop' && (
+              <KonvaLayer listening={false}>
+                {boxes
+                  .filter((layer) => selectedIds.includes(layer.id))
+                  .map((layer) => {
+                    const box = layerBox(layer, assets);
+                    const t = layer.transform;
+                    return <Rect key={layer.id} x={t.x} y={t.y} width={box.width} height={box.height} scaleX={t.scaleX} scaleY={t.scaleY} rotation={t.rotation} stroke="#E040C8" strokeWidth={1.5} strokeScaleEnabled={false} />;
+                  })}
+              </KonvaLayer>
+            )}
+            {showDurationLabel && (
+              <KonvaLayer listening={false}>
+                <Group x={CANVAS_WIDTH - DURATION_LABEL.margin - DURATION_LABEL.width} y={CANVAS_HEIGHT - DURATION_LABEL.margin - DURATION_LABEL.height}>
+                  <Rect width={DURATION_LABEL.width} height={DURATION_LABEL.height} cornerRadius={14} fill="rgba(0,0,0,0.8)" />
+                  <Text width={DURATION_LABEL.width} height={DURATION_LABEL.height} align="center" verticalAlign="middle" text="12:34" fontSize={42} fontStyle="500" fontFamily="Inter, Arial, sans-serif" fill="#FFFFFF" />
+                </Group>
+              </KonvaLayer>
+            )}
+            {stroke && strokeLook && (
+              <KonvaLayer listening={false}>
+                {strokeLook.isOutline ? (
+                  <>
+                    <Line points={stroke} stroke="rgba(15,20,25,0.85)" strokeWidth={3 / scale} lineJoin="round" />
+                    <Line points={stroke} stroke="#E8ECF1" strokeWidth={1 / scale} dash={[6 / scale, 4 / scale]} lineJoin="round" />
+                  </>
+                ) : (
+                  // A single point is drawn as a dot: a line needs two points.
+                  <Line points={stroke.length === 2 ? [...stroke, (stroke[0] ?? 0) + 0.1, stroke[1] ?? 0] : stroke} stroke={strokeLook.color} strokeWidth={strokeLook.width} opacity={strokeLook.opacity} lineCap="round" lineJoin="round" />
+                )}
+              </KonvaLayer>
+            )}
+            {outline && outline.points.length >= 2 && tool !== 'crop' && (
+              <KonvaLayer listening={false}>
+                <Line points={outline.points} closed={outline.isClosed} stroke="rgba(15,20,25,0.85)" strokeWidth={3 / scale} lineJoin="round" />
+                <Line points={outline.points} closed={outline.isClosed} stroke="#E8ECF1" strokeWidth={1 / scale} dash={[6 / scale, 4 / scale]} lineJoin="round" fill={outline.isClosed ? 'rgba(224,64,200,0.12)' : undefined} />
+                {penPoints && hover && <Line points={[penPoints.at(-2) ?? 0, penPoints.at(-1) ?? 0, hover.x, hover.y]} stroke="#E8ECF1" strokeWidth={1 / scale} dash={[3 / scale, 3 / scale]} />}
+                {penPoints &&
+                  penPoints.map((x, i) =>
+                    i % 2 === 0 ? (
+                      <Circle key={i} x={x} y={penPoints[i + 1] ?? 0} radius={(i === 0 && penPoints.length >= 6 ? 6 : 4) / scale} fill={i === 0 ? '#E040C8' : '#0F1419'} stroke="#E8ECF1" strokeWidth={1 / scale} />
+                    ) : null,
+                  )}
+              </KonvaLayer>
+            )}
             {guides && (
               <KonvaLayer listening={false}>
                 {guides.x !== null && <Line points={[guides.x, 0, guides.x, CANVAS_HEIGHT]} stroke="#E040C8" strokeWidth={1 / scale} />}

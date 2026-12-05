@@ -1,6 +1,7 @@
 import {
   applyPatch,
   designDocumentSchema,
+  isLayerCopy,
   PatchError,
   stampProvenance,
   TEXT_FONTS,
@@ -69,6 +70,15 @@ export async function commitPatch(tx: DbOrTx, optionId: string, baseVersion: num
   const originals = await findOriginalFileMap(tx, option.projectId);
   if (change.kind === 'manual') {
     for (const op of change.patch) {
+      if (op.op === 'addLayer' && op.copyOf !== undefined) {
+        // A duplicate: it must be the named layer again, and it then keeps that layer's
+        // provenance, so the checks for hand-made layers below do not apply to it.
+        const source = option.document.layers.find((l) => l.id === op.copyOf);
+        if (!source || !isLayerCopy(op.layer, source)) {
+          throw new AppError('VALIDATION_FAILED', 'Bản sao phải giống hệt layer gốc. Tải lại rồi nhân bản lại.');
+        }
+        continue;
+      }
       if (op.op === 'addLayer' && op.layer.kind === 'image' && !originals.has(op.layer.fileId)) {
         throw new AppError('VALIDATION_FAILED', 'Bạn chỉ thêm được ảnh gốc của dự án làm layer mới');
       }

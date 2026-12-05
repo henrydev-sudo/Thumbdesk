@@ -19,6 +19,7 @@ const LAYER_CHIPS: Record<Layer['kind'], string[]> = {
   text: ['Shorter, stronger wording', 'Make this text bigger', 'Another text color', 'Move it off the face'],
   image: ['Make this bigger', 'Move it to the other side', 'Make it stand out from the background', 'Clearer expression'],
   shape: ['Move this to a better spot', 'Make it easier to see'],
+  paint: CHIPS,
   adjustment: ['Stronger contrast', 'Warmer colors', 'Darker background'],
   group: CHIPS,
 };

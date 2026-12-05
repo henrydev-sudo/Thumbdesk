@@ -15,6 +15,8 @@ type Provenance = {
   agentId?: AgentId;        // khi agent tạo hoặc sửa
   approvedByUserId?: string;// người đã bấm Keep
   note?: string;            // "AI cut-out", "AI resized"
+  editedBy?: ('user' | AgentId)[]; // ai đã sửa layer sau khi tạo, theo thứ tự; máy chủ ghi
+  copyOf?: string;          // id layer gốc khi layer là bản nhân bản; máy chủ ghi
 };
 
 type LayerBase = {
@@ -27,29 +29,51 @@ type LayerBase = {
   provenance: Provenance;
 };
 
-type ImageLayer = LayerBase & { kind: 'image'; fileId: string; maskFileId?: string };
+// Sửa tay trên ảnh là dữ liệu của layer, tính theo đơn vị riêng của layer (điểm ảnh của file
+// gốc, trước transform); file ảnh không đổi. Thứ tự vẽ: mask cắt nền → smooths → cuts.
+// points là dãy x, y nối tiếp. Mỗi layer tối đa 120 nét, mỗi nét tối đa 240 điểm.
+type Cut =
+  | { type: 'stroke'; points: number[]; width: number }      // một nét tẩy
+  | { type: 'area'; points: number[]; isKept: boolean };      // vùng khép kín: giữ phần trong, hoặc xoá phần trong
+type Smooth = { points: number[]; width: number; blur: number }; // một nét làm mịn
+type ImageLayer = LayerBase & { kind: 'image'; fileId: string; maskFileId?: string; cuts?: Cut[]; smooths?: Smooth[] };
 type TextLayer = LayerBase & {
   kind: 'text'; text: string; fontFamily: string; fontSize: number; fill: string;
   strokeColor?: string; strokeWidth?: number; shadow?: { color: string; blur: number; x: number; y: number };
+  align?: 'left' | 'center' | 'right'; // mặc định left
+  letterSpacing?: number;              // -20..200, đơn vị thiết kế
+  lineHeight?: number;                 // 0.6..3 lần cỡ chữ, mặc định 1.12
 };
 // Hình vẽ. Hình lấp đầy hộp width × height (đơn vị riêng của layer, trước transform); mũi tên
 // chỉ từ cạnh trái sang cạnh phải, hướng là rotation. Đổi cỡ là đổi width và height, không đổi scale.
 type ShapeLayer = LayerBase & {
-  kind: 'shape'; shape: 'rectangle' | 'ellipse' | 'arrow'; width: number; height: number;
+  kind: 'shape'; shape: 'rectangle' | 'ellipse' | 'arrow' | 'polygon'; width: number; height: number;
   isFilled: boolean; fill: string; strokeColor: string; strokeWidth: number; // 0 = không viền
+  points?: number[]; // chỉ với polygon: các đỉnh, mỗi toạ độ là phần của hộp (0..1)
+};
+// Nét cọ vẽ tay. Nét tẩy (isEraser) chỉ xoá các nét đứng trước nó trong cùng layer.
+type PaintLayer = LayerBase & {
+  kind: 'paint'; width: number; height: number;
+  strokes: { points: number[]; width: number; color: string; isEraser: boolean }[];
 };
 type AdjustmentLayer = LayerBase & {
   kind: 'adjustment'; brightness: number; contrast: number; saturation: number; hue: number;
   region?: { x: number; y: number; width: number; height: number }; // có: chỉ đổi vùng này; không: cả canvas
 };
 type GroupLayer = LayerBase & { kind: 'group'; children: Layer[] };
-type Layer = ImageLayer | TextLayer | ShapeLayer | AdjustmentLayer | GroupLayer;
+type Layer = ImageLayer | TextLayer | ShapeLayer | PaintLayer | AdjustmentLayer | GroupLayer;
 
 type DesignDocument = { width: 1280; height: 720; layers: Layer[] }; // layers[0] nằm trên cùng
 ```
 
 `DocumentPatch` là danh sách thao tác nhỏ: `addLayer`, `removeLayer`, `updateLayer`,
 `reorderLayer`. Thao tác tay và đề xuất của agent dùng chung một kiểu patch.
+
+Nhân bản: `addLayer` nhận thêm `copyOf` (id của layer gốc). Máy chủ so layer mới với layer
+gốc, chỉ cho khác `id`, `name`, `transform`, `isVisible`, `isLocked`; khác nội dung thì trả
+`VALIDATION_FAILED`. Bản sao hợp lệ nhận `provenance` của layer gốc cộng `editedBy: user` và
+`copyOf` (id layer gốc), nên bản sao của layer agent vẫn ghi là của agent. `addLayer` không có `copyOf` luôn được ghi
+là của người dùng, và không được mang mask hay trỏ tới file ngoài ảnh gốc của dự án.
 
 ## 2. Bảng
 

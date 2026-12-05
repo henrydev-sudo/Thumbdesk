@@ -119,6 +119,8 @@ Anh Henry duyệt thêm trang này ngoài phạm vi bốn màn của `CLAUDE.md`
 
 **Việc:** giữ bộ tiêu chuẩn chấm thumbnail cho từng chủ đề.
 
+- Thứ tự các thẻ đi theo việc cần làm: mô tả chủ đề → Standard thumbnails → What the AI
+  reads from them → Scoring criteria → Design templates.
 - Cột trái: danh sách chủ đề (tên, phiên bản, số ảnh tham chiếu) và ô "New topic". Mỗi dòng
   có nút bút để sửa tên tại chỗ và nút thùng rác để xoá. Phần đầu trang của chủ đề đang mở
   cũng có "Rename" và "Delete topic".
@@ -131,9 +133,27 @@ Anh Henry duyệt thêm trang này ngoài phạm vi bốn màn của `CLAUDE.md`
   criterion"). Nút chính "Save as version N" lưu thành phiên bản mới; phiên bản cũ không
   bao giờ đổi, nên mỗi lần chấm luôn trỏ đúng bộ điểm đã dùng. Điểm chấm theo phiên bản cũ
   hiện là "đã cũ, chấm lại".
-- **Reference pictures:** tối đa 24 thumbnail tốt của chủ đề do người dùng tải lên. Mỗi ảnh
-  có tên, và kênh, lượt xem, CTR không bắt buộc. Không nhập thì cột Real result ở màn
-  Evaluate để trống.
+- **Standard thumbnails** (thẻ đầu tiên, trước đây gọi là Reference pictures): tối đa 24
+  thumbnail đạt chuẩn của chủ đề do người dùng tải lên. Mỗi ảnh có tên, và kênh, lượt xem,
+  CTR không bắt buộc. Không nhập thì cột Real result ở màn Evaluate để trống. Chọn một
+  ảnh thì hiện ô nhập số liệu ngay cạnh ảnh và nút "Add and analyze with AI": một lần bấm
+  vừa thêm ảnh vừa cho Research agent đọc ("Add only" thêm mà chưa đọc). Chọn nhiều ảnh
+  một lúc thì ảnh được thêm ngay, số liệu nhập ở từng ảnh.
+- **What the AI reads from them** (anh Henry yêu cầu, 12/2026): Research agent xem tối đa
+  6 thumbnail chuẩn có kết quả tốt nhất (CTR, rồi lượt xem, rồi ảnh mới nhất) cùng số liệu
+  người dùng nhập, và đề xuất hai thứ:
+  - **Tiêu chí chấm:** đủ 8 tiêu chí, mỗi tiêu chí có điểm tối đa (tổng 100), ba dòng tiêu
+    chuẩn và một câu "Why" nói ảnh nào dẫn tới đề xuất. Bảng hiện điểm cũ gạch đi cạnh
+    điểm mới. "Keep criteria · save as version N" lưu thành phiên bản mới, ghi là AI đề
+    xuất và người dùng duyệt; "Discard" bỏ. Tiêu chí giống hệt hiện tại thì không đề xuất.
+  - **Mẫu thiết kế:** tối đa 3 mẫu mỗi lần đọc, mỗi mẫu đọc từ một ảnh. Thẻ đề xuất vẽ các
+    khung (Words, Person, Object, Band) đè lên chính ảnh gốc để người dùng kiểm tra agent
+    đo đúng chưa, đặt cạnh sơ đồ của mẫu; kèm tên, "Use when" và bốn dòng mô tả phần nào
+    đặt gì. "Keep template" đưa mẫu vào dùng, "Discard" bỏ.
+  Chưa giữ thì chưa dùng: tiêu chí đề xuất không chấm gì, mẫu đề xuất không chọn được cho
+  dự án và Idea agent không thấy. Trạng thái: chưa đọc (một câu và nút Analyze), đang đọc,
+  lỗi (lý do và Analyze again), giả lập (nói rõ, không đề xuất gì), có ảnh thêm sau lần
+  đọc (nhắc đọc lại). Mẫu đang chờ vẫn còn đó khi lần đọc sau lỗi.
 - **Design templates:** anh Henry duyệt thêm mẫu thiết kế theo chủ đề (12/2026), dù
   `CLAUDE.md` ghi không làm thư viện template. Một mẫu là một bố cục: chữ nằm đâu và cỡ
   nào, người và đồ vật nằm trong khung nào, có dải màu sau chữ hay không, và kiểu chữ
@@ -145,12 +165,20 @@ Anh Henry duyệt thêm trang này ngoài phạm vi bốn màn của `CLAUDE.md`
   kiểu chữ: theo nhận diện của kênh, hoặc font và màu riêng của mẫu. Thêm, sửa hay xoá
   mẫu không tạo phiên bản tiêu chí mới, nên điểm đã chấm vẫn còn hiệu lực. Xoá mẫu không
   đổi thiết kế đã dựng trên nó.
+  Mỗi mẫu có thêm phần **What goes in each part**: bốn dòng Words (mấy chữ, nói gì, kiểu
+  chữ), Person (ai, biểu cảm, chiếm bao nhiêu khung), Object (đồ vật gì, hiện thế nào),
+  Background (cảnh gì, sáng hay tối). Research agent viết sẵn cho mẫu nó đề xuất; mẫu
+  người dùng tự thêm thì ghi ở Edit, chưa ghi thì thẻ mẫu nhắc. Thẻ mẫu ghi ai làm ra
+  mẫu: "You" hoặc "AI · Research agent, approved by you". Ở thẻ 3 của màn Resources, mẫu
+  đang chọn hiện "Use when" và bốn dòng này ngay dưới hàng chọn mẫu.
 - Xoá một chủ đề: nó rời khỏi danh sách; dự án đã chọn chủ đề đó vẫn đọc được, nhưng không
   chọn mới được nữa.
 
 **Nghiệm thu:**
 - Không lưu được bộ tiêu chí có tổng khác 100 hoặc thiếu tiêu chí, kể cả khi gọi thẳng API.
 - Ngưỡng duyệt vẫn là 75/100 với mọi chủ đề.
+- Đề xuất của Research agent chỉ có hiệu lực sau khi người dùng giữ; quyết định giữ hay bỏ
+  không đổi lại được, và mẫu của agent luôn ghi là của agent.
 - Lưu tiêu chí mới hay đổi chủ đề của dự án làm điểm cũ hết hiệu lực; API không cho duyệt
   bằng điểm chấm theo chủ đề hoặc phiên bản khác.
 

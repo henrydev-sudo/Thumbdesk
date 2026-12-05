@@ -13,7 +13,9 @@ import type {
   Proposal,
   PsdOptions,
   ReferenceIdea,
+  ProposedCriterion,
   StandardCriterion,
+  TemplateGuide,
   TemplateLayout,
   LessonAgentId,
   YoutubeImageOptions,
@@ -66,6 +68,8 @@ export const standardVersions = pgTable(
     standardId: uuid('standard_id').notNull().references(() => standards.id),
     version: integer('version').notNull(),
     criteria: jsonb('criteria').$type<StandardCriterion[]>().notNull(),
+    /** Set when the research agent proposed these criteria and the user kept them (`updated_by`). */
+    analysisId: uuid('analysis_id').references((): AnyPgColumn => standardAnalyses.id),
   },
   (t) => [uniqueIndex('standard_versions_unique').on(t.standardId, t.version)],
 );
@@ -95,9 +99,48 @@ export const standardTemplates = pgTable(
     name: text('name').notNull(),
     note: text('note').notNull().default(''),
     layout: jsonb('layout').$type<TemplateLayout>().notNull(),
+    /** What goes in each part, in words. Null on templates made before guides existed. */
+    guide: jsonb('guide').$type<TemplateGuide>(),
+    /** Who made it; never changed. An agent's template the user kept is "agent, approved by user". */
+    origin: text('origin', { enum: ['user', 'agent'] }).notNull().default('user'),
+    /** Only `kept` templates are used for designs. The research agent's start as `proposed`. */
+    status: text('status', { enum: ['proposed', 'kept', 'discarded'] }).notNull().default('kept'),
+    decidedBy: text('decided_by'),
+    decidedAt: ts('decided_at'),
+    analysisId: uuid('analysis_id').references((): AnyPgColumn => standardAnalyses.id),
+    /** The standard thumbnail an agent read the layout from. */
+    sourceReferenceId: uuid('source_reference_id').references(() => standardReferences.id),
     deletedAt: ts('deleted_at'),
   },
   (t) => [index('standard_templates_standard_idx').on(t.standardId)],
+);
+
+/**
+ * One reading of a topic's standard thumbnails by the research agent. It holds the proposed
+ * criteria; proposed templates are `standard_templates` rows that point here. Nothing is in
+ * use until the user keeps it, and both decisions are recorded.
+ */
+export const standardAnalyses = pgTable(
+  'standard_analyses',
+  {
+    ...audit,
+    standardId: uuid('standard_id').notNull().references(() => standards.id),
+    status: text('status', { enum: ['running', 'done', 'failed'] }).notNull().default('running'),
+    isSimulated: boolean('is_simulated').notNull().default(false),
+    /** The thumbnails the agent looked at. */
+    referenceIds: jsonb('reference_ids').$type<string[]>().notNull().default([]),
+    /** The criteria version the proposal was written against. */
+    basedOnVersionId: uuid('based_on_version_id').notNull().references(() => standardVersions.id),
+    summary: text('summary').notNull().default(''),
+    criteria: jsonb('criteria').$type<ProposedCriterion[]>(),
+    criteriaDecision: text('criteria_decision', { enum: ['kept', 'discarded'] }),
+    criteriaDecidedBy: text('criteria_decided_by'),
+    criteriaDecidedAt: ts('criteria_decided_at'),
+    errorMessage: text('error_message'),
+    startedAt: ts('started_at').notNull().defaultNow(),
+    finishedAt: ts('finished_at'),
+  },
+  (t) => [index('standard_analyses_standard_idx').on(t.standardId)],
 );
 
 export const projects = pgTable('projects', {

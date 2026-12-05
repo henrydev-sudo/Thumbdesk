@@ -3,6 +3,8 @@ import {
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
   describeChannelIdentity,
+  describeGuide,
+  describeLayout,
   type Benchmark,
   type DesignDocument,
   type Layer,
@@ -14,6 +16,7 @@ import { readFileBytes } from '../../files/files.service.js';
 import { findChannel } from '../../projects/projects.queries.js';
 import { lessonsForAgent } from '../../lessons/lessons.service.js';
 import { listIdeaReferences } from '../../projects/projects.service.js';
+import { findTemplate } from '../../standards/standards.queries.js';
 import type { AgentContext } from '../agent-types.js';
 import type { ProviderImage } from '../providers/index.js';
 import { imageSize, textWidth } from './design-helpers.js';
@@ -88,6 +91,17 @@ export async function describeLessons(ctx: AgentContext, agentId: LessonAgentId)
 }
 
 /**
+ * The design template the user chose for the project, for the agents that change a design
+ * after it was laid out: what belongs in each part, so a later change keeps to the template.
+ */
+async function describeChosenTemplate(ctx: AgentContext): Promise<string> {
+  const template = ctx.project.templateId ? await findTemplate(ctx.tx, ctx.project.templateId) : undefined;
+  if (!template || template.status !== 'kept') return '';
+  const guide = describeGuide(template.guide);
+  return `Design template chosen by the user: "${template.name}" (${describeLayout(template.layout)}).${template.note ? ` Used when: ${template.note}` : ''}${guide ? ` What belongs in each part (keep to it): ${guide}` : ''}`;
+}
+
+/**
  * Title, request, brief and channel, as the opening of every prompt. With `forAgent`, the
  * approved lessons for that agent follow; scoring agents call it without.
  */
@@ -105,6 +119,7 @@ export async function describeProject(ctx: AgentContext, forAgent?: LessonAgentI
     brief
       ? `Brief: emotion ${brief.emotion}; at most ${brief.maxWords} words of text; main colour ${brief.mainColor}; must show: ${brief.mustHave.join(', ') || 'nothing specific'}.`
       : 'Brief: not written yet.',
+    forAgent && forAgent !== 'brief' && forAgent !== 'idea' ? await describeChosenTemplate(ctx) : '',
     forAgent ? await describeLessons(ctx, forAgent) : '',
   ]
     .filter(Boolean)

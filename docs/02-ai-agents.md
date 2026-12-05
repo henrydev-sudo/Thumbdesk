@@ -8,7 +8,7 @@ Mười ba agent, mỗi agent một việc. Người dùng chỉ đưa yêu cầ
 |---|---|---|---|---|---|
 | `brief` | 1 | Đọc mô tả và tiêu đề, rút thành brief | mô tả, tiêu đề, kênh | `Brief`: cảm xúc, số từ tối đa, màu chính, thứ bắt buộc có | Gõ mô tả |
 | `cutout` | 1 | Tách nền ảnh gốc, xếp vào nhóm layer | ảnh gốc | ảnh đã tách nền + mask, ảnh gốc giữ nguyên | Tải ảnh |
-| `research` | 1, 3 | Chấm ảnh tham chiếu của chủ đề theo cùng bộ tiêu chí | bộ tiêu chuẩn của dự án, ảnh tham chiếu | danh sách `Benchmark` kèm điểm từng tiêu chí | Không |
+| `research` | 1, 3, trang Standards | Chấm ảnh tham chiếu của chủ đề theo cùng bộ tiêu chí; ở trang Standards, đọc thumbnail chuẩn và đề xuất tiêu chí cùng mẫu thiết kế (mục 7) | bộ tiêu chuẩn của dự án, ảnh tham chiếu; thumbnail chuẩn kèm số liệu | danh sách `Benchmark` kèm điểm từng tiêu chí; đề xuất tiêu chí và mẫu | Keep / Discard với đề xuất |
 | `idea` | 1, 2 | Đề xuất phương án bố cục và chữ | brief, layer, benchmark, mẫu ý tưởng | 3 `DesignOption` (bước 1) hoặc 1 đề xuất đổi phương án (bước 2) | Chọn 1 |
 | `layout` | 2 | Sắp bố cục | thiết kế hiện tại | đề xuất đổi vị trí, cỡ, lật bố cục | Keep / Discard |
 | `text` | 2, 3 | Viết và dàn chữ | thiết kế, brief | đề xuất đổi nội dung, cỡ, vị trí chữ | Keep / Discard |
@@ -114,6 +114,25 @@ giả bằng agent thật mà không đổi giao diện.
   đặt từ mẫu (`buildDocumentFromPlan`). Kiểu chữ riêng của mẫu thắng nhận diện của kênh.
   Dải màu của mẫu là layer của agent (`origin: 'agent'`, ghi chú "From the topic
   template"). Dòng lịch sử của phương án ghi tên mẫu đã dùng.
+- Research agent đọc thumbnail chuẩn của chủ đề (`research/analyze-standard.ts`, chạy từ
+  trang Standards, không thuộc dự án nào): nhận tối đa 6 ảnh có kết quả tốt nhất kèm tên,
+  kênh, lượt xem và CTR. Đây là chỗ duy nhất agent này được xem số liệu, vì việc của nó ở
+  đây là tìm ra điều gì làm ảnh chạy tốt; khi chấm điểm nó vẫn không được xem. Nó trả về
+  8 tiêu chí (điểm, ba dòng tiêu chuẩn, lý do) và tối đa 3 mẫu thiết kế. Code kiểm tra
+  mọi giá trị: thiếu tiêu chí thì lần chạy lỗi; điểm được chia lại cho tổng đúng 100 mà
+  giữ tỉ lệ (`pointsTo100`); câu chữ cắt theo giới hạn; khung của mẫu bị kéo về trong
+  canvas; màu không phải hex thì bỏ dải màu hoặc kiểu chữ; mẫu trỏ tới ảnh không có hoặc
+  trùng tên mẫu đã có thì bỏ. Tiêu chí giống hệt hiện tại thì không thành đề xuất. Kết quả
+  nằm ở `standard_analyses` và các dòng `standard_templates` có `status = 'proposed'`;
+  không gì được dùng trước khi người dùng giữ. Giữ tiêu chí tạo một phiên bản có
+  `analysis_id`; giữ mẫu đổi `status` thành `kept`, `origin` vẫn là `agent`. Agent được
+  dặn chỉ mô tả cách sắp xếp, không chép chữ, tên hay thương hiệu trong ảnh. Research
+  agent giả không đề xuất gì và nói rõ.
+- Mô tả của mẫu (`standard_templates.guide`: Words, Person, Object, Background) đi cùng
+  mẫu tới Idea agent, cả khi người dùng đã chọn mẫu lẫn khi agent tự chọn, kèm câu "một
+  phương án dựng trên mẫu phải theo đúng mô tả". Khi dự án đã chọn mẫu, Layout, Text và
+  Color agent cũng nhận tên mẫu, "Use when" và mô tả này (`describeChosenTemplate`), để
+  lần sửa sau không làm lệch mẫu.
 - Mẫu ý tưởng đến các agent dựng thiết kế (`idea`, `layout`, `text`, `color`) chỉ dưới
   dạng chữ: ghi chú "học điều gì" của người dùng và bảng ý tưởng Idea agent đã đọc. Hình
   ảnh của mẫu không được ghép vào thiết kế. Hai chỗ duy nhất một mô hình nhìn ảnh mẫu:
@@ -155,7 +174,7 @@ sau. Có năm nguồn, mỗi nguồn đều do người dùng quyết định:
 | Tiêu chuẩn của chủ đề (8 tiêu chí, điểm tối đa, khi nào đủ điểm, khi nào điểm thấp) | `standard_versions`, có phiên bản | critic, research; các agent sửa nhận điểm và lý do | Người dùng, ở trang Standards |
 | Ảnh tham chiếu kèm kết quả thật | `standard_references`, `benchmarks` | research chấm; critic dùng làm mốc | Người dùng |
 | Nhận diện của kênh | `channels.identity` | mọi agent thiết kế | Người dùng |
-| Mẫu thiết kế, mẫu ý tưởng | `standard_templates`, `idea_references` | idea (và layout, text, color dưới dạng chữ) | Người dùng |
+| Mẫu thiết kế, mẫu ý tưởng | `standard_templates`, `idea_references` | idea (và layout, text, color dưới dạng chữ) | Người dùng; Research agent đề xuất tiêu chí và mẫu từ thumbnail chuẩn, người dùng duyệt |
 | **Bài học** | `agent_lessons` | brief, idea, layout, text, color | Coach agent đề xuất, người dùng duyệt; hoặc người dùng tự viết |
 
 **Vòng lặp:**

@@ -184,6 +184,10 @@ export const TEMPLATE_STARTER_KEYS = ['classic', 'big_face', 'object_hero', 'tex
 
 /** Design templates one topic standard holds. */
 export const MAX_TEMPLATES_PER_STANDARD = 12;
+/** Standard thumbnails the research agent looks at in one analysis of a topic: the ones with the best results first. */
+export const MAX_ANALYSIS_PICTURES = 6;
+/** Design templates one analysis may propose. */
+export const MAX_TEMPLATES_PER_ANALYSIS = 3;
 
 /** Reference pictures one topic standard holds. */
 export const MAX_REFERENCES_PER_STANDARD = 24;

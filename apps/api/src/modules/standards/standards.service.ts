@@ -31,6 +31,7 @@ import { layoutFromDocument } from './template-layout.js';
 import {
   countReferences,
   countTemplates,
+  findReferenceFileIds,
   findLatestVersion,
   findReference,
   findReferences,
@@ -65,27 +66,48 @@ export function toReferenceDto(row: StandardReferenceRow): StandardReference {
   };
 }
 
-export function toTemplateDto(row: StandardTemplateRow): StandardTemplate {
-  return { id: row.id, standardId: row.standardId, name: row.name, note: row.note, layout: row.layout, createdAt: row.createdAt.toISOString() };
+/** Templates as the API returns them, each with the picture of the thumbnail it was read from. */
+export async function toTemplateDtos(dbx: DbOrTx, rows: StandardTemplateRow[]): Promise<StandardTemplate[]> {
+  const files = await findReferenceFileIds(dbx, [...new Set(rows.flatMap((r) => (r.sourceReferenceId ? [r.sourceReferenceId] : [])))]);
+  return rows.map((row) => ({
+    id: row.id,
+    standardId: row.standardId,
+    name: row.name,
+    note: row.note,
+    layout: row.layout,
+    guide: row.guide,
+    origin: row.origin,
+    status: row.status,
+    sourceReferenceId: row.sourceReferenceId,
+    sourceFileId: (row.sourceReferenceId && files.get(row.sourceReferenceId)) || null,
+    createdAt: row.createdAt.toISOString(),
+  }));
 }
 
-function toStandardDto(row: StandardRow, version: StandardVersionRow, references: StandardReferenceRow[], templates: StandardTemplateRow[]): Standard {
+async function toTemplateDto(dbx: DbOrTx, row: StandardTemplateRow): Promise<StandardTemplate> {
+  const [dto] = await toTemplateDtos(dbx, [row]);
+  if (!dto) throw notFound('Template');
+  return dto;
+}
+
+function toStandardDto(row: StandardRow, version: StandardVersionRow, references: StandardReferenceRow[], templates: StandardTemplate[]): Standard {
   return {
     id: row.id,
     name: row.name,
     description: row.description,
     versionId: version.id,
     version: version.version,
+    versionOrigin: version.analysisId ? 'agent' : 'user',
     criteria: buildRubric(version.criteria),
     references: references.map(toReferenceDto),
-    templates: templates.map(toTemplateDto),
+    templates,
     isDeleted: row.deletedAt !== null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
 }
 
-async function requireLatestVersion(dbx: DbOrTx, standardId: string): Promise<StandardVersionRow> {
+export async function requireLatestVersion(dbx: DbOrTx, standardId: string): Promise<StandardVersionRow> {
   const version = await findLatestVersion(dbx, standardId);
   if (!version) throw notFound('Standard version');
   return version;
@@ -96,10 +118,10 @@ export async function loadStandard(dbx: DbOrTx, standardId: string): Promise<Sta
   const row = await findStandard(dbx, standardId);
   if (!row) return null;
   const [version, references, templates] = await Promise.all([requireLatestVersion(dbx, standardId), findReferences(dbx, standardId), findTemplates(dbx, standardId)]);
-  return toStandardDto(row, version, references, templates);
+  return toStandardDto(row, version, references, await toTemplateDtos(dbx, templates));
 }
 
-async function requireActiveStandard(dbx: DbOrTx, standardId: string): Promise<StandardRow> {
+export async function requireActiveStandard(dbx: DbOrTx, standardId: string): Promise<StandardRow> {
   const row = await findStandard(dbx, standardId);
   if (!row || row.deletedAt) throw notFound('Standard');
   return row;
@@ -149,7 +171,7 @@ export async function removeStandard(standardId: string, userId: string): Promis
   await updateStandardRow(db, standardId, { deletedAt: new Date(), updatedBy: userId });
 }
 
-function sameCriteria(a: StandardCriterion[], b: StandardCriterion[]): boolean {
+export function sameCriteria(a: StandardCriterion[], b: StandardCriterion[]): boolean {
   return a.length === b.length && a.every((c) => b.some((d) => d.id === c.id && d.max === c.max && d.guidance === c.guidance && (d.high ?? '') === c.high && (d.low ?? '') === c.low));
 }
 
@@ -223,7 +245,7 @@ export async function addTemplate(standardId: string, userId: string, input: z.i
     await updateStandardRow(tx, standardId, { updatedBy: userId });
     return inserted;
   });
-  return toTemplateDto(row);
+  return toTemplateDto(db, row);
 }
 
 export async function updateTemplate(templateId: string, userId: string, changes: z.infer<typeof updateStandardTemplateRequestSchema>): Promise<StandardTemplate> {
@@ -232,7 +254,7 @@ export async function updateTemplate(templateId: string, userId: string, changes
   await requireActiveStandard(db, existing.standardId);
   const row = await updateTemplateRow(db, templateId, { ...changes, updatedBy: userId });
   if (!row) throw notFound('Template');
-  return toTemplateDto(row);
+  return toTemplateDto(db, row);
 }
 
 /** Takes the template off the topic. Designs already built on it are not changed; projects that chose it go back to the idea agent's pick. */

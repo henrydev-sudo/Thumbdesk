@@ -1,5 +1,5 @@
 import { CANVAS_WIDTH, TEMPLATE_STARTER_KEYS } from '../constants.js';
-import type { TemplateLayout } from '../schemas/api.js';
+import type { TemplateGuide, TemplateLayout } from '../schemas/api.js';
 
 export type TemplateStarterKey = (typeof TEMPLATE_STARTER_KEYS)[number];
 
@@ -101,4 +101,20 @@ export function describeLayout(layout: TemplateLayout): string {
   ]
     .filter(Boolean)
     .join('; ');
+}
+
+/** The parts of a template guide in reading order, with the label each has on screen. */
+export const TEMPLATE_GUIDE_PARTS = [
+  { key: 'text', label: 'Words' },
+  { key: 'character', label: 'Person' },
+  { key: 'prop', label: 'Object' },
+  { key: 'background', label: 'Background' },
+] as const satisfies ReadonlyArray<{ key: keyof TemplateGuide; label: string }>;
+
+/** The guide in words for an agent; empty when the template has none. */
+export function describeGuide(guide: TemplateGuide | null): string {
+  if (!guide) return '';
+  return TEMPLATE_GUIDE_PARTS.filter((p) => guide[p.key].trim())
+    .map((p) => `${p.label}: ${guide[p.key].trim()}`)
+    .join(' ');
 }

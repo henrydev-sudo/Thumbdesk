@@ -4,6 +4,7 @@ export const keys = {
   channels: ['channels'] as const,
   standards: ['standards'] as const,
   standard: (standardId: string) => ['standards', standardId] as const,
+  standardAnalysis: (standardId: string) => ['standards', standardId, 'analysis'] as const,
   project: (projectId: string) => ['p', projectId, 'bundle'] as const,
   projectAll: (projectId: string) => ['p', projectId] as const,
   agentState: (projectId: string) => ['p', projectId, 'agent-state'] as const,

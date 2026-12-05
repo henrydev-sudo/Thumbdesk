@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, isNull } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull } from 'drizzle-orm';
 import type { DbOrTx } from '../../db/client.js';
 import { standardReferences, standards, standardTemplates, standardVersions } from '../../db/schema.js';
 
@@ -87,11 +87,21 @@ export async function updateReferenceRow(db: DbOrTx, id: string, changes: Partia
   return row;
 }
 
+/** The templates in use: the user's own and the agent's ones the user kept. */
 export async function findTemplates(db: DbOrTx, standardId: string): Promise<StandardTemplateRow[]> {
   return db
     .select()
     .from(standardTemplates)
-    .where(and(eq(standardTemplates.standardId, standardId), isNull(standardTemplates.deletedAt)))
+    .where(and(eq(standardTemplates.standardId, standardId), eq(standardTemplates.status, 'kept'), isNull(standardTemplates.deletedAt)))
+    .orderBy(asc(standardTemplates.createdAt), asc(standardTemplates.id));
+}
+
+/** Templates the research agent proposed that still wait for the user's decision. */
+export async function findProposedTemplates(db: DbOrTx, standardId: string): Promise<StandardTemplateRow[]> {
+  return db
+    .select()
+    .from(standardTemplates)
+    .where(and(eq(standardTemplates.standardId, standardId), eq(standardTemplates.status, 'proposed'), isNull(standardTemplates.deletedAt)))
     .orderBy(asc(standardTemplates.createdAt), asc(standardTemplates.id));
 }
 
@@ -99,10 +109,32 @@ export async function countTemplates(db: DbOrTx, standardId: string): Promise<nu
   const [row] = await db
     .select({ n: count() })
     .from(standardTemplates)
-    .where(and(eq(standardTemplates.standardId, standardId), isNull(standardTemplates.deletedAt)));
+    .where(and(eq(standardTemplates.standardId, standardId), eq(standardTemplates.status, 'kept'), isNull(standardTemplates.deletedAt)));
   return row?.n ?? 0;
 }
 
+/** The picture of each reference, removed ones included: a template keeps showing where it came from. */
+export async function findReferenceFileIds(db: DbOrTx, referenceIds: string[]): Promise<Map<string, string>> {
+  if (referenceIds.length === 0) return new Map();
+  const rows = await db.select({ id: standardReferences.id, fileId: standardReferences.fileId }).from(standardReferences).where(inArray(standardReferences.id, referenceIds));
+  return new Map(rows.map((r) => [r.id, r.fileId]));
+}
+
+export async function findTemplateForUpdate(db: DbOrTx, id: string): Promise<StandardTemplateRow | undefined> {
+  const [row] = await db
+    .select()
+    .from(standardTemplates)
+    .where(and(eq(standardTemplates.id, id), isNull(standardTemplates.deletedAt)))
+    .for('update');
+  return row;
+}
+
+export async function findStandardForUpdate(db: DbOrTx, id: string): Promise<StandardRow | undefined> {
+  const [row] = await db.select().from(standards).where(eq(standards.id, id)).for('update');
+  return row;
+}
+
+/** A template in any state (proposed, kept, discarded) that was not removed. */
 export async function findTemplate(db: DbOrTx, id: string): Promise<StandardTemplateRow | undefined> {
   const [row] = await db
     .select()

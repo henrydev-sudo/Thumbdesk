@@ -228,17 +228,72 @@ export const templateLayoutSchema = z.object({
 });
 export type TemplateLayout = z.infer<typeof templateLayoutSchema>;
 
+/**
+ * What goes in each part of a design template, in words, so neither a person nor an agent
+ * has to guess from the boxes. An empty line means the template says nothing about that part.
+ */
+export const templateGuideSchema = z.object({
+  /** The words: how many, what they say, how they look. */
+  text: z.string().trim().max(240),
+  /** The person: who, which expression, how large. */
+  character: z.string().trim().max(240),
+  /** The object: what it is and how it is shown. */
+  prop: z.string().trim().max(240),
+  /** The background: what kind of picture, light or dark. */
+  background: z.string().trim().max(240),
+});
+export type TemplateGuide = z.infer<typeof templateGuideSchema>;
+
 /** A design template of a topic standard: a layout the idea agent builds options on. */
 export const standardTemplateSchema = z.object({
   id,
   standardId: id,
   name: z.string(),
-  /** When to use it, in the user's words; the idea agent reads it when it picks a template. */
+  /** When to use it; the idea agent reads it when it picks a template. */
   note: z.string(),
   layout: templateLayoutSchema,
+  guide: templateGuideSchema.nullable(),
+  /** Who made it. An agent's template the user kept stays `agent` (approved by the user). */
+  origin: z.enum(['user', 'agent']),
+  /** Only `kept` templates are used for designs. */
+  status: z.enum(['proposed', 'kept', 'discarded']),
+  /** The standard thumbnail the research agent read the layout from, and its picture. */
+  sourceReferenceId: id.nullable(),
+  sourceFileId: id.nullable(),
   createdAt: isoDate,
 });
 export type StandardTemplate = z.infer<typeof standardTemplateSchema>;
+
+/** A criterion as the research agent proposes it, with the reason in one sentence. */
+export const proposedCriterionSchema = standardCriterionSchema.extend({ reason: z.string() });
+export type ProposedCriterion = z.infer<typeof proposedCriterionSchema>;
+
+/**
+ * One reading of a topic's standard thumbnails by the research agent: proposed criteria and
+ * proposed design templates. Nothing is in use until the user keeps it.
+ */
+export const standardAnalysisSchema = z.object({
+  id,
+  standardId: id,
+  status: z.enum(['running', 'done', 'failed']),
+  /** True when the research agent is not a real model here: nothing was read, nothing is proposed. */
+  isSimulated: z.boolean(),
+  /** The thumbnails the agent looked at. */
+  referenceIds: z.array(id),
+  /** The criteria version the proposal was written against. */
+  basedOnVersion: z.number().int(),
+  /** What the thumbnails have in common, for the user. */
+  summary: z.string(),
+  /** Null: no criteria were proposed. */
+  criteria: z.array(proposedCriterionSchema).nullable(),
+  criteriaDecision: z.enum(['kept', 'discarded']).nullable(),
+  /** The topic's proposed templates that still wait for a decision, from this analysis or an earlier one. */
+  proposedTemplates: z.array(standardTemplateSchema),
+  errorMessage: z.string().nullable(),
+  startedAt: isoDate,
+  finishedAt: isoDate.nullable(),
+});
+export type StandardAnalysis = z.infer<typeof standardAnalysisSchema>;
 
 /** A topic standard at its latest version, with its reference pictures and design templates. */
 export const standardSchema = z.object({
@@ -247,6 +302,8 @@ export const standardSchema = z.object({
   description: z.string(),
   versionId: id,
   version: z.number().int(),
+  /** `agent`: the research agent proposed these criteria and the user kept them. */
+  versionOrigin: z.enum(['user', 'agent']),
   criteria: z.array(rubricCriterionSchema),
   references: z.array(standardReferenceSchema),
   templates: z.array(standardTemplateSchema),
@@ -646,7 +703,7 @@ export const addStandardTemplateRequestSchema = z.discriminatedUnion('from', [
   z.object({ from: z.literal('design'), optionId: z.string().uuid(), name: templateName }),
 ]);
 
-export const updateStandardTemplateRequestSchema = z.object({ name: templateName, note: z.string().trim().max(300), layout: templateLayoutSchema }).partial();
+export const updateStandardTemplateRequestSchema = z.object({ name: templateName, note: z.string().trim().max(300), layout: templateLayoutSchema, guide: templateGuideSchema.nullable() }).partial();
 
 /** One of `fileId` (an uploaded thumbnail) or `url` (a YouTube link; the server fetches its thumbnail). */
 export const createIdeaReferenceRequestSchema = z

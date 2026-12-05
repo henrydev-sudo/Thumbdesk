@@ -193,7 +193,7 @@ export async function updateProject(
     // A template belongs to one topic: it must be one of the topic the project ends up on.
     const template = templateId ? await findTemplate(tx, templateId) : null;
     const topicAfter = isStandardChange ? (standardId ?? null) : project.standardId;
-    if (templateId && (!template || template.standardId !== topicAfter)) throw notFound('Template');
+    if (templateId && (!template || template.status !== 'kept' || template.standardId !== topicAfter)) throw notFound('Template');
     const isTemplateChange = templateId !== undefined && templateId !== project.templateId;
     const updated = await updateProjectRow(tx, projectId, {
       ...fields,

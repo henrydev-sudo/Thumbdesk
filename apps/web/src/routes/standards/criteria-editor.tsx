@@ -99,7 +99,7 @@ export function CriteriaEditor({ standard }: { standard: Standard }) {
       )}
       <footer className="mt-3 flex items-center gap-3">
         <StatusDot tone={total === RUBRIC_TOTAL ? 'success' : 'warning'} label={total === RUBRIC_TOTAL ? `Total ${total} of ${RUBRIC_TOTAL}` : `Total ${total} of ${RUBRIC_TOTAL} · must be ${RUBRIC_TOTAL}`} />
-        <span className="flex-1 text-xs text-text-3">{isDirty ? 'Lưu tạo phiên bản mới. Điểm chấm theo phiên bản cũ sẽ cần chấm lại.' : `Đang dùng version ${standard.version}.`}</span>
+        <span className="flex-1 text-xs text-text-3">{isDirty ? 'Lưu tạo phiên bản mới. Điểm chấm theo phiên bản cũ sẽ cần chấm lại.' : `Đang dùng version ${standard.version}${standard.versionOrigin === 'agent' ? ' · AI · Research agent đề xuất, bạn đã duyệt' : ''}.`}</span>
         {isDirty && (
           <Button variant="ghost" size="sm" onClick={() => setDraft(initial)} disabled={save.isPending}>
             Undo changes

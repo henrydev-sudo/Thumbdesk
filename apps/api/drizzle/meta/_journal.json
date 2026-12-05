@@ -78,6 +78,13 @@
       "when": 1796470214860,
       "tag": "0010_agent_lessons",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796483111507,
+      "tag": "0011_standard_analyses",
+      "breakpoints": true
     }
   ]
 }

@@ -13,6 +13,8 @@ import { aiGatewayRoutes, mcpEndpoint } from './modules/ai-gateway/ai-gateway.ro
 import { lessonsRoutes } from './modules/lessons/lessons.routes.js';
 import { projectsRoutes } from './modules/projects/projects.routes.js';
 import { resourcesRoutes } from './modules/resources/resources.routes.js';
+import { standardAnalysesRoutes } from './modules/standard-analyses/standard-analyses.routes.js';
+import { hasRunningAnalyses } from './modules/standard-analyses/standard-analyses.queries.js';
 import { standardsRoutes } from './modules/standards/standards.routes.js';
 import { registerCurrentUser } from './plugins/current-user.js';
 import { registerErrorHandler } from './plugins/error-handler.js';
@@ -36,7 +38,7 @@ export async function buildApp(options: { logger?: boolean } = {}): Promise<Fast
 
   // Also read by the Mac service: it installs an update only while no agent is working.
   app.get('/api/health', async () => {
-    const data: Health = { status: 'ok', version: env.APP_VERSION, builtAt: env.APP_BUILT_AT ?? null, isBusy: await hasRunningRuns(db) };
+    const data: Health = { status: 'ok', version: env.APP_VERSION, builtAt: env.APP_BUILT_AT ?? null, isBusy: (await hasRunningRuns(db)) || (await hasRunningAnalyses(db)) };
     return { data };
   });
   await app.register(
@@ -45,6 +47,7 @@ export async function buildApp(options: { logger?: boolean } = {}): Promise<Fast
       await api.register(resourcesRoutes);
       await api.register(filesRoutes);
       await api.register(standardsRoutes);
+      await api.register(standardAnalysesRoutes);
       await api.register(agentsRoutes);
       await api.register(designRoutes);
       await api.register(evaluationsRoutes);

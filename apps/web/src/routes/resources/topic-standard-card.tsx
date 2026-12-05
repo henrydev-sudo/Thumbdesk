@@ -5,7 +5,7 @@ import { cn } from '@/lib/cn';
 import { benchmarkSource, formatCount, realResult } from '@/lib/format';
 import { Link, standardsPath } from '@/lib/router';
 import { useStandardList } from '@/data/use-standards';
-import { TemplatePreview } from '@/components/template-preview';
+import { TemplateGuideLines, TemplatePreview } from '@/components/template-preview';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Banner, EmptyState, ErrorState, Skeleton } from '@/components/ui/feedback';
@@ -100,6 +100,17 @@ function TemplatePicker({ bundle, standard, disabled }: { bundle: ProjectBundle;
           </button>
         ))}
       </div>
+      {chosen && (chosen.note || chosen.guide) && (
+        <div className="mt-1.5 rounded border border-border bg-bg/40 p-2">
+          {chosen.note && (
+            <p className="text-xs text-text-2">
+              <span className="text-text-3">Use when · </span>
+              {chosen.note}
+            </p>
+          )}
+          <TemplateGuideLines template={chosen} className={chosen.note ? 'mt-1.5' : undefined} />
+        </div>
+      )}
       {update.isError && <p className="mt-1 text-xs text-danger">{errorMessage(update.error)}</p>}
     </div>
   );

@@ -1,4 +1,4 @@
-import type { Standard, StandardSummary } from '@thumbdesk/shared';
+import { MAX_TEMPLATES_PER_STANDARD, type Standard, type StandardSummary } from '@thumbdesk/shared';
 import { ArrowLeft, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { errorMessage } from '@/lib/api';
@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { EmptyState, ErrorState, Skeleton, SkeletonRows } from '@/components/ui/feedback';
 import { Input, Label, Textarea } from '@/components/ui/field';
+import { AnalysisCard } from './analysis-card';
 import { CriteriaEditor } from './criteria-editor';
 import { ReferencesGrid } from './references-grid';
 import { TemplatesGrid } from './templates-grid';
@@ -97,7 +98,7 @@ function StandardEditor({ standardId, from }: { standardId: string; from: string
         <div className="min-w-0 flex-1">
           {isRenaming ? <RenameForm standardId={s.id} name={s.name} onDone={() => setIsRenaming(false)} className="max-w-xl" /> : <h1 className="truncate text-xl font-semibold">{s.name}</h1>}
           <p className="mt-1 text-xs text-text-2">
-            Version <span className="num">{s.version}</span> · <span className="num">{s.templates.length}</span> design templates · <span className="num">{s.references.length}</span> reference pictures · updated {formatDateTime(s.updatedAt)}
+            Version <span className="num">{s.version}</span> · <span className="num">{s.templates.length}</span> design templates · <span className="num">{s.references.length}</span> standard thumbnails · updated {formatDateTime(s.updatedAt)}
           </p>
         </div>
         {!s.isDeleted && (
@@ -125,9 +126,10 @@ function StandardEditor({ standardId, from }: { standardId: string; from: string
       {remove.isError && <p className="text-xs text-danger">{errorMessage(remove.error)}</p>}
       {s.isDeleted && <p className="text-xs text-warning">Chủ đề này đã bị xoá khỏi danh sách. Dự án không chọn được nữa.</p>}
       <Description standard={s} />
+      <ReferencesGrid standard={s} />
+      <AnalysisCard standard={s} isFull={s.templates.length >= MAX_TEMPLATES_PER_STANDARD} />
       <CriteriaEditor key={`${s.id}-${s.version}`} standard={s} />
       <TemplatesGrid standard={s} />
-      <ReferencesGrid standard={s} />
     </div>
   );
 }
@@ -209,7 +211,7 @@ export function StandardsPage({ standardId }: { standardId: string | null }) {
         <aside className="scrollbar-thin flex w-72 shrink-0 flex-col gap-3 overflow-y-auto border-r border-border bg-surface/40 p-4" aria-label="Topics">
           <div>
             <h2 className="text-lg font-semibold">Topics</h2>
-            <p className="mt-0.5 text-xs text-text-2">Mỗi chủ đề có bộ tiêu chí chấm và ảnh tham chiếu riêng. Bấm bút để sửa tên, thùng rác để xoá. Bạn chọn chủ đề cho dự án ở thẻ 3 của bước Resources.</p>
+            <p className="mt-0.5 text-xs text-text-2">Mỗi chủ đề có thumbnail chuẩn, bộ tiêu chí chấm và mẫu thiết kế riêng. Bấm bút để sửa tên, thùng rác để xoá. Bạn chọn chủ đề cho dự án ở thẻ 3 của bước Resources.</p>
           </div>
           {list.isLoading ? (
             <SkeletonRows rows={4} />

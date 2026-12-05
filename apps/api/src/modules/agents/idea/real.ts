@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import * as z4 from 'zod/v4';
-import { describeLayout, type DesignDocument, type DocumentPatch, type LayerChanges, type SourceImage } from '@thumbdesk/shared';
+import { describeGuide, describeLayout, type DesignDocument, type DocumentPatch, type LayerChanges, type SourceImage } from '@thumbdesk/shared';
 import { AgentFailure, defineAgent } from '../agent-types.js';
 import { getTextProvider } from '../providers/index.js';
 import {
@@ -88,9 +88,9 @@ export const ideaAgent = defineAgent<Record<string, unknown>, { optionIds?: stri
       const templates = await projectTemplates(ctx);
       const picks = !templates.chosen && templates.all.length > 0;
       const templateNote = templates.chosen
-        ? `\n\nThe user chose the design template "${templates.chosen.name}" (${describeLayout(templates.chosen.layout)}). The app lays out all three options on it, so "textOnRight" has no effect${templates.chosen.layout.textStyle ? ', and it sets the text font and colours' : ''}.${templates.chosen.layout.character ? '' : ' It has no place for a person.'}${templates.chosen.layout.prop ? '' : ' It has no place for an object.'}`
+        ? `\n\nThe user chose the design template "${templates.chosen.name}" (${describeLayout(templates.chosen.layout)}). The app lays out all three options on it, so "textOnRight" has no effect${templates.chosen.layout.textStyle ? ', and it sets the text font and colours' : ''}.${templates.chosen.layout.character ? '' : ' It has no place for a person.'}${templates.chosen.layout.prop ? '' : ' It has no place for an object.'}${templates.chosen.note ? ` When it is used: ${templates.chosen.note}` : ''}${describeGuide(templates.chosen.guide) ? ` What belongs in each part, which every option must follow: ${describeGuide(templates.chosen.guide)}` : ''}`
         : picks
-          ? `\n\nThis topic has design templates. Give each option a "templateId": the template that suits it best, or null for the default layout (text at the top, person on the left, object on the right). Use different templates for the three options when more than one fits. With a template, "textOnRight" has no effect.\n${templates.all.map((t) => `- templateId ${t.id}: "${t.name}", ${describeLayout(t.layout)}${t.note ? `. When to use: ${t.note}` : ''}`).join('\n')}`
+          ? `\n\nThis topic has design templates. Give each option a "templateId": the template that suits it best, or null for the default layout (text at the top, person on the left, object on the right). Use different templates for the three options when more than one fits. With a template, "textOnRight" has no effect.\n${templates.all.map((t) => `- templateId ${t.id}: "${t.name}", ${describeLayout(t.layout)}${t.note ? `. When to use: ${t.note}` : ''}${describeGuide(t.guide) ? `. What belongs in each part: ${describeGuide(t.guide)}` : ''}`).join('\n')}\nAn option on a template must follow what the template says belongs in each part: write its words and pick its photos to match.`
           : '';
       const answer = await getTextProvider().generate<z4.infer<typeof createAnswerWithTemplates> | z4.infer<typeof createAnswer>>({
         purpose: 'idea.create',

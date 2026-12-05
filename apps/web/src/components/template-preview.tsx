@@ -1,4 +1,4 @@
-import { CANVAS_HEIGHT, CANVAS_WIDTH, type TemplateLayout } from '@thumbdesk/shared';
+import { CANVAS_HEIGHT, CANVAS_WIDTH, TEMPLATE_GUIDE_PARTS, type StandardTemplate, type TemplateLayout } from '@thumbdesk/shared';
 import { Box, User } from 'lucide-react';
 import { cn } from '@/lib/cn';
 
@@ -52,5 +52,50 @@ export function TemplatePreview({ layout, fallbackLook, className }: { layout: T
         TEXT
       </div>
     </div>
+  );
+}
+
+/**
+ * A template's boxes drawn over the thumbnail it was read from, so the user can check that
+ * the agent measured the right things. The picture is stretched to 16:9, as the agent saw it.
+ */
+export function TemplateOverPicture({ layout, imageUrl, className }: { layout: TemplateLayout; imageUrl: string; className?: string }) {
+  const outline = 'absolute flex items-start rounded-[0.6cqw] border-2 border-dashed';
+  const tag = 'rounded-br-[0.6cqw] px-[1cqw] py-[0.4cqw] font-medium leading-none text-[#0F1419]';
+  // The text box has no height of its own: about one line and a half of its font size.
+  const text = { x: layout.text.x, y: layout.text.y, width: layout.text.width, height: Math.min(CANVAS_HEIGHT - layout.text.y, layout.text.fontSize * 1.6) };
+  const boxes = [
+    layout.band ? { key: 'Band', box: layout.band, color: '#8FA3B8' } : null,
+    layout.prop ? { key: 'Object', box: layout.prop, color: '#5FD3A8' } : null,
+    layout.character ? { key: 'Person', box: layout.character, color: '#6FB7FF' } : null,
+    { key: 'Words', box: text, color: '#FFD23F' },
+  ].filter((b): b is { key: string; box: { x: number; y: number; width: number; height: number }; color: string } => b !== null);
+  return (
+    <div className={cn('relative aspect-video overflow-hidden rounded bg-surface-2', className)} style={{ containerType: 'inline-size' }}>
+      <img src={imageUrl} alt="" className="h-full w-full object-fill" loading="lazy" />
+      {boxes.map((b) => (
+        <div key={b.key} className={outline} style={{ ...place(b.box), borderColor: b.color }}>
+          <span className={tag} style={{ background: b.color, fontSize: '3cqw' }}>
+            {b.key}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** What goes in each part of a template, as labelled lines; parts without text are left out. */
+export function TemplateGuideLines({ template, className }: { template: Pick<StandardTemplate, 'guide'>; className?: string }) {
+  const lines = TEMPLATE_GUIDE_PARTS.filter((p) => template.guide?.[p.key].trim());
+  if (lines.length === 0) return null;
+  return (
+    <dl className={cn('space-y-1 text-xs', className)}>
+      {lines.map((p) => (
+        <div key={p.key} className="grid grid-cols-[5.5rem_1fr] gap-2">
+          <dt className="text-text-3">{p.label}</dt>
+          <dd className="text-text-2">{template.guide?.[p.key]}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }

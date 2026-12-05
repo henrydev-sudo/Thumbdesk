@@ -1,17 +1,25 @@
-import { MAX_TEMPLATES_PER_STANDARD, TEMPLATE_STARTERS, TEMPLATE_STARTER_KEYS, TEXT_FONTS, mirrorLayout, type Standard, type StandardTemplate, type TemplateLayout } from '@thumbdesk/shared';
+import { MAX_TEMPLATES_PER_STANDARD, TEMPLATE_GUIDE_PARTS, TEMPLATE_STARTERS, TEMPLATE_STARTER_KEYS, TEXT_FONTS, mirrorLayout, type Standard, type StandardTemplate, type TemplateGuide, type TemplateLayout } from '@thumbdesk/shared';
 import { FlipHorizontal2, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { errorMessage } from '@/lib/api';
-import { TemplatePreview } from '@/components/template-preview';
+import { TemplateGuideLines, TemplatePreview } from '@/components/template-preview';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Banner, EmptyState } from '@/components/ui/feedback';
 import { Input, Label, Segmented } from '@/components/ui/field';
+import { StatusDot } from '@/components/ui/status';
 import { useAddTemplate, useRemoveTemplate, useUpdateTemplate } from '@/data/use-standards';
 
 type TextStyle = NonNullable<TemplateLayout['textStyle']>;
 const OWN_STYLE: TextStyle = { fontFamily: 'Anton', fill: '#FFFFFF', strokeColor: '#000000' };
 const SELECT = 'h-8 w-full rounded border border-border-strong bg-surface-2 px-2 text-sm';
+const NO_GUIDE: TemplateGuide = { text: '', character: '', prop: '', background: '' };
+const GUIDE_HINT: Record<keyof TemplateGuide, string> = {
+  text: 'Ví dụ: 2 đến 3 chữ in hoa, nói kết quả',
+  character: 'Ví dụ: mặt người dẫn, ngạc nhiên, chiếm nửa khung',
+  prop: 'Ví dụ: chiếc xe sau khi phục chế, chụp nghiêng',
+  background: 'Ví dụ: nhà kho tối, ít chi tiết',
+};
 
 function ColorInput({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
   return (
@@ -31,14 +39,17 @@ function TemplateForm({ template, onDone }: { template: StandardTemplate; onDone
   const [name, setName] = useState(template.name);
   const [note, setNote] = useState(template.note);
   const [style, setStyle] = useState<TextStyle | null>(template.layout.textStyle);
+  const [guide, setGuide] = useState<TemplateGuide>(template.guide ?? NO_GUIDE);
   const layout: TemplateLayout = { ...template.layout, textStyle: style };
+  const cleanGuide: TemplateGuide = { text: guide.text.trim(), character: guide.character.trim(), prop: guide.prop.trim(), background: guide.background.trim() };
+  const hasGuide = Object.values(cleanGuide).some(Boolean);
   return (
     <form
       className="space-y-2.5"
       onSubmit={(e) => {
         e.preventDefault();
         if (!name.trim()) return;
-        update.mutate({ id: template.id, changes: { name: name.trim(), note: note.trim(), layout } }, { onSuccess: onDone });
+        update.mutate({ id: template.id, changes: { name: name.trim(), note: note.trim(), layout, guide: hasGuide ? cleanGuide : null } }, { onSuccess: onDone });
       }}
     >
       <TemplatePreview layout={layout} />
@@ -60,6 +71,24 @@ function TemplateForm({ template, onDone }: { template: StandardTemplate; onDone
           className="w-full resize-y rounded border border-border-strong bg-surface-2 px-2 py-1.5 text-xs placeholder:text-text-3"
         />
       </div>
+      <fieldset className="space-y-1.5">
+        <legend className="mb-1 text-xs font-medium text-text-2">
+          What goes in each part <span className="font-normal text-text-3">· AI đọc các dòng này khi dựng thiết kế</span>
+        </legend>
+        {TEMPLATE_GUIDE_PARTS.map((part) => (
+          <label key={part.key} className="grid grid-cols-[4.5rem_1fr] items-start gap-2">
+            <span className="pt-1.5 text-xs text-text-3">{part.label}</span>
+            <textarea
+              rows={2}
+              maxLength={240}
+              value={guide[part.key]}
+              placeholder={GUIDE_HINT[part.key]}
+              onChange={(e) => setGuide({ ...guide, [part.key]: e.target.value })}
+              className="w-full resize-y rounded border border-border-strong bg-surface-2 px-2 py-1.5 text-xs placeholder:text-text-3"
+            />
+          </label>
+        ))}
+      </fieldset>
       <div>
         <Label>Text style</Label>
         <Segmented
@@ -117,10 +146,15 @@ function TemplateTile({ template }: { template: StandardTemplate }) {
     <li className="flex flex-col rounded border border-border bg-bg/40 p-2.5">
       <TemplatePreview layout={template.layout} />
       <p className="mt-2 truncate text-sm font-medium">{template.name}</p>
-      <p className="mt-0.5 line-clamp-2 min-h-8 text-xs text-text-2">{template.note || 'Chưa ghi khi nào dùng mẫu này.'}</p>
-      <p className="mt-1 text-[11px] text-text-3">Text: {template.layout.textStyle ? `${template.layout.textStyle.fontFamily}, own colours` : "the channel's identity"}</p>
+      <p className="mt-0.5 text-xs text-text-2">
+        <span className="text-text-3">Use when · </span>
+        {template.note || 'Chưa ghi khi nào dùng mẫu này.'}
+      </p>
+      {template.guide ? <TemplateGuideLines template={template} className="mt-2" /> : <p className="mt-2 text-xs text-warning">Chưa ghi phần nào đặt gì. Bạn bấm Edit để ghi, AI sẽ đỡ hiểu sai.</p>}
+      <p className="mt-2 text-[11px] text-text-3">Text style: {template.layout.textStyle ? `${template.layout.textStyle.fontFamily}, own colours` : "the channel's identity"}</p>
+      <StatusDot tone={template.origin === 'agent' ? 'accent' : 'neutral'} label={template.origin === 'agent' ? 'AI · Research agent, approved by you' : 'You'} className="mt-1 text-[11px] text-text-2" />
       {(update.isError || remove.isError) && <p className="mt-1 text-xs text-danger">{errorMessage(update.error ?? remove.error)}</p>}
-      <div className="mt-2 flex items-center gap-1">
+      <div className="mt-auto flex items-center gap-1 pt-2">
         <Button size="sm" variant="outline" onClick={() => setIsEditing(true)} disabled={isBusy}>
           <Pencil className="h-3.5 w-3.5" aria-hidden />
           Edit
@@ -209,9 +243,9 @@ export function TemplatesGrid({ standard }: { standard: Standard }) {
         </div>
       )}
       {list.length === 0 ? (
-        !isChoosing && <EmptyState text="Chủ đề này chưa có mẫu thiết kế, nên AI dùng bố cục mặc định." action={open} />
+        !isChoosing && <EmptyState text="Chủ đề này chưa có mẫu thiết kế, nên AI dùng bố cục mặc định. Bạn để Research agent đọc từ thumbnail chuẩn ở thẻ phía trên, hoặc thêm một bố cục có sẵn." action={open} />
       ) : (
-        <ul className="grid grid-cols-4 gap-3">
+        <ul className="grid grid-cols-3 gap-3">
           {list.map((t) => (
             <TemplateTile key={t.id} template={t} />
           ))}

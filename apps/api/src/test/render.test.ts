@@ -300,3 +300,36 @@ test('italic text leans right around its baseline', async () => {
   assert.ok(topIt - topUp > 30, `the top leans right (${topUp} → ${topIt})`);
   assert.ok(Math.abs(lowIt - lowUp) < topIt - topUp, `the bottom moves less (${lowUp} → ${lowIt})`);
 });
+
+test('layer effects: an outline and a shadow are drawn around one layer at its opacity, the layer below untouched', async () => {
+  const files = new Map<string, Buffer>([
+    ['grey', await solid(1280, 720, '#808080')],
+    ['red', await solid(200, 200, '#FF0000')],
+  ]);
+  const load = async (id: string) => files.get(id) ?? Buffer.alloc(0);
+  const layers: Layer[] = [
+    {
+      ...base,
+      id: 'red',
+      name: 'Character',
+      kind: 'image',
+      fileId: 'red',
+      transform: { ...base.transform, x: 400, y: 200 },
+      effects: [
+        { id: 's', kind: 'stroke', isVisible: true, color: '#FFFFFF', size: 12, opacity: 1 },
+        { id: 'd', kind: 'shadow', isVisible: true, color: '#000000', opacity: 1, angle: 0, distance: 40, blur: 0 },
+        { id: 'h', kind: 'glow', isVisible: false, color: '#00FF00', opacity: 1, size: 60 },
+      ],
+    },
+    { ...base, id: 'bg', name: 'Background', kind: 'image', fileId: 'grey' },
+  ] as Layer[];
+  const png = await renderDocumentPng(doc(layers), load);
+  assert.deepEqual(await pixel(png, 500, 300), [255, 0, 0], 'the layer itself');
+  assert.deepEqual(await pixel(png, 394, 300), [255, 255, 255], 'outline 6 px left of the edge');
+  assert.deepEqual(await pixel(png, 630, 300), [0, 0, 0], 'shadow to the right, past the outline');
+  assert.deepEqual(await pixel(png, 300, 300), [128, 128, 128], 'the background elsewhere, no hidden glow');
+
+  const faded = await renderDocumentPng(doc([{ ...layers[0], opacity: 0.5 } as Layer, layers[1] as Layer]), load);
+  const half = await pixel(faded, 394, 300);
+  assert.ok(Math.abs(half[0] - 192) <= 2, `the outline fades with the layer: ${half.join(',')}`);
+});

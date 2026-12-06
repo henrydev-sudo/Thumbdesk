@@ -1,20 +1,24 @@
 import {
   adjustPixels,
+  applyLayerEffects,
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
   cloneRuns,
   cutScale,
   hasPhotoEdits,
   DEFAULT_TEXT_LINE_HEIGHT,
+  effectsReach,
   ITALIC_SLANT,
   regionPixels,
   shapeGeometry,
   SMOOTH_PASSES,
+  visibleEffects,
   type AdjustmentLayer,
   type Cut,
   type DesignDocument,
   type ImageLayer,
   type Layer,
+  type LayerEffect,
   type PaintLayer,
   type ShapeLayer,
   type TextLayer,
@@ -497,12 +501,74 @@ export type RenderOptions = {
   applyMasks?: boolean;
 };
 
-function drawLayers(ctx: Ctx, layers: Layer[], assets: Assets, opts: Required<Omit<RenderOptions, 'background'>>): void {
+type DrawOptions = Required<Omit<RenderOptions, 'background'>>;
+
+/** The layer alone, without effects, at full opacity. */
+function drawPlainLayer(ctx: Ctx, layer: Layer, assets: Assets, opts: DrawOptions): void {
+  if (layer.kind === 'image') drawImageLayer(ctx, layer, assets, opts.scale, { applyMask: opts.applyMasks });
+  else if (layer.kind === 'text') drawTextLayer(ctx, layer, opts.scale);
+  else if (layer.kind === 'shape') drawShapeLayer(ctx, layer, opts.scale);
+  else if (layer.kind === 'paint') drawPaintLayer(ctx, layer, opts.scale);
+}
+
+type EffectsSheet = { assets: Assets; scale: number; applyMasks: boolean; width: number; height: number; left: number; top: number; canvas: OffscreenCanvas | null };
+/** Effects are slow to compute; a layer object is immutable, so its finished sheet is kept with it. */
+const effectsCache = new WeakMap<Layer, EffectsSheet>();
+
+/**
+ * A layer with effects (docs/10): drawn alone at full opacity on a sheet big enough for its
+ * outline, shadow and glow, run through the shared effect maths, then laid on the canvas at
+ * the layer's opacity. The server renderer does the same with the same maths.
+ */
+function drawLayerWithEffects(ctx: Ctx, layer: Layer, effects: LayerEffect[], assets: Assets, opts: DrawOptions): void {
+  const { width, height } = ctx.canvas;
+  let sheet = effectsCache.get(layer);
+  if (!sheet || sheet.assets !== assets || sheet.scale !== opts.scale || sheet.applyMasks !== opts.applyMasks || sheet.width !== width || sheet.height !== height) {
+    const b = layerBounds(layer, assets);
+    const reach = effectsReach(effects, opts.scale) + Math.ceil(layerPad(layer) * opts.scale);
+    const left = Math.max(0, Math.floor(b.left * opts.scale) - reach);
+    const top = Math.max(0, Math.floor(b.top * opts.scale) - reach);
+    const right = Math.min(width, Math.ceil(b.right * opts.scale) + reach);
+    const bottom = Math.min(height, Math.ceil(b.bottom * opts.scale) + reach);
+    let canvas: OffscreenCanvas | null = null;
+    if (right > left && bottom > top) {
+      canvas = new OffscreenCanvas(right - left, bottom - top);
+      const sctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!sctx) throw new Error('Canvas 2D is not available');
+      sctx.imageSmoothingQuality = 'high';
+      sctx.translate(-left, -top);
+      drawPlainLayer(sctx, { ...layer, opacity: 1 } as Layer, assets, opts);
+      const px = sctx.getImageData(0, 0, canvas.width, canvas.height);
+      applyLayerEffects(px.data, canvas.width, canvas.height, effects, opts.scale);
+      sctx.putImageData(px, 0, 0);
+    }
+    sheet = { assets, scale: opts.scale, applyMasks: opts.applyMasks, width, height, left, top, canvas };
+    effectsCache.set(layer, sheet);
+  }
+  if (!sheet.canvas) return;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha *= layer.opacity;
+  ctx.drawImage(sheet.canvas, sheet.left, sheet.top);
+  ctx.restore();
+}
+
+/** Room a layer draws outside its box on its own: text stroke and shadow, shape stroke, brush ends. */
+function layerPad(layer: Layer): number {
+  if (layer.kind === 'text') return (layer.strokeWidth ?? 0) + (layer.shadow ? Math.max(Math.abs(layer.shadow.x), Math.abs(layer.shadow.y)) + layer.shadow.blur : 0);
+  if (layer.kind === 'shape') return layer.strokeWidth * Math.max(Math.abs(layer.transform.scaleX), Math.abs(layer.transform.scaleY));
+  if (layer.kind === 'paint') return 2;
+  return 0;
+}
+
+function drawLayers(ctx: Ctx, layers: Layer[], assets: Assets, opts: DrawOptions): void {
   // layers[0] is the top layer, so paint from the end.
   for (let i = layers.length - 1; i >= 0; i -= 1) {
     const layer = layers[i];
     if (!layer || !layer.isVisible) continue;
-    if (layer.kind === 'image') drawImageLayer(ctx, layer, assets, opts.scale, { applyMask: opts.applyMasks });
+    const effects = visibleEffects(layer);
+    if (effects.length > 0) drawLayerWithEffects(ctx, layer, effects, assets, opts);
+    else if (layer.kind === 'image') drawImageLayer(ctx, layer, assets, opts.scale, { applyMask: opts.applyMasks });
     else if (layer.kind === 'text') drawTextLayer(ctx, layer, opts.scale);
     else if (layer.kind === 'shape') drawShapeLayer(ctx, layer, opts.scale);
     else if (layer.kind === 'paint') drawPaintLayer(ctx, layer, opts.scale);

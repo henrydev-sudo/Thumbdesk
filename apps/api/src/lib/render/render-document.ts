@@ -1,6 +1,7 @@
 import sharp from 'sharp';
 import {
   adjustPixels,
+  applyLayerEffects,
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
   cloneRuns,
@@ -12,6 +13,7 @@ import {
   regionPixels,
   shapeGeometry,
   SMOOTH_PASSES,
+  visibleEffects,
   type AdjustmentLayer,
   type DesignDocument,
   type ImageLayer,
@@ -32,7 +34,8 @@ import { configureFonts, textAscent } from './fonts.js';
  * a photo's hand edits (softened lines, erased and cut-away parts) are applied to the photo
  * with sharp before it is embedded;
  * adjustment layers run the shared adjustPixels on the pixels below them, all of them or
- * only the layer's region. Exports still use the
+ * only the layer's region. A layer with effects (docs/10) is drawn alone, run through the
+ * shared applyLayerEffects, then laid on the canvas at its opacity. Exports still use the
  * browser renderer, so thumbnail.png and the PSD never depend on this file.
  */
 
@@ -447,6 +450,19 @@ async function drawRun(canvas: Buffer, items: DrawItem[], load: LoadFile, cache:
     .toBuffer();
 }
 
+const rawOptions = { raw: { width: CANVAS_WIDTH, height: CANVAS_HEIGHT, channels: 4 as const } };
+
+/** One layer with its outline, shadow, glow, rim light and light, laid on the canvas at its opacity. */
+async function drawWithEffects(canvas: Buffer, item: DrawItem, load: LoadFile, cache: Map<string, Promise<EmbeddedImage>>): Promise<Buffer> {
+  const effects = visibleEffects(item.layer);
+  const alone = await drawRun(Buffer.alloc(CANVAS_WIDTH * CANVAS_HEIGHT * 4), [{ layer: { ...item.layer, opacity: 1 }, alpha: 1 }], load, cache);
+  const pixels = new Uint8ClampedArray(alone.buffer, alone.byteOffset, alone.length);
+  applyLayerEffects(pixels, CANVAS_WIDTH, CANVAS_HEIGHT, effects, 1);
+  const opacity = item.alpha * item.layer.opacity;
+  if (opacity < 1) for (let i = 3; i < pixels.length; i += 4) pixels[i] = (pixels[i] ?? 0) * opacity;
+  return sharp(canvas, rawOptions).composite([{ input: alone, ...rawOptions }]).raw().toBuffer();
+}
+
 /** The design as a 1280 × 720 PNG on black, like the browser's renderPng. */
 export async function renderDocumentPng(doc: DesignDocument, load: LoadFile): Promise<Buffer> {
   configureFonts();
@@ -464,6 +480,10 @@ export async function renderDocumentPng(doc: DesignDocument, load: LoadFile): Pr
       // A region that is off the canvas changes nothing.
       if (!region) adjustPixels(canvas, item.layer);
       else if (area) adjustPixels(canvas, item.layer, { ...area, imageWidth: CANVAS_WIDTH });
+    } else if (visibleEffects(item.layer).length > 0) {
+      if (run.length > 0) canvas = await drawRun(canvas, run, load, cache);
+      run = [];
+      canvas = await drawWithEffects(canvas, item, load, cache);
     } else run.push(item);
   }
   if (run.length > 0) canvas = await drawRun(canvas, run, load, cache);

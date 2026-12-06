@@ -4,9 +4,13 @@ import { designEvents, projects } from '../../db/schema.js';
 
 export type EventRow = typeof designEvents.$inferSelect;
 
-/** Serialises history writes for one project. */
+/**
+ * Serialises history writes for one project. NO KEY UPDATE, not UPDATE: a transaction that has
+ * already inserted a row pointing at the project holds a KEY SHARE lock on it, and FOR UPDATE
+ * from two such transactions deadlocks (docs/08 #1); NO KEY UPDATE waits instead.
+ */
 export async function lockProject(tx: DbOrTx, projectId: string): Promise<void> {
-  await tx.execute(sql`SELECT 1 FROM ${projects} WHERE ${projects.id} = ${projectId} FOR UPDATE`);
+  await tx.execute(sql`SELECT 1 FROM ${projects} WHERE ${projects.id} = ${projectId} FOR NO KEY UPDATE`);
 }
 
 export async function findLastEvent(tx: DbOrTx, projectId: string): Promise<{ seq: number; hash: string } | undefined> {

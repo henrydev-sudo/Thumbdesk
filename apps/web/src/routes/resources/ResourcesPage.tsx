@@ -8,6 +8,7 @@ import { AgentCard, agentStatus } from '@/components/agent-card';
 import { LessonsPanel } from '@/components/lessons-panel';
 import { Button } from '@/components/ui/button';
 import { Banner, SkeletonRows } from '@/components/ui/feedback';
+import { Dot } from '@/components/ui/status';
 import { DescribeCard, draftChanges, savedDraft, type DescribeDraft } from './describe-card';
 import { IdeaReferencesCard } from './idea-references-card';
 import { SourceImagesCard } from './source-images-card';
@@ -36,6 +37,8 @@ export function ResourcesPage({ bundle }: { bundle: ProjectBundle }) {
   const doneCount = STEP_AGENTS.filter((id) => latestRun(state, id)?.status === 'done').length;
 
   const photoStep = needsBackground ? 'thêm một ảnh vào vùng Background. AI dựng 3 phương án trên ảnh nền' : 'thêm ít nhất một ảnh';
+  // Not a block: a thumbnail on a background alone is possible, but usually a photo failed or was forgotten (docs/08 #2).
+  const hasNoSubject = !hasOptions && !needsPhoto && !bundle.sourceImages.some((s) => s.layerKind === 'character' || s.layerKind === 'prop');
   const missing = !hasDescription && needsPhoto ? `Bạn viết mô tả và ${photoStep}.` : !hasDescription ? 'Bạn viết mô tả để đội AI biết cần làm gì.' : needsPhoto ? `Bạn ${photoStep}.` : null;
 
   /** Saves any unsaved text first, so the Brief agent reads what the user sees. */
@@ -90,6 +93,12 @@ export function ResourcesPage({ bundle }: { bundle: ProjectBundle }) {
               </Button>
             )}
             {!isBusy && missing && <span className="max-w-xs text-right text-xs text-text-2">{missing}</span>}
+            {!isBusy && !missing && hasNoSubject && (
+              <span className="flex max-w-xs items-start gap-1.5 text-right text-xs text-text-2">
+                <Dot tone="warning" className="mt-1 shrink-0" />
+                Chưa có ảnh ở Character hay Props. Đội AI sẽ dựng phương án chỉ trên ảnh nền; bạn kiểm tra lại nếu có ảnh vừa tải lỗi.
+              </span>
+            )}
           </div>
         </div>
         {startError && (

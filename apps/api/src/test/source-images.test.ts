@@ -131,3 +131,24 @@ test('small pictures are flagged per zone, never refused', () => {
   assert.equal(shared.isCutKind('background'), false);
   assert.equal(shared.isCutKind('prop'), true);
 });
+
+test('several pictures uploaded at once are all kept, and a zone never goes past its limit', async () => {
+  const project = (await call<Project>('POST', '/projects', { fileName: 'Parallel uploads' })).json.data;
+  const photo = (sky: string) => images.barnPhoto({ sky, wall: '#5A3A1E', floor: '#3A2A1A' });
+  // The bug in docs/08 #1: four uploads at once deadlocked on the project row and three failed.
+  const results = await Promise.all([
+    upload(project.id, 'character', 'nico.jpg', await photo('#7A2A22')),
+    upload(project.id, 'character', 'maeve.jpg', await photo('#22507A')),
+    upload(project.id, 'background', 'bg.jpg', await photo('#2A7A22')),
+    upload(project.id, 'graphic', 'terminal.jpg', await photo('#7A7A22')),
+  ]);
+  assert.deepEqual(results.map((r) => r.status), [201, 201, 201, 201]);
+  assert.equal((await bundleOf(project.id)).sourceImages.length, 4);
+  const added = (await eventsOf(project.id)).filter((e) => e.action === 'source_image_added');
+  assert.equal(added.length, 4);
+
+  // Three at once into a zone that takes two: two are kept, one is refused as full.
+  const race = await Promise.all(['#111111', '#222222', '#333333'].map(async (sky, i) => upload(project.id, 'prop', `p${i}.jpg`, await photo(sky))));
+  assert.deepEqual(race.map((r) => r.status).sort(), [201, 201, 409]);
+  assert.equal((await bundleOf(project.id)).sourceImages.filter((s) => s.layerKind === 'prop').length, 2);
+});

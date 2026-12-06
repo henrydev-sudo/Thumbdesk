@@ -24,7 +24,8 @@ const ZONE_HINT: Record<LayerKind, string> = {
 /** A picture pasted from the clipboard, on its way to the zone the pointer is over. */
 type Pasted = { kind: LayerKind; files: File[]; stamp: number };
 
-type Pending = { key: string; name: string; progress: number; error: string | null };
+/** An upload on its way; `file` is kept when it failed on the server, so it can be tried again. */
+type Pending = { key: string; name: string; progress: number; error: string | null; file?: File };
 
 function validate(file: File, maxBytes: number): string | null {
   if (!(ACCEPTED_IMAGE_TYPES as readonly string[]).includes(file.type)) return `Không nhận định dạng này. Chỉ nhận JPG, PNG, WebP.`;
@@ -45,17 +46,27 @@ function Zone({ kind, bundle, images, disabled, pasted, onHover }: { kind: Layer
   const uploading = pending.filter((p) => !p.error).length;
   const isFull = images.length + uploading >= maxImagesPerZone;
 
-  const start = (file: File) => {
-    const key = `${file.name}-${file.size}-${Math.random().toString(36).slice(2)}`;
-    const invalid = validate(file, maxImageBytes);
-    setPending((list) => [...list, { key, name: file.name, progress: 0, error: invalid }]);
-    if (invalid) return;
+  const send = (file: File, key: string) => {
     uploadSourceImage(projectId, kind, file, (progress) => setPending((list) => list.map((p) => (p.key === key ? { ...p, progress } : p))))
       .then(async () => {
         await queryClient.invalidateQueries({ queryKey: keys.project(projectId) });
         setPending((list) => list.filter((p) => p.key !== key));
       })
-      .catch((e: unknown) => setPending((list) => list.map((p) => (p.key === key ? { ...p, error: errorMessage(e) } : p))));
+      .catch((e: unknown) => setPending((list) => list.map((p) => (p.key === key ? { ...p, error: errorMessage(e), file } : p))));
+  };
+
+  const start = (file: File) => {
+    const key = `${file.name}-${file.size}-${Math.random().toString(36).slice(2)}`;
+    const invalid = validate(file, maxImageBytes);
+    setPending((list) => [...list, { key, name: file.name, progress: 0, error: invalid }]);
+    if (!invalid) send(file, key);
+  };
+
+  /** Sends a failed upload again, in the same tile. */
+  const retry = (p: Pending) => {
+    if (!p.file) return;
+    setPending((list) => list.map((x) => (x.key === p.key ? { ...x, error: null, progress: 0 } : x)));
+    send(p.file, p.key);
   };
 
   const addFiles = (files: FileList | File[]) => {
@@ -163,6 +174,11 @@ function Zone({ kind, bundle, images, disabled, pasted, onHover }: { kind: Layer
               {p.error ? (
                 <>
                   <span className="line-clamp-3 text-[11px] text-danger">{p.error}</span>
+                  {p.file && (
+                    <button type="button" className="self-start text-[11px] font-medium text-text underline-offset-2 hover:underline disabled:text-text-3" onClick={() => retry(p)} disabled={disabled || images.length >= maxImagesPerZone}>
+                      Try again
+                    </button>
+                  )}
                   <button type="button" aria-label="Dismiss" className="absolute right-1 top-1 text-text-2 hover:text-text" onClick={() => setPending((l) => l.filter((x) => x.key !== p.key))}>
                     <X className="h-3.5 w-3.5" aria-hidden />
                   </button>

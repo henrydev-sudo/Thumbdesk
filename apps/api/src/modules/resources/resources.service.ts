@@ -8,6 +8,7 @@ import { fetchYoutubeThumbnail } from '../../lib/youtube-thumbnail.js';
 import { findFile } from '../files/files.queries.js';
 import { saveImage } from '../files/files.service.js';
 import { appendEvent } from '../history/history.service.js';
+import { lockProject } from '../history/history.queries.js';
 import { listSourceImages, requireProject, toIdeaReference } from '../projects/projects.service.js';
 import {
   countIdeaReferences,
@@ -40,6 +41,8 @@ export async function addSourceImage(input: {
   }
   await requireProject(db, input.projectId);
   const id = await db.transaction(async (tx) => {
+    // Lock first, so uploads at the same moment count the zone one after another.
+    await lockProject(tx, input.projectId);
     const n = await countZoneImages(tx, input.projectId, input.layerKind);
     if (n >= env.MAX_IMAGES_PER_ZONE) {
       throw new AppError('ZONE_FULL', `Vùng ${ZONE_LABEL[input.layerKind]} đã đủ ${env.MAX_IMAGES_PER_ZONE} ảnh`);
@@ -91,6 +94,7 @@ export async function moveSourceImage(sourceImageId: string, userId: string, lay
   if (!row) throw notFound('Source image');
   if (row.layerKind !== layerKind) {
     await db.transaction(async (tx) => {
+      await lockProject(tx, row.projectId);
       if ((await countZoneImages(tx, row.projectId, layerKind)) >= env.MAX_IMAGES_PER_ZONE) {
         throw new AppError('ZONE_FULL', `Vùng ${ZONE_LABEL[layerKind]} đã đủ ${env.MAX_IMAGES_PER_ZONE} ảnh`);
       }

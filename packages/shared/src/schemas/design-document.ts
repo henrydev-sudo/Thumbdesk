@@ -95,6 +95,41 @@ export const cloneSchema = z.object({
 });
 export type Clone = z.infer<typeof cloneSchema>;
 
+/** Most effects one layer may carry. */
+export const MAX_EFFECTS_PER_LAYER = 8;
+export const EFFECT_KINDS = ['stroke', 'shadow', 'glow', 'rimLight', 'light'] as const;
+export type EffectKind = (typeof EFFECT_KINDS)[number];
+
+const effectBase = { id: z.string().min(1).max(60), isVisible: z.boolean() };
+const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+const strength = z.number().min(0).max(1);
+
+/**
+ * A sub-layer of one layer (docs/10): drawn again from the layer's own pixels every time, so
+ * the photo underneath is never changed (CLAUDE.md trust rule 1). Sizes are in design units.
+ */
+export const layerEffectSchema = z.discriminatedUnion('kind', [
+  /** An outline outside the layer's edge: the white "sticker" border around a cut-out person. */
+  z.object({ ...effectBase, kind: z.literal('stroke'), color: hexColor, size: z.number().min(1).max(60), opacity: strength }),
+  /** The layer's shape, blurred and moved, under the layer. Angle in degrees, 90 is straight down. */
+  z.object({ ...effectBase, kind: z.literal('shadow'), color: hexColor, opacity: strength, angle: z.number().min(-180).max(180), distance: z.number().min(0).max(200), blur: z.number().min(0).max(100) }),
+  /** A soft light around the layer's edge, under the layer. */
+  z.object({ ...effectBase, kind: z.literal('glow'), color: hexColor, opacity: strength, size: z.number().min(1).max(100) }),
+  /** Light along the inside of the layer's edge (Inner Glow in Photoshop): a rim light on a person. */
+  z.object({ ...effectBase, kind: z.literal('rimLight'), color: hexColor, opacity: strength, size: z.number().min(1).max(100) }),
+  /** Light and colour of this layer only (an adjustment clipped to the layer in Photoshop). */
+  z.object({
+    ...effectBase,
+    kind: z.literal('light'),
+    brightness: z.number().min(-100).max(100),
+    contrast: z.number().min(-100).max(100),
+    saturation: z.number().min(-100).max(100),
+    hue: z.number().min(-180).max(180),
+  }),
+]);
+export type LayerEffect = z.infer<typeof layerEffectSchema>;
+const effectsSchema = z.array(layerEffectSchema).max(MAX_EFFECTS_PER_LAYER);
+
 export const imageLayerSchema = z.object({
   ...layerBaseShape,
   kind: z.literal('image'),
@@ -110,6 +145,8 @@ export const imageLayerSchema = z.object({
   cuts: z.array(cutSchema).max(MAX_MARKS_PER_LAYER).optional(),
   smooths: z.array(smoothSchema).max(MAX_MARKS_PER_LAYER).optional(),
   clones: z.array(cloneSchema).max(MAX_MARKS_PER_LAYER).optional(),
+  /** Outline, shadow, glow, rim light and light of this layer (docs/10). Absent: none. */
+  effects: effectsSchema.optional(),
 });
 
 export const TEXT_ALIGNS = ['left', 'center', 'right'] as const;
@@ -143,6 +180,7 @@ export const textLayerSchema = z.object({
   lineHeight: z.number().min(0.6).max(3).optional(),
   /** Slanted letters, drawn as a 12° skew of the font (every renderer and the PSD use the same slant). Absent: upright. */
   italic: z.boolean().optional(),
+  effects: effectsSchema.optional(),
 });
 
 export const SHAPE_KINDS = ['rectangle', 'ellipse', 'arrow', 'polygon'] as const;
@@ -169,6 +207,7 @@ export const shapeLayerSchema = z.object({
   points: pointListSchema(3).optional(),
   /** Parts removed by hand, as fractions of the box (see cutScale), so they follow a resize. */
   cuts: z.array(cutSchema).max(MAX_MARKS_PER_LAYER).optional(),
+  effects: effectsSchema.optional(),
 });
 
 /** One brush line. An eraser line removes what earlier lines of the same layer painted. */
@@ -188,6 +227,7 @@ export const paintLayerSchema = z.object({
   strokes: z.array(paintStrokeSchema).min(1).max(MAX_MARKS_PER_LAYER),
   /** Outlined areas removed or kept with the Lasso or Pen. Eraser lines are strokes. */
   cuts: z.array(cutSchema).max(MAX_MARKS_PER_LAYER).optional(),
+  effects: effectsSchema.optional(),
 });
 
 /** A rectangle on the canvas, in design units. */
@@ -287,6 +327,7 @@ export const layerChangesSchema = z
     italic: z.boolean(),
     points: pointListSchema(3),
     strokes: z.array(paintStrokeSchema).min(1).max(MAX_MARKS_PER_LAYER),
+    effects: effectsSchema,
   })
   .partial()
   .strict();
@@ -360,11 +401,11 @@ function applyOp(layers: Layer[], op: PatchOp): Layer[] {
 }
 
 const OPTIONAL_KEYS: Record<Layer['kind'], string[]> = {
-  image: ['maskFileId', 'editedFileId', 'cuts', 'smooths', 'clones'],
-  text: ['strokeColor', 'strokeWidth', 'shadow', 'align', 'letterSpacing', 'lineHeight', 'italic', 'cuts'],
-  shape: ['points', 'cuts'],
+  image: ['maskFileId', 'editedFileId', 'cuts', 'smooths', 'clones', 'effects'],
+  text: ['strokeColor', 'strokeWidth', 'shadow', 'align', 'letterSpacing', 'lineHeight', 'italic', 'cuts', 'effects'],
+  shape: ['points', 'cuts', 'effects'],
   adjustment: ['region'],
-  paint: ['cuts'],
+  paint: ['cuts', 'effects'],
   group: [],
 };
 

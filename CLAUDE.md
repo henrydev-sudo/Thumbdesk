@@ -20,6 +20,11 @@ page (`docs/01` §3b), one page that sets how each existing agent runs (real or 
 model, instructions, examples, its system prompts) and shows its lessons and runs. It configures the agents;
 it does not add agents, roles or permissions.
 
+Approved exception (Henry, 06/12/2026): the commercial edition in `docs/09-commercial-edition.md`:
+platform admin, organisations (one per user, no switching), org owner creates staff accounts, and an
+append-only credit ledger (1 credit = 1 USD, stored as integer millicredits). Build it only after the
+P0/P1 fixes of `docs/08-audit-2026-12.md`. `@node-rs/argon2` is approved for password hashing.
+
 ## Stack (do not deviate)
 
 React 18 + TypeScript (strict) + Vite + Tailwind + shadcn/ui + lucide-react on the

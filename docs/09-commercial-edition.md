@@ -1,11 +1,19 @@
-# 09 · Bản thương mại: tài khoản, tổ chức, credit (đề xuất, chờ duyệt)
+# 09 · Bản thương mại: tài khoản, tổ chức, credit
 
-**Trạng thái: đề xuất, chưa làm.** Bản này vượt phạm vi trong CLAUDE.md, mục "Scope guard":
+**Trạng thái: đã duyệt phạm vi ngày 06/12/2026.** Làm sau khi sửa xong các lỗi P0 và P1 của `docs/08`. Ngoại lệ đã ghi vào CLAUDE.md.
 
-- CLAUDE.md cấm hệ thống phân quyền và cấm nhiều tổ chức dùng chung.
-- Bản này cần thêm 1 thư viện mới.
+Quyết định của Henry:
 
-Vì vậy phải có Henry duyệt rồi mới làm. Duyệt xong thì ghi ngoại lệ vào CLAUDE.md và `docs/01`, như đã làm với trang Standards và trang Agents.
+- Thứ tự: sửa lỗi trước, rồi làm bản thương mại theo mục 7.
+- Băm mật khẩu: thêm thư viện `@node-rs/argon2` (Argon2id, đúng chuẩn DIGINOVATE cấp 1).
+- **1 credit = 1 USD.**
+
+Hệ quả của 1 credit = 1 USD:
+
+- Giá từng việc là số lẻ, ví dụ Critic 0,02 credit.
+- Credit lưu bằng số nguyên **millicredit** (1 credit = 1.000 mc) để cộng trừ không lệch.
+- Bảng giá ở mục 4.1 là "điểm giá" để đo thử, không phải credit.
+- Giá bán bằng USD chốt sau tuần đo chi phí thật (mục 4.4).
 
 ## 1. Ba loại tài khoản
 
@@ -110,7 +118,7 @@ Tạo tài khoản nhân viên:
 
 Bảng giá khởi điểm để đo thử, chưa phải giá bán:
 
-| Việc | Credit |
+| Việc | Điểm giá (đo thử) |
 |---|---|
 | Brief | 1 |
 | Cắt nền 1 ảnh (fal.ai) | 2 |
@@ -135,7 +143,7 @@ Với lần thử trong `docs/08`, một thumbnail dùng:
 - Retouch 1
 - Coach 1
 
-Tổng khoảng **28 credit**.
+Tổng khoảng **28 điểm giá**. Với 1 credit = 1 USD, giá bán sẽ là số lẻ của credit, chốt sau tuần đo.
 
 Giá bán phải chốt sau khi đo chi phí thật (mục 4.4) ít nhất một tuần. Không đặt giá theo ước đoán.
 
@@ -164,7 +172,7 @@ Một lần chạy agent trừ đồng thời ví tổ chức và hạn mức c�
 3. Không thu tiền trùng:
    - Mỗi lần gọi có khoá chống trùng.
    - Riêng Critic chỉ chấm một lần cho mỗi phiên bản thiết kế, sửa luôn lỗi #9 và #10 của `docs/08`.
-4. Nút AI ghi giá, đúng quy tắc "nút nói điều sẽ xảy ra": "Create with AI · 10 credit", "Score · 2 credit".
+4. Nút AI ghi giá, đúng quy tắc "nút nói điều sẽ xảy ra": "Create with AI · 0,10 credit", "Score · 0,02 credit" (số minh hoạ).
 
 ### 4.4 Đo chi phí thật
 
@@ -181,8 +189,8 @@ Lưu ý: cổng MCP (Claude trả lời thay mô hình) chỉ dùng cho thử ng
 
 ### 4.5 Người dùng thấy gì
 
-- **Thanh trên cùng**: "128 credit" cho member, "Tổ chức 4.250 credit" cho owner. Có chấm trạng thái và chữ, chuyển cảnh báo khi còn dưới 10%.
-- **Màn Export**: "Thumbnail này dùng 28 credit (≈ 28.000 đ)", liệt kê theo agent.
+- **Thanh trên cùng**: "12,80 credit" cho member, "Tổ chức 425,00 credit" cho owner. Có chấm trạng thái và chữ, chuyển cảnh báo khi còn dưới 10%.
+- **Màn Export**: "Thumbnail này dùng 0,28 credit (≈ 0,28 USD)" (số minh hoạ), liệt kê theo agent.
 - **Trang Usage**:
   - Member xem việc của mình: theo ngày, theo dự án, theo agent.
   - Owner xem thêm theo nhân viên và theo kênh, đặt hạn mức, xuất CSV.

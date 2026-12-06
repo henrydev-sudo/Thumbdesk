@@ -93,11 +93,16 @@ test('zones: the full bottom picture is the background, the rest go to Graphic, 
 test('the patch fits the PSD in the canvas, keeps the order and makes valid layers', () => {
   const contents = piecesFromPsd(readPsd(samplePsd(), { useImageData: true, skipThumbnail: true }));
   const sources = ['bg', 'sticker'].map((n, i) => ({ id: `src-${i}`, fileId: `file-${n}` }) as SourceImage);
-  const { ops, layerIds } = psdPatch(contents, sources);
+  const { ops: all, layerIds } = psdPatch(contents, sources);
+  // The top-level folder "Props" becomes a group, made before its layers.
+  const group = all[0];
+  assert.ok(group?.op === 'addGroup' && group.group.name === 'Props');
+  const ops = all.slice(1);
   assert.equal(ops.length, 3);
   // Each piece goes on top: the last op (the title) ends up first.
   const layers = ops.map((o) => (o.op === 'addLayer' ? o.layer : null)).reverse();
   assert.deepEqual(layers.map((l) => l?.name), ['Title', 'Sticker', 'Background']);
+  assert.equal(layers[1]?.groupId, group.group.id);
   assert.deepEqual(layerIds, ops.map((o) => (o.op === 'addLayer' ? o.layer.id : '')));
   const background = layers[2] as ImageLayer;
   assert.equal(background.fileId, 'file-bg');
@@ -111,7 +116,7 @@ test('the patch fits the PSD in the canvas, keeps the order and makes valid laye
   assert.equal(title.italic, true);
   assert.equal(title.strokeWidth, 4);
   assert.equal(title.provenance.origin, 'user');
-  assert.ok(designDocumentSchema.safeParse({ width: 1280, height: 720, layers }).success);
+  assert.ok(designDocumentSchema.safeParse({ width: 1280, height: 720, layers, groups: [group.group] }).success);
 });
 
 test('colours and fonts', () => {

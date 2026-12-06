@@ -1,9 +1,16 @@
 import {
+  applyFades,
+  blendModeOf,
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
   DEFAULT_TEXT_LINE_HEIGHT,
+  fadesOf,
   findLayer,
+  isClippedLayer,
+  PSD_BLEND_NAMES,
   regionPixels,
+  styledLines,
+  type BlendMode as DesignBlendMode,
   type AdjustmentLayer,
   type DesignDocument,
   type Layer,
@@ -14,9 +21,9 @@ import {
   type SourceImage,
   type TextLayer,
 } from '@thumbdesk/shared';
-import type { Layer as PsdLayer, LayerEffectsInfo, Psd } from 'ag-psd';
+import type { BlendMode, Layer as PsdLayer, LayerEffectsInfo, Psd } from 'ag-psd';
 import type { Assets } from '@/canvas/assets';
-import { bitmapPixels, cutsMaskPixels, maskPixels, renderDocument, renderLayerPixels, textAscent, textLayout, type LayerPixels } from '@/canvas/render';
+import { bitmapPixels, cutsMaskPixels, layerBox, maskPixels, renderDocument, renderLayerPixels, textAscent, textLayout, type LayerPixels } from '@/canvas/render';
 import type { PsdWorkerRequest, PsdWorkerResponse } from './psd.worker';
 
 type Rgb = { r: number; g: number; b: number };
@@ -58,7 +65,24 @@ function textEffects(layer: TextLayer): LayerEffectsInfo | undefined {
       ];
     }
   }
-  return effects.stroke || effects.dropShadow ? effects : undefined;
+  if (layer.fillGradient) {
+    const g = layer.fillGradient;
+    const stop = (color: string, location: number) => ({ color: parseColor(color).rgb, location, midpoint: 0.5 });
+    effects.gradientOverlay = [
+      {
+        enabled: true,
+        blendMode: 'normal',
+        opacity: 1,
+        align: true,
+        scale: 1,
+        type: 'linear',
+        // Photoshop's angle turns the other way: 90 runs from the bottom up.
+        angle: -g.angle,
+        gradient: { name: 'ThumbDesk', type: 'solid', colorStops: [stop(g.from, 0), stop(g.to, 1)], opacityStops: [{ opacity: 1, location: 0, midpoint: 0.5 }, { opacity: 1, location: 1, midpoint: 0.5 }] },
+      },
+    ];
+  }
+  return effects.stroke || effects.dropShadow || effects.gradientOverlay ? effects : undefined;
 }
 
 const px = (value: number) => ({ units: 'Pixels' as const, value });
@@ -134,7 +158,90 @@ function textData(layer: TextLayer): NonNullable<PsdLayer['text']> {
       ...(layer.italic ? { fauxItalic: true } : {}),
     },
     paragraphStyle: { justification: align },
+    ...(layer.styles?.length ? { styleRuns: styleRuns(layer) } : {}),
   };
+}
+
+/** The coloured words as Photoshop style runs: every letter (line breaks too) in a run, in order. */
+function styleRuns(layer: TextLayer): NonNullable<NonNullable<PsdLayer['text']>['styleRuns']> {
+  const lines = styledLines(layer);
+  return lines.flatMap(({ runs }, i) => {
+    const out = runs.map((r) => ({ length: r.text.length, style: { fillColor: parseColor(r.fill ?? layer.fill).rgb } }));
+    // The line break belongs to the run before it.
+    if (i < lines.length - 1) {
+      const last = out[out.length - 1];
+      if (last) last.length += 1;
+      else out.push({ length: 1, style: { fillColor: parseColor(layer.fill).rgb } });
+    }
+    return out;
+  });
+}
+
+/** The layer's fades as a whole-canvas PSD mask: white where it shows, darker where it fades (docs/11). Null without fades. */
+function fadeMask(layer: Layer, assets: Assets): LayerPixels | null {
+  const fades = fadesOf(layer);
+  if (fades.length === 0) return null;
+  const data = new Uint8ClampedArray(CANVAS_WIDTH * CANVAS_HEIGHT * 4).fill(255);
+  const sheet = { left: 0, top: 0, width: CANVAS_WIDTH, height: CANVAS_HEIGHT, data };
+  applyFades(sheet, fades, layer.transform, layerBox(layer, assets), 1);
+  // The share ended up in alpha; a PSD mask reads it as grey.
+  for (let i = 0; i < data.length; i += 4) {
+    const a = data[i + 3] ?? 255;
+    data[i] = a;
+    data[i + 1] = a;
+    data[i + 2] = a;
+    data[i + 3] = 255;
+  }
+  return { left: 0, top: 0, width: CANVAS_WIDTH, height: CANVAS_HEIGHT, data };
+}
+
+/** Two masks multiplied, over the whole canvas; outside a mask's rectangle counts as its default grey. */
+function multiplyMasks(a: NonNullable<PsdLayer['mask']>, b: LayerPixels): NonNullable<PsdLayer['mask']> {
+  const data = new Uint8ClampedArray(b.data);
+  const left = a.left ?? 0;
+  const top = a.top ?? 0;
+  const width = a.imageData?.width ?? 0;
+  const height = a.imageData?.height ?? 0;
+  for (let y = 0; y < CANVAS_HEIGHT; y += 1) {
+    for (let x = 0; x < CANVAS_WIDTH; x += 1) {
+      const inside = x >= left && y >= top && x < left + width && y < top + height;
+      const v = inside ? (a.imageData?.data[((y - top) * width + (x - left)) * 4] ?? 0) : (a.defaultColor ?? 0);
+      const i = (y * CANVAS_WIDTH + x) * 4;
+      const m = Math.round(((data[i] ?? 0) * v) / 255);
+      data[i] = m;
+      data[i + 1] = m;
+      data[i + 2] = m;
+    }
+  }
+  return { left: 0, top: 0, right: CANVAS_WIDTH, bottom: CANVAS_HEIGHT, defaultColor: 0, imageData: { width: CANVAS_WIDTH, height: CANVAS_HEIGHT, data } };
+}
+
+/** Blend mode, clipping and fades (docs/11) on a PSD pixel or text layer. */
+function withLayerExtras(out: PsdLayer, layer: Layer, assets: Assets): PsdLayer {
+  const mode: DesignBlendMode = blendModeOf(layer);
+  const next: PsdLayer = { ...out };
+  if (mode !== 'normal') next.blendMode = PSD_BLEND_NAMES[mode] as BlendMode;
+  if (isClippedLayer(layer)) next.clipping = true;
+  const fades = fadeMask(layer, assets);
+  if (fades) {
+    next.mask = next.mask ? multiplyMasks(next.mask, fades) : { left: 0, top: 0, right: CANVAS_WIDTH, bottom: CANVAS_HEIGHT, defaultColor: 0, imageData: { width: fades.width, height: fades.height, data: fades.data } };
+  }
+  return next;
+}
+
+/** The picture under an adjustment with the adjustment applied, inside its region (docs/11). */
+function bakedAdjustment(doc: DesignDocument, layer: AdjustmentLayer, assets: Assets): LayerPixels | null {
+  const index = doc.layers.findIndex((l) => l.id === layer.id);
+  if (index < 0) return null;
+  const flat = flatOption({ ...doc, layers: doc.layers.slice(index).map((l, i) => (i === 0 ? { ...l, isVisible: true } : l)) }, assets);
+  const area = layer.region ? regionPixels(layer.region, 1, CANVAS_WIDTH, CANVAS_HEIGHT) : { left: 0, top: 0, width: CANVAS_WIDTH, height: CANVAS_HEIGHT };
+  if (!area) return null;
+  const data = new Uint8ClampedArray(area.width * area.height * 4);
+  for (let y = 0; y < area.height; y += 1) {
+    const from = ((area.top + y) * CANVAS_WIDTH + area.left) * 4;
+    data.set(flat.data.subarray(from, from + area.width * 4), y * area.width * 4);
+  }
+  return { ...area, data };
 }
 
 function adjustmentData(layer: Pick<AdjustmentLayer, 'brightness' | 'contrast' | 'saturation' | 'hue'>, which: 'brightness/contrast' | 'hue/saturation'): NonNullable<PsdLayer['adjustment']> {
@@ -183,6 +290,9 @@ function toPsdLayer(entry: PsdPlanEntry, src: PsdSources): PsdLayer {
   const layer = findLayer(src.document, r.layerId);
   if (!layer) return base;
   const opacity = layer.opacity;
+  if (r.type === 'bakedAdjustment' && layer.kind === 'adjustment') {
+    return { ...base, ...pixelLayer(bakedAdjustment(src.document, layer, src.assets)) };
+  }
   if (r.type === 'adjustment' && layer.kind === 'adjustment') {
     return { ...base, opacity, adjustment: adjustmentData(layer, r.adjustment), ...(layer.region ? { mask: regionMask(layer.region) } : {}) };
   }
@@ -191,7 +301,7 @@ function toPsdLayer(entry: PsdPlanEntry, src: PsdSources): PsdLayer {
     return light?.kind === 'light' ? { ...base, clipping: true, adjustment: adjustmentData(light, r.adjustment) } : base;
   }
   if (r.type !== 'layer') return base;
-  const out = layerEntry(base, layer, r, src);
+  const out = withLayerExtras(layerEntry(base, layer, r, src), layer, src.assets);
   const effects = mergeEffects(out.effects, styleEffects(layer));
   return effects ? { ...out, effects } : out;
 }

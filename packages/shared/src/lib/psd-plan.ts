@@ -1,5 +1,6 @@
 import type { OptionLabel, PsdOptions, SourceImage } from '../schemas/api.js';
-import type { DesignDocument, Layer, LayerEffect, Provenance } from '../schemas/design-document.js';
+import { ADJUSTMENT_EXTRA_KEYS, type AdjustmentLayer, type DesignDocument, type Layer, type LayerEffect, type Provenance, type TextLayer } from '../schemas/design-document.js';
+import { BLEND_LABELS, blendModeOf, fadesOf, isClippedLayer } from './compositing.js';
 import { provenanceLabel, provenanceTone, type ProvenanceContext, type ProvenanceTone } from './provenance.js';
 
 export type PsdPlanEntry = {
@@ -15,6 +16,8 @@ export type PsdPlanEntry = {
   render:
     | { type: 'layer'; layerId: string; asText: boolean; separateMask: boolean }
     | { type: 'adjustment'; layerId: string; adjustment: 'brightness/contrast' | 'hue/saturation' }
+    /** An adjustment Photoshop has no matching layer for (docs/11): the picture under it with it applied, as pixels. */
+    | { type: 'bakedAdjustment'; layerId: string }
     /** A layer's own "Light and colour" effect: an adjustment clipped to the layer below it. */
     | { type: 'clippedAdjustment'; layerId: string; effectId: string; adjustment: 'brightness/contrast' | 'hue/saturation' }
     | { type: 'option'; label: OptionLabel }
@@ -43,8 +46,36 @@ function baseName(fileName: string): string {
 /** Vietnamese names of the effects Photoshop draws itself as Layer Style. */
 const STYLE_NAMES: Record<Exclude<LayerEffect['kind'], 'light'>, string> = { stroke: 'viền', shadow: 'đổ bóng', glow: 'phát sáng ngoài', rimLight: 'sáng viền trong' };
 
+/** Whether an adjustment uses what only ThumbDesk has: the tone and colour extras, blur, sharpen or vignette. */
+export function hasAdjustmentExtras(layer: AdjustmentLayer): boolean {
+  return ADJUSTMENT_EXTRA_KEYS.some((key) => (layer[key] ?? 0) !== 0);
+}
+
+/**
+ * Why a text layer cannot stay editable text in the PSD, or null when it can: Photoshop's
+ * text has one outline (a Layer Style) for all letters, and a gradient overlay would cover
+ * the coloured words.
+ */
+export function textKeptAsPixels(layer: TextLayer): string | null {
+  if (layer.styles?.some((s) => s.strokeColor)) return 'có chữ viền màu riêng';
+  if (layer.fillGradient && layer.styles?.length) return 'vừa tô gradient vừa có chữ màu riêng';
+  return null;
+}
+
+/** What the PSD keeps of the docs/11 settings, for the "Inside the PSD" note. */
+function layerExtrasNote(layer: Layer): string {
+  const parts: string[] = [];
+  const mode = blendModeOf(layer);
+  if (mode !== 'normal') parts.push(`hoà trộn ${BLEND_LABELS[mode]}`);
+  if (isClippedLayer(layer)) parts.push('lồng vào layer bên dưới (clipping mask)');
+  if (fadesOf(layer).length > 0) parts.push('mask làm mờ dần giữ riêng');
+  return parts.length > 0 ? ` · ${parts.join(', ')}` : '';
+}
+
 function entryFor(layer: Layer, input: PsdPlanInput): PsdPlanEntry[] {
   const entries = entryForLayer(layer, input);
+  const first = entries[0];
+  if (first && first.render.type === 'layer') first.note += layerExtrasNote(layer);
   const effects = 'effects' in layer ? (layer.effects ?? []) : [];
   const main = entries[0];
   if (effects.length === 0 || !main) return entries;
@@ -95,6 +126,18 @@ function entryForLayer(layer: Layer, input: PsdPlanInput): PsdPlanEntry[] {
     isHidden: !layer.isVisible,
     children: [] as PsdPlanEntry[],
   };
+  if (layer.kind === 'adjustment' && hasAdjustmentExtras(layer)) {
+    return [
+      {
+        ...common,
+        key: `${layer.id}:baked`,
+        psdName: `${layer.name} [${psdLabel}]`,
+        title: layer.name,
+        note: `Ảnh đã áp chỉnh sáng và màu${layer.region ? ' trong vùng đã khoanh' : ''} (làm mờ, làm nét, tối góc, phơi sáng, nhiệt độ màu Photoshop không có layer chỉnh giống hệt), ẩn đi để thấy ảnh gốc bên dưới`,
+        render: { type: 'bakedAdjustment', layerId: layer.id },
+      },
+    ];
+  }
   if (layer.kind === 'adjustment') {
     const out: PsdPlanEntry[] = [];
     const hasHueSat = layer.hue !== 0 || layer.saturation !== 0;
@@ -123,7 +166,10 @@ function entryForLayer(layer: Layer, input: PsdPlanInput): PsdPlanEntry[] {
     return out;
   }
   if (layer.kind === 'text') {
-    const editable = input.psdOptions.keepTextEditable;
+    const reason = textKeptAsPixels(layer);
+    const editable = input.psdOptions.keepTextEditable && !reason;
+    const colours = layer.styles?.length ? `, ${layer.styles.length} đoạn màu riêng` : '';
+    const gradient = layer.fillGradient ? ', tô gradient (Layer Style)' : '';
     return [
       {
         ...common,
@@ -131,8 +177,8 @@ function entryForLayer(layer: Layer, input: PsdPlanInput): PsdPlanEntry[] {
         psdName: `${layer.name} [${psdLabel}]`,
         title: layer.name,
         note: editable
-          ? `Layer chữ còn sửa được · font ${layer.fontFamily}${layer.strokeWidth ? ', viền' : ''}${layer.shadow ? ', bóng' : ''}${layer.cuts?.length ? ' · phần xoá tay thành mask riêng' : ''}`
-          : `Chữ đã chuyển thành ảnh, không sửa được${layer.cuts?.length ? ' · phần xoá tay đã áp vào ảnh' : ''}`,
+          ? `Layer chữ còn sửa được · font ${layer.fontFamily}${layer.strokeWidth ? ', viền' : ''}${layer.shadow ? ', bóng' : ''}${colours}${gradient}${layer.cuts?.length ? ' · phần xoá tay thành mask riêng' : ''}`
+          : `Chữ đã chuyển thành ảnh, không sửa được${reason && input.psdOptions.keepTextEditable ? ` vì ${reason}` : ''}${layer.cuts?.length ? ' · phần xoá tay đã áp vào ảnh' : ''}`,
         render: { type: 'layer', layerId: layer.id, asText: editable, separateMask: false },
       },
     ];
@@ -195,11 +241,45 @@ function entryForLayer(layer: Layer, input: PsdPlanInput): PsdPlanEntry[] {
 }
 
 /**
+ * The layers top to bottom, the user's groups (docs/11) as PSD groups: each run of
+ * neighbouring layers in the same group becomes one group folder.
+ */
+function groupedEntries(doc: DesignDocument, input: PsdPlanInput): PsdPlanEntry[] {
+  const out: PsdPlanEntry[] = [];
+  const names = new Map((doc.groups ?? []).map((g) => [g.id, g.name]));
+  let i = 0;
+  while (i < doc.layers.length) {
+    const layer = doc.layers[i] as Layer;
+    const groupId = layer.groupId;
+    const name = groupId ? names.get(groupId) : undefined;
+    if (!groupId || name === undefined) {
+      out.push(...entryFor(layer, input));
+      i += 1;
+      continue;
+    }
+    const members: Layer[] = [];
+    while (i < doc.layers.length && doc.layers[i]?.groupId === groupId) members.push(doc.layers[i++] as Layer);
+    out.push({
+      key: `group:${groupId}:${out.length}`,
+      psdName: `${name} [Group]`,
+      title: `Group · ${name}`,
+      note: `Nhóm ${members.length} layer bạn tạo`,
+      byLabel: 'Your group',
+      tone: 'user',
+      isHidden: members.every((m) => !m.isVisible),
+      render: { type: 'group' },
+      children: members.flatMap((m) => entryFor(m, input)),
+    });
+  }
+  return out;
+}
+
+/**
  * The PSD layer list, top to bottom. The export worker writes exactly this list and the
  * Export screen shows exactly this list, so the two cannot drift apart.
  */
 export function buildPsdPlan(input: PsdPlanInput): PsdPlanEntry[] {
-  const entries = input.document.layers.flatMap((layer) => entryFor(layer, input));
+  const entries = groupedEntries(input.document, input);
   if (input.rejectedOptions.length > 0) {
     entries.push({
       key: 'rejected',

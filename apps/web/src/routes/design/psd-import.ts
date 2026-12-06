@@ -1,9 +1,12 @@
 import type { Color, Layer as PsdLayer, Psd } from 'ag-psd';
 import {
+  BLEND_MODES,
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
+  PSD_BLEND_NAMES,
   TEXT_FONTS,
   uuidv7,
+  type BlendMode,
   type PatchOp,
   type ImageLayer,
   type LayerKind,
@@ -12,8 +15,11 @@ import {
   type TextLayer,
 } from '@thumbdesk/shared';
 
+/** Blend mode, clipping and top-level group folder a PSD layer keeps (docs/11). */
+type PsdExtras = { blendMode?: BlendMode; isClipped?: boolean; group?: string };
+
 /** A pixel layer of the PSD, its mask applied, ready to become a PNG original. */
-export type PsdPicture = {
+export type PsdPicture = PsdExtras & {
   kind: 'image';
   name: string;
   left: number;
@@ -26,7 +32,7 @@ export type PsdPicture = {
 };
 
 /** A type layer of the PSD, as close as ThumbDesk's text layer can show it. */
-export type PsdText = {
+export type PsdText = PsdExtras & {
   kind: 'text';
   name: string;
   left: number;
@@ -129,20 +135,33 @@ function textPiece(layer: PsdLayer, name: string, isVisible: boolean): PsdText |
  * layers), pixel layers keep their mask, type layers become text. Adjustment and empty
  * layers are listed as skipped. A PSD with no layers gives its flattened picture.
  */
+/** Our blend mode for a PSD one; modes ThumbDesk does not have become normal and are listed. */
+const FROM_PSD_BLEND = new Map<string, BlendMode>(BLEND_MODES.map((m) => [PSD_BLEND_NAMES[m], m]));
+
 export function piecesFromPsd(psd: Psd): PsdContents {
   const pieces: PsdPiece[] = [];
   const skipped: string[] = [];
-  const walk = (layers: PsdLayer[], path: string, isGroupVisible: boolean) => {
+  const walk = (layers: PsdLayer[], path: string, isGroupVisible: boolean, group: string | undefined) => {
     for (const layer of layers) {
       const name = (layer.name?.trim() || 'Layer').slice(0, MAX_NAME);
       const isVisible = isGroupVisible && !layer.hidden;
       if (layer.children) {
-        walk(layer.children, `${path}${name} / `, isVisible);
+        // A top-level folder becomes a ThumbDesk group; folders inside it join that group.
+        walk(layer.children, `${path}${name} / `, isVisible, group ?? name);
         continue;
       }
       const label = `${path}${name}`;
+      const psdMode = layer.blendMode ?? 'normal';
+      const blendMode = FROM_PSD_BLEND.get(psdMode);
+      if (!blendMode) skipped.push(`${label} (chế độ hoà trộn ${psdMode} chưa có, dùng Normal)`);
+      const extras: PsdExtras = {
+        ...(blendMode && blendMode !== 'normal' ? { blendMode } : {}),
+        ...(layer.clipping ? { isClipped: true } : {}),
+        ...(group ? { group } : {}),
+      };
       if (layer.text) {
-        const piece = textPiece(layer, name, isVisible);
+        const text = textPiece(layer, name, isVisible);
+        const piece = text ? { ...text, ...extras } : null;
         if (piece) pieces.push(piece);
         else skipped.push(`${label} (chữ trống)`);
         if (layer.text.text.length > MAX_TEXT) skipped.push(`${label} (chữ bị cắt còn ${MAX_TEXT} ký tự)`);
@@ -160,11 +179,10 @@ export function piecesFromPsd(psd: Psd): PsdContents {
         skipped.push(`${label} (không có điểm ảnh)`);
         continue;
       }
-      if (layer.clipping) skipped.push(`${label} (clipping mask bị bỏ, layer giữ nguyên)`);
-      pieces.push({ kind: 'image', name, left, top, width, height, opacity: layer.opacity ?? 1, isVisible, pixels: maskedPixels(layer, left, top, width, height) });
+      pieces.push({ kind: 'image', name, left, top, width, height, opacity: layer.opacity ?? 1, isVisible, pixels: maskedPixels(layer, left, top, width, height), ...extras });
     }
   };
-  walk(psd.children ?? [], '', true);
+  walk(psd.children ?? [], '', true, undefined);
   if (pieces.length === 0 && psd.imageData) {
     pieces.push({ kind: 'image', name: 'Background', left: 0, top: 0, width: psd.width, height: psd.height, opacity: 1, isVisible: true, pixels: new Uint8ClampedArray(psd.imageData.data) });
   }
@@ -202,8 +220,21 @@ export function psdPatch(contents: PsdLayout, sources: SourceImage[]): { ops: Pa
   const offX = (CANVAS_WIDTH - contents.width * scale) / 2;
   const offY = (CANVAS_HEIGHT - contents.height * scale) / 2;
   let picture = 0;
+  // One group per top-level folder of the PSD (docs/11).
+  const groupIds = new Map<string, string>();
+  for (const piece of contents.pieces) if (piece.group && !groupIds.has(piece.group)) groupIds.set(piece.group, uuidv7());
   const layers = contents.pieces.map((piece): ImageLayer | TextLayer => {
-    const base = { id: uuidv7(), name: piece.name, isVisible: piece.isVisible, isLocked: false, opacity: round(Math.max(0, Math.min(1, piece.opacity))) };
+    const groupId = piece.group ? groupIds.get(piece.group) : undefined;
+    const base = {
+      id: uuidv7(),
+      name: piece.name,
+      isVisible: piece.isVisible,
+      isLocked: false,
+      opacity: round(Math.max(0, Math.min(1, piece.opacity))),
+      ...(piece.blendMode ? { blendMode: piece.blendMode } : {}),
+      ...(piece.isClipped ? { isClipped: true } : {}),
+      ...(groupId ? { groupId } : {}),
+    };
     const at = { x: round(offX + piece.left * scale, 1), y: round(offY + piece.top * scale, 1) };
     if (piece.kind === 'image') {
       const source = sources[picture];
@@ -226,6 +257,7 @@ export function psdPatch(contents: PsdLayout, sources: SourceImage[]): { ops: Pa
     };
   });
   // Bottom first in the PSD; each one goes on top of the last, so the order is kept.
-  return { ops: layers.map((layer) => ({ op: 'addLayer', layer, index: 0 })), layerIds: layers.map((l) => l.id) };
+  const groups: PatchOp[] = [...groupIds].map(([name, id]) => ({ op: 'addGroup', group: { id, name: name.slice(0, 120) } }));
+  return { ops: [...groups, ...layers.map((layer): PatchOp => ({ op: 'addLayer', layer, index: 0 }))], layerIds: layers.map((l) => l.id) };
 }
 

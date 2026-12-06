@@ -398,10 +398,9 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
   const psd = useOpenPsd({
     bundle,
     edit,
-    onOpened: ({ layerIds, skipped }) => {
+    onOpened: (layerIds) => {
       setSelectedIds(layerIds);
       setTool('move');
-      setNotice(skipped.length > 0 ? `Đã mở PSD. Một số phần không mang sang được: ${skipped.slice(0, 6).join('; ')}${skipped.length > 6 ? `; và ${skipped.length - 6} phần khác` : ''}. Hiệu ứng, chế độ hoà trộn và font riêng không giữ được; chữ dùng font gần nhất.` : 'Đã mở PSD. Hiệu ứng, chế độ hoà trộn và font riêng không giữ được; chữ dùng font gần nhất. Bạn so lại với file gốc.');
     },
   });
 
@@ -799,6 +798,11 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
       {psd.progress && (
         <Banner tone="info" className="rounded-none border-x-0 border-t-0">
           {psd.progress.step === 'reading' ? `Đang đọc ${psd.progress.fileName}…` : `Đang lưu layer ảnh ${psd.progress.done + 1} / ${psd.progress.total} của ${psd.progress.fileName}…`}
+        </Banner>
+      )}
+      {psd.report && (
+        <Banner tone="info" className="rounded-none border-x-0 border-t-0" action={<Button size="sm" variant="ghost" onClick={psd.clearReport}>Dismiss</Button>}>
+          {psd.report}
         </Banner>
       )}
       {psd.error && (

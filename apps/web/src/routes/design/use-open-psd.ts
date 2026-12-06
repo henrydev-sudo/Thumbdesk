@@ -36,15 +36,18 @@ export type PsdProgress = { fileName: string; step: 'reading' | 'uploading'; don
  * sha256, like an upload), type layers become text layers, and all of them are added in one
  * edit, in the PSD's order. Nothing is added unless every picture was stored.
  */
-export function useOpenPsd({ bundle, edit, onOpened }: { bundle: ProjectBundle; edit: (patch: DocumentPatch, summary: string) => void; onOpened: (result: { layerIds: string[]; skipped: string[] }) => void }) {
+export function useOpenPsd({ bundle, edit, onOpened }: { bundle: ProjectBundle; edit: (patch: DocumentPatch, summary: string) => void; onOpened: (layerIds: string[]) => void }) {
   const queryClient = useQueryClient();
   const [progress, setProgress] = useState<PsdProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** What was opened and what could not come over, until the user dismisses it. */
+  const [report, setReport] = useState<string | null>(null);
   const projectId = bundle.project.id;
 
   const open = async (file: File) => {
     if (progress) return;
     setError(null);
+    setReport(null);
     if (file.size > MAX_PSD_BYTES) {
       setError(`File PSD ${formatBytes(file.size)}, vượt giới hạn ${formatBytes(MAX_PSD_BYTES)}. Bạn gộp bớt layer hoặc giảm cỡ ảnh rồi mở lại.`);
       return;
@@ -81,7 +84,12 @@ export function useOpenPsd({ bundle, edit, onOpened }: { bundle: ProjectBundle; 
       const { ops, layerIds } = psdPatch(layout, sources);
       const texts = result.pieces.length - pictures.length;
       edit(ops, `Opened ${file.name} as ${result.pieces.length} layers (${pictures.length} pictures, ${texts} text)`.slice(0, 200));
-      onOpened({ layerIds, skipped: result.skipped });
+      onOpened(layerIds);
+      const lost = 'Hiệu ứng (trừ Stroke), chế độ hoà trộn và font riêng không giữ được; chữ dùng font gần nhất. Bạn so lại với file gốc.';
+      const skipped = result.skipped;
+      setReport(
+        `Đã mở ${file.name}: ${pictures.length} layer ảnh, ${texts} layer chữ, đã chọn sẵn.${skipped.length > 0 ? ` Bỏ qua: ${skipped.slice(0, 6).join('; ')}${skipped.length > 6 ? `; và ${skipped.length - 6} phần khác` : ''}.` : ''} ${lost}`,
+      );
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -89,5 +97,5 @@ export function useOpenPsd({ bundle, edit, onOpened }: { bundle: ProjectBundle; 
     }
   };
 
-  return { open, progress, error, clearError: () => setError(null) };
+  return { open, progress, error, report, clearError: () => setError(null), clearReport: () => setReport(null) };
 }

@@ -1,4 +1,4 @@
-import { provenanceLabel, provenanceTone, type DesignDocument, type DocumentPatch, type Layer, type ProvenanceContext } from '@thumbdesk/shared';
+import { EFFECT_LABELS, provenanceLabel, provenanceTone, type DesignDocument, type DocumentPatch, type Layer, type ProvenanceContext } from '@thumbdesk/shared';
 import {
   ArrowDownToLine,
   ArrowUpToLine,
@@ -16,10 +16,12 @@ import {
   Pencil,
   Shapes,
   SlidersHorizontal,
+  Sparkles,
   Trash2,
   Type,
+  X,
 } from 'lucide-react';
-import { useCallback, useState, type DragEvent, type MouseEvent } from 'react';
+import { Fragment, useCallback, useState, type DragEvent, type MouseEvent } from 'react';
 import type { Assets } from '@/canvas/assets';
 import { cn } from '@/lib/cn';
 import { Dot } from '@/components/ui/status';
@@ -88,6 +90,8 @@ export function LayersPanel({
   onDelete,
   canDelete,
   isReadOnly,
+  openEffectId,
+  onOpenEffect,
 }: {
   document: DesignDocument;
   names: ProvenanceContext;
@@ -101,6 +105,10 @@ export function LayersPanel({
   onDelete: (layers: Layer[]) => void;
   canDelete: (layer: Layer) => boolean;
   isReadOnly: boolean;
+  /** The effect open in Properties; its row here is marked. */
+  openEffectId: string | null;
+  /** Selects the layer alone and opens one of its effects in Properties. */
+  onOpenEffect: (layerId: string, effectId: string) => void;
 }) {
   const count = doc.layers.length;
   const [menu, setMenu] = useState<{ layerId: string; at: { x: number; y: number } } | null>(null);
@@ -198,9 +206,10 @@ export function LayersPanel({
           const isDragged = dragIds?.includes(layer.id) ?? false;
           const tone = provenanceTone(layer.provenance);
           const isRenaming = renamingId === layer.id;
+          const effects = 'effects' in layer ? (layer.effects ?? []) : [];
           return (
+            <Fragment key={layer.id}>
             <li
-              key={layer.id}
               draggable={!isReadOnly && !isRenaming}
               onDragStart={(e) => onDragStart(e, layer)}
               onDragOver={(e) => onDragOver(e, index)}
@@ -284,6 +293,57 @@ export function LayersPanel({
                 <MoreHorizontal className="h-3.5 w-3.5" aria-hidden />
               </button>
             </li>
+            {effects.length > 0 && (
+              <li className={cn(!layer.isVisible && 'opacity-50')}>
+                <ul aria-label={`Effects of ${layer.name}`} className="ml-9 border-l border-border pl-1.5">
+                  {effects.map((effect) => {
+                    const label = EFFECT_LABELS[effect.kind];
+                    const isOpen = effect.id === openEffectId;
+                    const remaining = effects.filter((e) => e.id !== effect.id);
+                    return (
+                      <li key={effect.id} className={cn('group/fx flex items-center gap-1 rounded px-0.5', isOpen ? 'bg-accent-soft' : 'hover:bg-surface-2')}>
+                        <button
+                          type="button"
+                          aria-label={effect.isVisible ? `Hide ${label.toLowerCase()} of ${layer.name}` : `Show ${label.toLowerCase()} of ${layer.name}`}
+                          aria-pressed={!effect.isVisible}
+                          className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-text-2 hover:text-text disabled:text-text-3"
+                          disabled={isReadOnly || layer.isLocked}
+                          onClick={() =>
+                            onEdit(
+                              [{ op: 'updateLayer', layerId: layer.id, changes: { effects: effects.map((e) => (e.id === effect.id ? { ...e, isVisible: !e.isVisible } : e)) } }],
+                              `${effect.isVisible ? 'Hid' : 'Showed'} the ${label.toLowerCase()} of ${layer.name}`,
+                            )
+                          }
+                        >
+                          {effect.isVisible ? <Eye className="h-3 w-3" aria-hidden /> : <EyeOff className="h-3 w-3" aria-hidden />}
+                        </button>
+                        <button
+                          type="button"
+                          className="flex min-w-0 flex-1 items-center gap-1.5 py-0.5 text-left text-xs"
+                          aria-current={isOpen}
+                          onClick={() => onOpenEffect(layer.id, effect.id)}
+                          title="Bấm để sửa hiệu ứng này ở Properties."
+                        >
+                          <Sparkles className="h-3 w-3 shrink-0 text-text-3" aria-hidden />
+                          {'color' in effect ? <span className="h-2.5 w-2.5 shrink-0 rounded-sm border border-border-strong" style={{ background: effect.color }} aria-hidden /> : <span className="h-2.5 w-2.5 shrink-0" aria-hidden />}
+                          <span className={cn('truncate', effect.isVisible ? 'text-text-2' : 'text-text-3')}>{label}</span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${label.toLowerCase()} of ${layer.name}`}
+                          className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-text-3 opacity-0 hover:text-danger focus:opacity-100 group-hover/fx:opacity-100 disabled:hidden"
+                          disabled={isReadOnly || layer.isLocked}
+                          onClick={() => onEdit([{ op: 'updateLayer', layerId: layer.id, changes: { effects: remaining } }], `Removed the ${label.toLowerCase()} of ${layer.name}`)}
+                        >
+                          <X className="h-3 w-3" aria-hidden />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </li>
+            )}
+            </Fragment>
           );
         })}
       </ul>

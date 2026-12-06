@@ -102,6 +102,8 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
   const [isComparing, setIsComparing] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [live, setLive] = useState<Live[] | null>(null);
+  /** The layer effect open in Properties, picked there or from its row in Layers. */
+  const [openEffect, setOpenEffect] = useState<{ layerId: string; effectId: string } | null>(null);
   const [crop, setCrop] = useState<CropRect | null>(null);
   const [drag, setDrag] = useState<DragLine | null>(null);
   const [area, setArea] = useState<Region | null>(null);
@@ -928,6 +930,11 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
                 onDelete={deleteLayers}
                 canDelete={isDeletable}
                 isReadOnly={isReadOnly}
+                openEffectId={openEffect?.effectId ?? null}
+                onOpenEffect={(layerId, effectId) => {
+                  selectLayer(layerId, false);
+                  setOpenEffect({ layerId, effectId });
+                }}
               />
             ) : (
               <Skeleton className="h-32" />
@@ -942,6 +949,8 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
                 onMerge={() => !isReadOnly && editor.mergeEdits(selected.id)}
                 isMerging={editor.mergingLayerIds.includes(selected.id)}
                 isReadOnly={isReadOnly}
+                openEffectId={openEffect?.layerId === selected.id ? openEffect.effectId : null}
+                onOpenEffect={(effectId) => setOpenEffect(effectId ? { layerId: selected.id, effectId } : null)}
               />
               {isDeletable(selected) && (
                 <Button size="sm" variant="ghost" className="mt-2" onClick={deleteSelected} disabled={isReadOnly || selected.isLocked} title="Delete">

@@ -297,6 +297,16 @@ Bố cục từ trái sang phải:
     - Layer chữ và hình: phần mềm không tự gộp, vì gộp xong thì không sửa chữ hay hình được
       nữa. Phần mềm báo, và bạn bấm "Merge into picture" ở cột Properties nếu muốn xoá tiếp.
     - Gộp là một bước lịch sử. Bấm Undo last change ngay sau khi gộp để quay về các nét cũ.
+  - **Effects (lớp con của một layer, thêm 12/2026, chi tiết ở `docs/10-layer-effects.md`):**
+    layer ảnh, chữ, hình và Drawing có mục "Effects" ở cột Properties. "Add effect" thêm
+    Outline (viền ngoài), Drop shadow, Outer glow, Rim light (sáng viền trong) hoặc Light and
+    colour (sáng, tương phản, bão hoà, tông màu chỉ của layer đó); tối đa 8 dòng mỗi layer.
+    Layer ảnh có nút "Add sticker outline" (viền trắng 12 và bóng mềm). Mỗi hiệu ứng hiện
+    thành một dòng con thụt vào dưới layer ở cột Layers, có mắt để tắt bật và nút xoá; bấm
+    dòng con để mở thông số ở Properties. Thanh trượt hiện kết quả trên ảnh khi kéo và lưu
+    một bước lịch sử khi thả ("Set the outline size of Character to 12"). Hiệu ứng được vẽ
+    lại từ điểm ảnh của layer mỗi lần hiển thị; ảnh gốc không đổi. Trình duyệt và máy chủ
+    (Critic, xuất ảnh) dùng chung một hàm điểm ảnh nên ra cùng một hình.
   - **Select area:** kéo để khoanh một vùng chữ nhật (khung nét đứt). "Adjust this area"
     thêm một layer chỉnh sáng và màu chỉ tác động trong vùng đó; chỉnh bằng bốn thanh trượt
     Brightness, Contrast, Saturation, Hue ở cột Layers. Layer này nằm trên cùng nên đổi mọi

@@ -1,11 +1,13 @@
 import { DEFAULT_TEXT_LINE_HEIGHT, diacriticClashes, MAX_MARKS_PER_LAYER, TEXT_FONTS, type AdjustmentLayer, type DocumentPatch, type ImageLayer, type Layer, type LayerChanges, type PaintLayer, type ShapeLayer, type TextAlign, type TextLayer } from '@thumbdesk/shared';
 import { AlignCenter, AlignLeft, AlignRight, Italic, type LucideIcon } from 'lucide-react';
-import { forwardRef, useEffect, useRef, useState } from 'react';
+import { forwardRef, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Checkbox, Input, Label } from '@/components/ui/field';
+import { Checkbox, Label } from '@/components/ui/field';
 import { Dot } from '@/components/ui/status';
 import { cn } from '@/lib/cn';
+import { EffectsSection } from './effects-section';
 import { textLayerName } from './new-layers';
+import { ColorField, NumberField, SliderField } from './property-fields';
 
 type Props = {
   layer: Layer;
@@ -17,106 +19,10 @@ type Props = {
   /** True while that merge is under way. */
   isMerging: boolean;
   isReadOnly: boolean;
+  /** The effect opened in the Effects list, shared with the Layers panel's effect rows. */
+  openEffectId: string | null;
+  onOpenEffect: (id: string | null) => void;
 };
-
-function NumberField({ id, label, value, min, max, step = 1, onCommit, disabled, suffix }: { id: string; label: string; value: number; min: number; max: number; step?: number; onCommit: (v: number) => void; disabled: boolean; suffix?: string }) {
-  const [draft, setDraft] = useState(String(value));
-  useEffect(() => setDraft(String(value)), [value]);
-  const commit = () => {
-    const n = Number(draft);
-    if (!Number.isFinite(n)) return setDraft(String(value));
-    const clamped = Math.min(max, Math.max(min, n));
-    if (clamped !== value) onCommit(clamped);
-    else setDraft(String(value));
-  };
-  return (
-    <div>
-      <Label htmlFor={id}>
-        {label}
-        {suffix && <span className="ml-1 text-text-3">{suffix}</span>}
-      </Label>
-      <Input id={id} className="num h-7 px-2" type="number" min={min} max={max} step={step} value={draft} disabled={disabled} onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && commit()} />
-    </div>
-  );
-}
-
-/**
- * The browser fires input events all the time while the colour picker is dragged. The field
- * keeps that as a local draft and saves once, when the picker closes (the native change
- * event) or the field loses focus, so one colour choice is one history row.
- */
-function ColorField({ id, label, value, onCommit, disabled }: { id: string; label: string; value: string; onCommit: (v: string) => void; disabled: boolean }) {
-  const shown = value.length === 7 ? value : '#ffffff';
-  const [draft, setDraft] = useState(shown);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const latest = useRef({ value: shown, onCommit });
-  latest.current = { value: shown, onCommit };
-  useEffect(() => setDraft(shown), [shown]);
-  useEffect(() => {
-    const input = inputRef.current;
-    if (!input) return undefined;
-    const commit = () => {
-      const picked = input.value.toLowerCase();
-      if (picked !== latest.current.value.toLowerCase()) latest.current.onCommit(picked);
-    };
-    input.addEventListener('change', commit);
-    return () => input.removeEventListener('change', commit);
-  }, []);
-  return (
-    <div>
-      <Label htmlFor={id}>{label}</Label>
-      <div className="flex h-7 items-center gap-1.5 rounded border border-border-strong bg-surface-2 px-1">
-        <input ref={inputRef} id={id} type="color" className="h-5 w-6 cursor-pointer border-0 bg-transparent p-0" value={draft} disabled={disabled} onChange={(e) => setDraft(e.target.value)} />
-        <span className="num text-xs uppercase text-text-2">{draft}</span>
-      </div>
-    </div>
-  );
-}
-
-/**
- * A slider that shows its value on the canvas while it is dragged and saves once, when it
- * is released (the native change event), so one drag is one history row.
- */
-function SliderField({ id, label, value, min, max, onLive, onCommit, disabled }: { id: string; label: string; value: number; min: number; max: number; onLive: (v: number | null) => void; onCommit: (v: number) => void; disabled: boolean }) {
-  const [draft, setDraft] = useState(value);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const latest = useRef({ value, onLive, onCommit });
-  latest.current = { value, onLive, onCommit };
-  useEffect(() => setDraft(value), [value]);
-  useEffect(() => {
-    const input = inputRef.current;
-    if (!input) return undefined;
-    const commit = () => {
-      const picked = Number(input.value);
-      latest.current.onLive(null);
-      if (picked !== latest.current.value) latest.current.onCommit(picked);
-    };
-    input.addEventListener('change', commit);
-    return () => input.removeEventListener('change', commit);
-  }, []);
-  return (
-    <div>
-      <Label htmlFor={id} hint={<span className="num">{draft}</span>}>
-        {label}
-      </Label>
-      <input
-        ref={inputRef}
-        id={id}
-        type="range"
-        className="h-5 w-full accent-accent"
-        min={min}
-        max={max}
-        value={draft}
-        disabled={disabled}
-        onChange={(e) => {
-          const v = Number(e.target.value);
-          setDraft(v);
-          onLive(v);
-        }}
-      />
-    </div>
-  );
-}
 
 const ADJUSTMENT_SLIDERS = [
   { key: 'brightness', label: 'Brightness', min: -100, max: 100 },
@@ -125,7 +31,7 @@ const ADJUSTMENT_SLIDERS = [
   { key: 'hue', label: 'Hue', min: -180, max: 180 },
 ] as const;
 
-function AdjustmentFields({ layer, onEdit, onLive, isReadOnly }: { layer: AdjustmentLayer } & Omit<Props, 'layer' | 'onMerge' | 'isMerging'>) {
+function AdjustmentFields({ layer, onEdit, onLive, isReadOnly }: { layer: AdjustmentLayer } & Omit<Props, 'layer' | 'onMerge' | 'isMerging' | 'openEffectId' | 'onOpenEffect'>) {
   return (
     <div className="space-y-1.5">
       <p className="text-xs text-text-2">
@@ -150,7 +56,7 @@ function AdjustmentFields({ layer, onEdit, onLive, isReadOnly }: { layer: Adjust
   );
 }
 
-function ShapeFields({ layer, onEdit, isReadOnly }: { layer: ShapeLayer } & Omit<Props, 'layer' | 'onLive' | 'onMerge' | 'isMerging'>) {
+function ShapeFields({ layer, onEdit, isReadOnly }: { layer: ShapeLayer } & Omit<Props, 'layer' | 'onLive' | 'onMerge' | 'isMerging' | 'openEffectId' | 'onOpenEffect'>) {
   const change = (changes: LayerChanges, summary: string) => onEdit([{ op: 'updateLayer', layerId: layer.id, changes }], summary);
   return (
     <div className="space-y-2">
@@ -187,7 +93,7 @@ const TEXT_ALIGN_BUTTONS: Array<{ id: TextAlign; label: string; icon: LucideIcon
 ];
 
 /** What the user did by hand on a photo layer, with a way back. The photo file itself is never changed. */
-function ImageFields({ layer, onEdit, onMerge, isMerging, isReadOnly }: { layer: ImageLayer } & Omit<Props, 'layer' | 'onLive'>) {
+function ImageFields({ layer, onEdit, onMerge, isMerging, isReadOnly }: { layer: ImageLayer } & Omit<Props, 'layer' | 'onLive' | 'openEffectId' | 'onOpenEffect'>) {
   const cuts = layer.cuts?.length ?? 0;
   const smooths = layer.smooths?.length ?? 0;
   const clones = layer.clones?.length ?? 0;
@@ -228,7 +134,7 @@ function ImageFields({ layer, onEdit, onMerge, isMerging, isReadOnly }: { layer:
 }
 
 /** Parts of a text, shape or brush layer cut away by hand, with a way back. */
-function CutFields({ layer, onEdit, onMerge, isMerging, isReadOnly }: { layer: TextLayer | ShapeLayer | PaintLayer } & Omit<Props, 'layer' | 'onLive'>) {
+function CutFields({ layer, onEdit, onMerge, isMerging, isReadOnly }: { layer: TextLayer | ShapeLayer | PaintLayer } & Omit<Props, 'layer' | 'onLive' | 'openEffectId' | 'onOpenEffect'>) {
   const cuts = layer.cuts?.length ?? 0;
   if (cuts === 0 && layer.kind !== 'paint') return null;
   const lost = layer.kind === 'text' ? 'chữ không sửa nội dung được nữa' : layer.kind === 'shape' ? 'hình không đổi màu, viền hay cỡ khung được nữa' : 'các nét không xoá riêng từng nét được nữa';
@@ -254,7 +160,7 @@ function CutFields({ layer, onEdit, onMerge, isMerging, isReadOnly }: { layer: T
   );
 }
 
-const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<Props, 'layer' | 'onLive' | 'onMerge' | 'isMerging'>>(function TextFields({ layer, onEdit, isReadOnly }, ref) {
+const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<Props, 'layer' | 'onLive' | 'onMerge' | 'isMerging' | 'openEffectId' | 'onOpenEffect'>>(function TextFields({ layer, onEdit, isReadOnly }, ref) {
   const [text, setText] = useState(layer.text);
   useEffect(() => setText(layer.text), [layer.text]);
   const change = (changes: LayerChanges, summary: string) => onEdit([{ op: 'updateLayer', layerId: layer.id, changes }], summary);
@@ -422,9 +328,9 @@ const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<P
  * Properties of the selected layer: opacity for all, position for all but adjustments;
  * content, font, alignment, spacing, size, colours, outline and shadow for text; size, fill
  * and outline for shapes; light and colour sliders for adjustments; the hand edits of a
- * photo with a way to take them back.
+ * photo with a way to take them back; the layer's effects.
  */
-export const PropertiesPanel = forwardRef<HTMLTextAreaElement, Props>(function PropertiesPanel({ layer, onEdit, onLive, onMerge, isMerging, isReadOnly }, ref) {
+export const PropertiesPanel = forwardRef<HTMLTextAreaElement, Props>(function PropertiesPanel({ layer, onEdit, onLive, onMerge, isMerging, isReadOnly, openEffectId, onOpenEffect }, ref) {
   const t = layer.transform;
   const disabled = isReadOnly || layer.isLocked;
   const setTransform = (changes: Partial<typeof t>, summary: string) => onEdit([{ op: 'updateLayer', layerId: layer.id, changes: { transform: { ...t, ...changes } } }], summary);
@@ -437,6 +343,7 @@ export const PropertiesPanel = forwardRef<HTMLTextAreaElement, Props>(function P
       {layer.kind === 'paint' && <p className="text-xs text-text-2">Layer nét vẽ tay, {layer.strokes.length} nét. Bạn dùng Brush để vẽ thêm và Eraser để xoá bớt.</p>}
       {(layer.kind === 'text' || layer.kind === 'shape' || layer.kind === 'paint') && <CutFields layer={layer} onEdit={onEdit} onMerge={onMerge} isMerging={isMerging} isReadOnly={disabled} />}
       {layer.kind === 'adjustment' && <AdjustmentFields layer={layer} onEdit={onEdit} onLive={onLive} isReadOnly={disabled} />}
+      {layer.kind !== 'adjustment' && layer.kind !== 'group' && <EffectsSection layer={layer} onEdit={onEdit} onLive={onLive} isReadOnly={disabled} openEffectId={openEffectId} onOpenEffect={onOpenEffect} />}
       {layer.kind !== 'adjustment' && (
         <div className="grid grid-cols-3 gap-2">
           <NumberField id="pos-x" label="X" value={Math.round(t.x)} min={-5000} max={5000} disabled={disabled} onCommit={(v) => setTransform({ x: v }, `Moved ${layer.name}`)} />

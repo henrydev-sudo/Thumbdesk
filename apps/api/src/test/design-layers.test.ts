@@ -336,6 +336,47 @@ async function pictureDiff(a: Buffer, b: Buffer): Promise<{ max: number; mean: n
   return { max, mean: sum / x.length };
 }
 
+test('layer effects are saved on the layer, drawn by the server, wrong values refused, and the photo file untouched', async () => {
+  const bundle = await bundleOf();
+  const option = await optionOf(bundle.project.selectedOptionId as string);
+  const photo = option.document.layers.find((l) => l.kind === 'image');
+  assert.ok(photo && photo.kind === 'image');
+  const load = async (fileId: string) => (await readFileBytes(db, storage, fileId)).data;
+  const fileBefore = sha(await load(photo.fileId));
+  const before = sha(await renderDocumentPng(option.document, load));
+
+  const bad = await call('POST', `/design-options/${option.id}/patches`, {
+    baseVersion: option.documentVersion,
+    patch: [{ op: 'updateLayer', layerId: photo.id, changes: { effects: [{ id: 'x', kind: 'stroke', isVisible: true, color: 'white', size: 10, opacity: 1 }] } }],
+    summary: 'Bad outline',
+  });
+  assert.equal(bad.status, 400, 'colours are checked at the API');
+
+  const effects = [
+    { id: 'fx-1', kind: 'stroke', isVisible: true, color: '#FFFFFF', size: 12, opacity: 1 },
+    { id: 'fx-2', kind: 'light', isVisible: true, brightness: 20, contrast: 0, saturation: 0, hue: 0 },
+  ];
+  const saved = await call<{ option: DesignOption; event: DesignEvent }>('POST', `/design-options/${option.id}/patches`, {
+    baseVersion: option.documentVersion,
+    patch: [{ op: 'updateLayer', layerId: photo.id, changes: { effects } }],
+    summary: `Added outline to ${photo.name}`,
+  });
+  assert.equal(saved.status, 200);
+  const edited = saved.json.data.option.document.layers.find((l) => l.id === photo.id);
+  assert.ok(edited?.kind === 'image');
+  assert.deepEqual(edited.effects, effects);
+  assert.equal(saved.json.data.event.summary, `Added outline to ${photo.name}`);
+  assert.notEqual(sha(await renderDocumentPng(saved.json.data.option.document, load)), before, 'the server draws the effects');
+  assert.equal(sha(await load(photo.fileId)), fileBefore, 'effects never change the stored photo');
+
+  const off = await call<{ option: DesignOption }>('POST', `/design-options/${option.id}/patches`, {
+    baseVersion: saved.json.data.option.documentVersion,
+    patch: [{ op: 'updateLayer', layerId: photo.id, changes: { effects: effects.map((e) => ({ ...e, isVisible: false })) } }],
+    summary: `Hid the effects of ${photo.name}`,
+  });
+  assert.equal(sha(await renderDocumentPng(off.json.data.option.document, load)), before, 'hidden effects draw nothing');
+});
+
 test('merging hand edits makes a new picture: the photo keeps its original, text becomes a picture, undo brings it back', async () => {
   const bundle = await bundleOf();
   const option = bundle.options.find((o) => o.id === bundle.project.selectedOptionId);

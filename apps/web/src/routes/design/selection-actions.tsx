@@ -1,4 +1,4 @@
-import { alignGroupShift, alignToCanvas, applyPatch, fitToCanvas, flipHorizontally, uuidv7, type AlignEdge, type DesignDocument, type DocumentPatch, type Layer, type LocalSize } from '@thumbdesk/shared';
+import { alignGroupShift, alignToCanvas, applyPatch, fitToCanvas, flipHorizontally, scaleAboutCentre, uuidv7, type AlignEdge, type DesignDocument, type DocumentPatch, type Layer, type LocalSize } from '@thumbdesk/shared';
 import {
   AlignCenterHorizontal,
   AlignCenterVertical,
@@ -19,6 +19,7 @@ import {
   Trash2,
   type LucideIcon,
 } from 'lucide-react';
+import { NumberField } from './property-fields';
 
 const ALIGN: Array<{ edge: AlignEdge; label: string; summary: string; icon: LucideIcon }> = [
   { edge: 'left', label: 'Align left', summary: 'to the left edge', icon: AlignStartVertical },
@@ -107,6 +108,25 @@ export function SelectionActions({
           {ALIGN.map((a) => (
             <IconButton key={a.edge} label={a.label} icon={a.icon} disabled={disabled} onClick={() => move(alignToCanvas(layer.transform, size, a.edge), `Aligned ${layer.name} ${a.summary}`)} />
           ))}
+        </div>
+      )}
+      {layer.kind === 'image' && size && (
+        <div className="flex items-end gap-2">
+          <div className="w-24">
+            <NumberField
+              id="image-scale"
+              label="Scale"
+              suffix="%"
+              value={Math.round(Math.abs(layer.transform.scaleX) * 100)}
+              min={1}
+              max={1000}
+              disabled={disabled}
+              onCommit={(v) => move(scaleAboutCentre(layer.transform, size, v / 100), `Scaled ${layer.name} to ${v}%`)}
+            />
+          </div>
+          <p className="num pb-1.5 text-[11px] text-text-2" title="Cỡ ảnh trên khung 1280 × 720. 100% là đúng cỡ ảnh gốc.">
+            {`${Math.round(size.width * Math.abs(layer.transform.scaleX))} × ${Math.round(size.height * Math.abs(layer.transform.scaleY))} px`}
+          </p>
         </div>
       )}
       <div className="flex gap-1">

@@ -1,4 +1,4 @@
-import { CANVAS_HEIGHT, CANVAS_WIDTH, LAYER_KIND_LABELS, uuidv7, type ImageLayer, type SourceImage, type TextLayer } from '@thumbdesk/shared';
+import { CANVAS_HEIGHT, LAYER_KIND_LABELS, newPhotoTransform, uuidv7, type ImageLayer, type SourceImage, type TextLayer } from '@thumbdesk/shared';
 
 /** Same look as the text the idea agent makes, so hand-made text matches the rest of the design. */
 export const NEW_TEXT = 'New text';
@@ -7,10 +7,6 @@ const NEW_TEXT_FILL = '#FFD23F';
 
 const PHOTO_PREFIX = LAYER_KIND_LABELS;
 
-/** Space kept free around a photo placed by hand, so its handles stay on the canvas. */
-const PHOTO_MARGIN = 40;
-
-const round = (v: number, places: number) => Math.round(v * 10 ** places) / 10 ** places;
 
 /** Text layers are named after their words, like the ones the agents make. */
 export function textLayerName(text: string): string {
@@ -43,13 +39,12 @@ export function buildTextLayer(): TextLayer {
 }
 
 /**
- * An image layer that shows one of the project's original photos, whole, fitted inside the
- * canvas and centred. It points at the stored original by file id; nothing is copied or
+ * An image layer that shows one of the project's original photos, centred: a background
+ * covers the canvas, anything else fits about half the frame (`newPhotoTransform`). It points at the stored original by file id; nothing is copied or
  * changed. The server checks the file is an original of this project and sets the
  * provenance to "user photo".
  */
 export function buildPhotoLayer(source: SourceImage): ImageLayer {
-  const scale = round(Math.min((CANVAS_WIDTH - 2 * PHOTO_MARGIN) / source.width, (CANVAS_HEIGHT - 2 * PHOTO_MARGIN) / source.height), 4);
   const stem = source.originalFileName.replace(/\.[^.]+$/, '');
   return {
     id: uuidv7(),
@@ -58,13 +53,7 @@ export function buildPhotoLayer(source: SourceImage): ImageLayer {
     isVisible: true,
     isLocked: false,
     opacity: 1,
-    transform: {
-      x: round((CANVAS_WIDTH - source.width * scale) / 2, 1),
-      y: round((CANVAS_HEIGHT - source.height * scale) / 2, 1),
-      scaleX: scale,
-      scaleY: scale,
-      rotation: 0,
-    },
+    transform: newPhotoTransform(source, source.layerKind === 'background'),
     provenance: { origin: 'user_photo', sourceImageId: source.id },
     fileId: source.fileId,
   };

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { alignToCanvas, fitToCanvas, flipHorizontally, layerBounds, snapToCanvas } from './layer-geometry.js';
+import { alignToCanvas, fitToCanvas, flipHorizontally, layerBounds, newPhotoTransform, scaleAboutCentre, snapToCanvas } from './layer-geometry.js';
 
 const T = (x: number, y: number, scaleX = 1, scaleY = 1, rotation = 0) => ({ x, y, scaleX, scaleY, rotation });
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 0.11, `${a} is not ${b}`);
@@ -54,4 +54,33 @@ test('a dragged layer snaps to the centre lines and edges within the threshold o
   assert.deepEqual(edge, { x: 0, y: 620, guideX: 0, guideY: 720 });
   const free = snapToCanvas(T(300, 200), size, 6);
   assert.deepEqual(free, { x: 300, y: 200, guideX: null, guideY: null });
+});
+
+test('scale about the centre keeps the centre, the angle and the mirroring', () => {
+  const size = { width: 400, height: 200 };
+  const centre = (t: ReturnType<typeof T>) => {
+    const b = layerBounds(t, size);
+    return { x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 };
+  };
+  for (const t of [T(100, 50, 0.5, 0.5), T(600, 80, -0.8, 0.8), T(300, 200, 1, 1, 30)]) {
+    const scaled = scaleAboutCentre(t, size, 1.5);
+    assert.equal(Math.abs(scaled.scaleX), 1.5);
+    assert.equal(Math.abs(scaled.scaleY), 1.5);
+    assert.equal(Math.sign(scaled.scaleX), Math.sign(t.scaleX));
+    assert.equal(scaled.rotation, t.rotation);
+    near(centre(scaled).x, centre(t).x);
+    near(centre(scaled).y, centre(t).y);
+  }
+});
+
+test('a photo added by hand fits a part of the frame; a background covers it', () => {
+  const portrait = newPhotoTransform({ width: 1200, height: 1800 }, false);
+  near(1800 * portrait.scaleY, 720 * 0.6);
+  near(portrait.x + (1200 * portrait.scaleX) / 2, 640);
+  const wide = newPhotoTransform({ width: 2000, height: 1000 }, false);
+  near(2000 * wide.scaleX, 1280 * 0.45);
+  // A small picture keeps its own size.
+  assert.equal(newPhotoTransform({ width: 200, height: 100 }, false).scaleX, 1);
+  const bg = newPhotoTransform({ width: 1000, height: 1000 }, true);
+  near(1000 * bg.scaleX, 1280);
 });

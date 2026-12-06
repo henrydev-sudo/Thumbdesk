@@ -61,6 +61,37 @@ export function fitToCanvas(t: Transform, size: LocalSize, mode: 'fill' | 'fit')
   return { x: round1(isMirrored ? left + width : left), y: round1((CANVAS_HEIGHT - height) / 2), scaleX: isMirrored ? -scale : scale, scaleY: scale, rotation: 0 };
 }
 
+/** The box a photo added by hand fits inside, as parts of the canvas width and height (docs/08 #14). */
+export const NEW_PHOTO_BOX = { width: 0.45, height: 0.6 } as const;
+
+/**
+ * Where a photo added by hand goes: a background covers the canvas; anything else fits
+ * inside NEW_PHOTO_BOX at the centre, never enlarged past its own pixels, so it is easy
+ * to grab and place instead of filling the frame.
+ */
+export function newPhotoTransform(size: LocalSize, isBackground: boolean): Transform {
+  if (isBackground) return fitToCanvas({ x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0 }, size, 'fill');
+  const scale = round4(Math.min(1, (CANVAS_WIDTH * NEW_PHOTO_BOX.width) / size.width, (CANVAS_HEIGHT * NEW_PHOTO_BOX.height) / size.height));
+  return { x: round1((CANVAS_WIDTH - size.width * scale) / 2), y: round1((CANVAS_HEIGHT - size.height * scale) / 2), scaleX: scale, scaleY: scale, rotation: 0 };
+}
+
+/**
+ * The transform that sizes the layer to `scale` times its own pixels (1 = 100%), keeping its
+ * centre where it is on the canvas, its angle and any mirroring (docs/08 #14).
+ */
+export function scaleAboutCentre(t: Transform, size: LocalSize, scale: number): Transform {
+  const rad = (t.rotation * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const offset = (sx: number, sy: number) => ({ x: (cos * size.width * sx - sin * size.height * sy) / 2, y: (sin * size.width * sx + cos * size.height * sy) / 2 });
+  const before = offset(t.scaleX, t.scaleY);
+  const centre = { x: t.x + before.x, y: t.y + before.y };
+  const scaleX = round4(Math.sign(t.scaleX || 1) * scale);
+  const scaleY = round4(Math.sign(t.scaleY || 1) * scale);
+  const after = offset(scaleX, scaleY);
+  return { ...t, x: round1(centre.x - after.x), y: round1(centre.y - after.y), scaleX, scaleY };
+}
+
 /** The transform that mirrors the layer left to right and leaves it in the same place. */
 export function flipHorizontally(t: Transform, size: LocalSize): Transform {
   const rad = (t.rotation * Math.PI) / 180;

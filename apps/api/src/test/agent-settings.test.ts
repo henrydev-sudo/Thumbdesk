@@ -42,12 +42,12 @@ providers.setProvidersForTests({
       requests.push(request as TextRequest<unknown>);
       if (request.purpose === 'idea.create') {
         const idOf = (kind: string) => new RegExp(`- id (\\S+): ${kind}`).exec(request.prompt)?.[1] ?? null;
-        const plan = (label: string, text: string) => ({ label, text, fill: '#FFD23F', strokeColor: '#101010', textOnRight: false, backgroundId: idOf('background'), characterId: null, propId: null, why: 'Ngắn.' });
+        const plan = (label: string, text: string) => ({ label, text, fill: '#FFD23F', strokeColor: '#101010', textCorner: 'top-left', italic: false, secondCharacterId: null, graphicId: null, arrow: false, backgroundId: idOf('background'), characterId: null, propId: null, why: 'Ngắn.' });
         return request.schema.parse({ options: [plan('A', 'Nổ máy'), plan('B', 'Còn chạy'), plan('C', 'Ai ngờ')], recommended: 'A' });
       }
       if (request.purpose === 'text.design') {
         const layerId = /"id": "([^"]+)",\s*"kind": "text"/.exec(request.prompt)?.[1] ?? '';
-        return request.schema.parse({ label: 'Bigger text', note: 'Chữ lớn hơn.', edits: [{ layerId, text: null, fontSize: 150, fill: null, strokeColor: null, strokeWidth: null, x: null, y: null }] });
+        return request.schema.parse({ label: 'Bigger text', note: 'Chữ lớn hơn.', edits: [{ layerId, text: null, fontSize: 150, fill: null, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null }] });
       }
       if (request.purpose === 'critic.score') return request.schema.parse({ criteria: shared.RUBRIC_V1.map((c) => ({ id: c.id, score: 1, reason: 'x' })) });
       throw new Error(`no stub answer for ${request.purpose}`);

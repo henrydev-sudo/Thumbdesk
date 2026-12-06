@@ -145,10 +145,16 @@ test('create team: brief, cutout and three options from model answers', async ()
   answers.set('idea.create', (request) => {
     const idOf = (kind: string) => new RegExp(`- id (\\S+): ${kind}`).exec(request.prompt)?.[1] ?? null;
     const plan = (label: string, text: string, fill: string) => ({
-      label, text, fill, strokeColor: '#000000', textOnRight: label === 'B',
+      label, text, fill, strokeColor: '#000000', textCorner: label === 'B' ? 'top-right' : 'top-left', italic: label === 'C', secondCharacterId: null, graphicId: null, arrow: false,
       backgroundId: idOf('background'), characterId: label === 'C' ? 'not-a-real-id' : idOf('character'), propId: idOf('prop'), why: 'Mặt to, chữ ngắn.',
     });
     return { options: [plan('A', 'Nổ máy rồi sao', 'red'), plan('B', 'AI NGỜ ĐƯỢC', '#FFD400'), plan('C', 'Còn chạy', '#FFFFFF')], recommended: 'B' };
+  });
+  // Text over the limit goes back to the model to be rewritten whole (docs/08 #3).
+  answers.set('idea.create.shorten', (request) => {
+    assert.match(request.prompt, /"Nổ máy rồi sao"/);
+    assert.doesNotMatch(request.prompt, /"Còn chạy"/, 'text within the limit is not sent back');
+    return { texts: ['Máy nổ', 'AI NGỜ'] };
   });
 
   // A topic standard with its own points and guidance, and three reference pictures.
@@ -213,7 +219,19 @@ test('create team: brief, cutout and three options from model answers', async ()
   };
   const a = textOf('A');
   optionA = a.option;
-  assert.equal(a.layer.text.split(/\s+/).length, 2, 'text cut to the brief word limit');
+  assert.equal(a.layer.text, 'Máy nổ', 'text over the limit is the model\'s whole rewrite, never cut');
+  assert.equal(requests.filter((r) => r.purpose === 'idea.create.shorten').length, 1);
+  // The person stands on the side away from the text (docs/08 #4).
+  const sideOf = (label: string) => {
+    const option = bundle.options.find((o) => o.label === label);
+    const person = option?.document.layers.find((l) => l.kind === 'image' && l.name.startsWith('Character'));
+    assert.ok(person);
+    return person.transform.x < 640 ? 'left' : 'right';
+  };
+  assert.equal(sideOf('A'), 'right', 'text top left, person on the right');
+  assert.equal(sideOf('B'), 'left', 'text top right, person on the left');
+  assert.equal(textOf('C').layer.italic, true, 'the plan asked for slanted letters');
+  assert.equal(a.layer.italic, undefined);
   assert.match(a.layer.fill, /^#[0-9A-F]{6}$/i, 'a colour name is replaced by a hex colour');
   const b = textOf('B');
   assert.equal(b.layer.fill.toUpperCase(), '#FFD400');
@@ -348,12 +366,13 @@ test('chat: the model picks the agent; answers about unknown or locked layers ar
       label: 'Bigger text',
       note: 'Chữ to hơn.',
       edits: [
-        { layerId: 'no-such-layer', text: 'X', fontSize: 100, fill: null, strokeColor: null, strokeWidth: null, x: null, y: null },
-        { layerId: locked.id, text: 'Y', fontSize: 100, fill: null, strokeColor: null, strokeWidth: null, x: null, y: null },
-        { layerId: text.id, text: 'Một hai ba bốn', fontSize: 9999, fill: 'blue', strokeColor: '#101010', strokeWidth: null, x: -5000, y: null },
+        { layerId: 'no-such-layer', text: 'X', fontSize: 100, fill: null, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null },
+        { layerId: locked.id, text: 'Y', fontSize: 100, fill: null, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null },
+        { layerId: text.id, text: 'Một hai ba bốn', fontSize: 9999, fill: 'blue', strokeColor: '#101010', strokeWidth: null, italic: true, x: -5000, y: null },
       ],
     };
   });
+  answers.set('text.design.shorten', () => ({ texts: ['Hai từ'] }));
   const started = await call<AgentRun>('POST', `/projects/${pid}/chat`, { optionId: optionA.id, message: 'Làm chữ to hơn' });
   assert.equal(started.status, 202, JSON.stringify(started.json.error));
   assert.equal(started.json.data.agentId, 'text');
@@ -364,12 +383,29 @@ test('chat: the model picks the agent; answers about unknown or locked layers ar
   assert.equal(patch.length, 1, 'only the unlocked, existing text layer is changed');
   const op = patch[0];
   assert.ok(op?.op === 'updateLayer' && op.layerId === text.id);
-  assert.equal(op.changes.text?.split(/\s+/).length, 2);
+  assert.equal(op.changes.text, 'Hai từ', 'the whole rewrite, not the first two words');
+  assert.equal(op.changes.italic, true, 'the Text agent can slant the letters (docs/08 #7)');
   assert.equal(op.changes.fontSize, 300, 'font size clamped');
   assert.equal(op.changes.fill, undefined, 'a colour name is dropped');
   assert.equal(op.changes.strokeColor, '#101010');
   assert.ok((op.changes.transform?.x ?? 0) > -1280, 'position clamped');
   assert.equal((await call('POST', `/agent-runs/${run.id}/decision`, { decision: 'discarded' })).status, 200);
+});
+
+test('chat: text the model cannot fit in the word limit fails the run instead of being cut', async () => {
+  const option = (await call<DesignOption>('GET', `/design-options/${optionA.id}`)).json.data;
+  const text = option.document.layers.find((l): l is TextLayer => l.kind === 'text');
+  assert.ok(text);
+  answers.set('chat.route', () => ({ agentId: 'text' }));
+  answers.set('text.design', () => ({ label: 'Longer text', note: 'Chữ dài.', edits: [{ layerId: text.id, text: 'Một hai ba bốn', fontSize: null, fill: null, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null }] }));
+  answers.set('text.design.shorten', () => ({ texts: ['Vẫn còn ba từ'] }));
+  const started = await call<AgentRun>('POST', `/projects/${pid}/chat`, { optionId: optionA.id, message: 'Viết chữ dài hơn' });
+  assert.equal(started.status, 202, JSON.stringify(started.json.error));
+  await waitIdle(pid);
+  const run = (await call<AgentRun>('GET', `/agent-runs/${started.json.data.id}`)).json.data;
+  assert.equal(run.status, 'failed');
+  assert.match(run.errorMessage ?? '', /dài hơn 2 từ/);
+  assert.equal(run.proposal, null, 'nothing half-cut is proposed');
 });
 
 test('chat: the selected layer is named to the router and to the agent; an id that is not in the design is ignored', async () => {
@@ -517,6 +553,76 @@ test('chat: asking to draw something goes to the Image agent', async () => {
   assert.equal(await router.keywordRouter('chữ to hơn'), 'text');
 });
 
+test('chat: asking for something one of the user\'s photos shows places that photo instead of drawing it', async () => {
+  const router = await import('../modules/agents/chat-router.js');
+  const context = { unusedPhotos: [{ fileName: 'card-terminal.png', layerKind: 'graphic' }] };
+  assert.equal(await router.keywordRouter('vẽ thêm máy quẹt thẻ terminal báo lỗi', context), 'layout', 'the photo is named, so it is placed');
+  assert.equal(await router.keywordRouter('vẽ thêm một con chó', context), 'image', 'nothing like it among the photos');
+
+  const graphic = await call<{ id: string; fileId: string; width: number }>('POST', `/projects/${pid}/source-images?layerKind=graphic&fileName=card-terminal.png`, undefined, { type: 'image/jpeg', data: await images.truckPhoto('#222222') });
+  assert.equal(graphic.status, 201, JSON.stringify(graphic.json.error));
+  // The model router picks the Image agent; the request names the unused photo, so it is placed instead.
+  answers.set('chat.route', (request) => {
+    assert.match(request.prompt, /"card-terminal\.png" \(graphic\)/, 'the router is told about the unused photo');
+    return { agentId: 'image' };
+  });
+  answers.set('layout', (request) => {
+    assert.match(request.prompt, new RegExp(`photoId ${graphic.json.data.id}: graphic`));
+    return { label: 'Add card terminal', note: 'Đặt ảnh máy quẹt thẻ của bạn.', moves: [], addPhotos: [{ photoId: graphic.json.data.id, x: 60, y: 330, width: 300 }, { photoId: 'not-a-photo', x: 0, y: 0, width: 100 }] };
+  });
+  const started = await call<AgentRun>('POST', `/projects/${pid}/chat`, { optionId: optionA.id, message: 'Thêm máy quẹt thẻ terminal ở góc trái' });
+  assert.equal(started.status, 202, JSON.stringify(started.json.error));
+  assert.equal(started.json.data.agentId, 'layout');
+  await waitIdle(pid);
+  const run = (await call<AgentRun>('GET', `/agent-runs/${started.json.data.id}`)).json.data;
+  assert.equal(run.status, 'done', run.errorMessage ?? '');
+  const ops = run.proposal?.patch ?? [];
+  assert.equal(ops.length, 1, 'only the real photo is added');
+  const op = ops[0];
+  assert.ok(op?.op === 'addLayer' && op.layer.kind === 'image');
+  assert.equal(op.layer.name, 'Graphic · card-terminal');
+  assert.equal(Math.round(op.layer.transform.scaleX * 1000) / 1000, Math.round((300 / graphic.json.data.width) * 1000) / 1000, 'as wide as the agent asked');
+  assert.equal((await call('POST', `/agent-runs/${run.id}/decision`, { decision: 'kept' })).status, 200);
+  const kept = (await call<DesignOption>('GET', `/design-options/${optionA.id}`)).json.data;
+  const layer = kept.document.layers.find((l) => l.id === op.layer.id);
+  assert.equal(layer?.provenance.origin, 'user_photo', 'the user\'s photo stays the user\'s photo');
+  assert.equal(layer?.provenance.sourceImageId, graphic.json.data.id);
+  assert.equal(layer?.provenance.agentId, 'layout', 'placed by the layout agent');
+  assert.ok(layer?.provenance.approvedByUserId);
+  const now = (await call<DesignOption>('GET', `/design-options/${optionA.id}`)).json.data;
+  assert.equal((await call('POST', `/design-options/${optionA.id}/patches`, { baseVersion: now.documentVersion, patch: [{ op: 'removeLayer', layerId: op.layer.id }], summary: 'Removed the graphic' })).status, 200);
+});
+
+test('retouch: a face size the user names is followed, and a run that changes nothing says why', async () => {
+  const option = (await call<DesignOption>('GET', `/design-options/${optionA.id}`)).json.data;
+  const person = option.document.layers.find((l) => l.kind === 'image' && l.name.startsWith('Character'));
+  assert.ok(person && person.kind === 'image');
+  const source = (await call<ProjectBundle>('GET', `/projects/${pid}`)).json.data.sourceImages.find((s) => s.fileId === person.fileId);
+  assert.ok(source);
+  // The face is a fifth of the photo's height.
+  answers.set('retouch', (request) => {
+    assert.match(request.prompt, /45% chiều cao/);
+    return { hasFace: true, face: { left: 0.3, top: 0.1, width: 0.3, height: 0.2 }, askedFaceShare: 0.45, note: 'Mặt ngạc nhiên.' };
+  });
+  const run = await runAgent(pid, { agentId: 'retouch', optionId: optionA.id, input: { request: 'Mặt to hơn, chiếm khoảng 45% chiều cao khung' } });
+  assert.equal(run.status, 'done', run.errorMessage ?? '');
+  const op = run.proposal?.patch?.[0];
+  assert.ok(op?.op === 'updateLayer' && op.changes.transform);
+  const faceHeight = 0.2 * source.height * Math.abs(op.changes.transform.scaleY);
+  assert.ok(Math.abs(faceHeight - 0.45 * 720) < 4, `the face is 45% of the frame (${Math.round(faceHeight)} of 720)`);
+  assert.match(run.proposal?.note ?? '', /45% chiều cao khung/);
+  assert.equal((await call('POST', `/agent-runs/${run.id}/decision`, { decision: 'discarded' })).status, 200);
+
+  // Already that size: no change, and the note says so.
+  const already = (0.45 * 720) / (0.2 * source.height * Math.abs(person.transform.scaleY));
+  answers.set('retouch', () => ({ hasFace: true, face: { left: 0.3, top: 0.1, width: 0.3, height: 0.2 * already }, askedFaceShare: 0.45, note: '' }));
+  const same = await runAgent(pid, { agentId: 'retouch', optionId: optionA.id, input: { request: 'mặt 45% chiều cao' } });
+  assert.equal(same.status, 'done');
+  assert.equal(same.proposal?.patch, null);
+  assert.match(same.proposal?.note ?? '', /đúng cỡ bạn yêu cầu/);
+  assert.match(same.resultNote ?? '', /đúng cỡ bạn yêu cầu/, 'the reason is the run\'s result too');
+});
+
 test('a run fails when the design changed while the model was thinking', async () => {
   const option = (await call<DesignOption>('GET', `/design-options/${optionA.id}`)).json.data;
   const text = option.document.layers.find((l): l is TextLayer => l.kind === 'text');
@@ -529,7 +635,7 @@ test('a run fails when the design changed while the model was thinking', async (
   answers.set('text.design', async () => {
     isAsked = true;
     await gate;
-    return { label: 'New words', note: 'Chữ mới.', edits: [{ layerId: text.id, text: 'Chữ mới', fontSize: null, fill: null, strokeColor: null, strokeWidth: null, x: null, y: null }] };
+    return { label: 'New words', note: 'Chữ mới.', edits: [{ layerId: text.id, text: 'Chữ mới', fontSize: null, fill: null, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null }] };
   });
   const started = await call<AgentRun>('POST', `/projects/${pid}/agent-runs`, { agentId: 'text', optionId: optionA.id });
   assert.equal(started.status, 202);
@@ -613,8 +719,8 @@ test('fix team: each weak criterion goes to the agent that can fix it, with what
   const option = (await call<DesignOption>('GET', `/design-options/${optionA.id}`)).json.data;
   const text = option.document.layers.find((l): l is TextLayer => l.kind === 'text');
   assert.ok(text);
-  answers.set('layout', () => ({ label: 'Text off the face', note: 'Đưa chữ ra khỏi mặt.', moves: [{ layerId: text.id, x: 40, y: 40, scaleFactor: 1 }] }));
-  answers.set('retouch', () => ({ hasFace: false, face: { left: 0, top: 0, width: 0.1, height: 0.1 }, note: '' }));
+  answers.set('layout', () => ({ label: 'Text off the face', note: 'Đưa chữ ra khỏi mặt.', moves: [{ layerId: text.id, x: 40, y: 40, scaleFactor: 1 }], addPhotos: [] }));
+  answers.set('retouch', () => ({ hasFace: false, face: { left: 0, top: 0, width: 0.1, height: 0.1 }, askedFaceShare: null, note: '' }));
   answers.set('color.fix', () => ({ label: 'Subject pops', note: 'Nền tối hơn.', adjustment: { appliesTo: 'background', brightness: -20, contrast: 0, saturation: 0, hue: 0 }, textColors: [] }));
   answers.delete('text.fix');
   requests.length = 0;
@@ -683,7 +789,7 @@ test('flexible criteria: a topic drops, adds and writes its own criteria; the cr
   assert.match(failed.errorMessage ?? '', /thiếu tiêu chí/);
 
   // Fix team: the custom criterion goes to color, the added ready-made one to layout.
-  answers.set('layout', () => ({ label: 'Car bigger', note: 'Xe to hơn.', moves: [] }));
+  answers.set('layout', () => ({ label: 'Car bigger', note: 'Xe to hơn.', moves: [], addPhotos: [] }));
   answers.set('color.fix', () => ({ label: 'Rust pops', note: 'Gỉ rõ hơn.', adjustment: { appliesTo: 'background', brightness: 0, contrast: 15, saturation: 10, hue: 0 }, textColors: [] }));
   requests.length = 0;
   const started = await call<import('@thumbdesk/shared').TeamRun>('POST', `/projects/${pid}/team-runs`, { team: 'fix', optionId: optionA.id });

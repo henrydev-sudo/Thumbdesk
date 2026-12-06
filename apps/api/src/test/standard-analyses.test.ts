@@ -48,7 +48,7 @@ providers.setProvidersForTests({
       if (request.purpose === 'idea.create') {
         const idOf = (kind: string) => new RegExp(`- id (\\S+): ${kind}`).exec(request.prompt)?.[1] ?? null;
         const templateId = /- templateId (\S+):/.exec(request.prompt)?.[1] ?? null;
-        const plan = (label: string, text: string) => ({ label, text, fill: '#FFD23F', strokeColor: '#101010', textOnRight: false, backgroundId: idOf('background'), characterId: null, propId: null, why: 'Ngắn.', templateId });
+        const plan = (label: string, text: string) => ({ label, text, fill: '#FFD23F', strokeColor: '#101010', textCorner: 'top-left', italic: false, secondCharacterId: null, graphicId: null, arrow: false, backgroundId: idOf('background'), characterId: null, propId: null, why: 'Ngắn.', templateId });
         return request.schema.parse({ options: [plan('A', 'Nổ máy'), plan('B', 'Còn chạy'), plan('C', 'Ai ngờ')], recommended: 'A' });
       }
       throw new Error(`no stub answer for ${request.purpose}`);

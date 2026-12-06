@@ -50,7 +50,7 @@ providers.setProvidersForTests({
         const idOf = (kind: string) => new RegExp(`- id (\\S+): ${kind}`).exec(request.prompt)?.[1] ?? null;
         const words = wordsOf(ideaRequests.length);
         const plan = (label: string, text: string, characterId: string | null) => ({
-          label, text, fill: '#FFD400', strokeColor: '#000000', textOnRight: false, backgroundId: idOf('background'), characterId, propId: null, why: 'Chữ ngắn, dễ đọc.',
+          label, text, fill: '#FFD400', strokeColor: '#000000', textCorner: 'top-left', italic: false, secondCharacterId: null, graphicId: null, arrow: false, backgroundId: idOf('background'), characterId, propId: null, why: 'Chữ ngắn, dễ đọc.',
         });
         // A names its character, B names a photo that does not exist, C wants no character.
         return request.schema.parse({ options: [plan('A', words[0] ?? '', idOf('character')), plan('B', words[1] ?? '', 'not-a-real-id'), plan('C', words[2] ?? '', null)], recommended: 'B' });

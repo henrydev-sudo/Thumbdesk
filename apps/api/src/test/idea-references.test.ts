@@ -200,7 +200,7 @@ test('Idea agent reads a reference: the idea is stored as words, logged as the a
   answers.set('brief', () => ({ emotion: 'surprised', maxWords: 3, mainColor: 'yellow', mustHave: [], summary: 'ngạc nhiên' }));
   answers.set('idea.create', (request) => {
     const backgroundId = /- id (\S+): background/.exec(request.prompt)?.[1] ?? null;
-    const plan = (label: string) => ({ label, text: `Chữ ${label}`, fill: '#FFD400', strokeColor: '#000000', textOnRight: false, backgroundId, characterId: null, propId: null, why: 'ok' });
+    const plan = (label: string) => ({ label, text: `Chữ ${label}`, fill: '#FFD400', strokeColor: '#000000', textCorner: 'top-left', italic: false, secondCharacterId: null, graphicId: null, arrow: false, backgroundId, characterId: null, propId: null, why: 'ok' });
     return { options: [plan('A'), plan('B'), plan('C')], recommended: 'A' };
   });
   requests.length = 0;

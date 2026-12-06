@@ -4,7 +4,8 @@ import type { DocumentPatch, LayerChanges } from '@thumbdesk/shared';
 import { AgentFailure, defineAgent } from '../agent-types.js';
 import { getTextProvider } from '../providers/index.js';
 import { agentLabel, criticNotes, describeLayers, describeProject, designImages, userRequest } from '../shared/agent-inputs.js';
-import { clamp, clampX, clampY, editableLayer, editableTextLayers, hexOrUndefined, limitWords } from '../shared/patch-guards.js';
+import { fitWords } from '../shared/fit-words.js';
+import { clamp, clampX, clampY, editableLayer, editableTextLayers, hexOrUndefined } from '../shared/patch-guards.js';
 import { systemPrompt } from '../system-prompts.js';
 
 const inputSchema = z.object({ mode: z.enum(['design', 'fix']).default('design'), request: z.string().optional(), critique: z.string().optional() }).passthrough();
@@ -20,6 +21,7 @@ const answerSchema = z4.object({
       fill: z4.string().nullable(),
       strokeColor: z4.string().nullable(),
       strokeWidth: z4.number().nullable(),
+      italic: z4.boolean().nullable(),
       x: z4.number().nullable(),
       y: z4.number().nullable(),
     }),
@@ -41,6 +43,7 @@ export const textAgent = defineAgent<z.infer<typeof inputSchema>, Record<string,
     if (texts.length === 0) throw new AgentFailure('Thiết kế chưa có layer chữ nào mở khoá.');
     const maxWords = ctx.project.brief?.maxWords ?? 3;
     const { images } = await designImages(doc, ctx);
+    const project = await describeProject(ctx, 'text');
     const task =
       input.mode === 'fix'
         ? 'The critic found the text weak (its points are below). For readability at phone size: bigger font size, thicker outline, stronger contrast, and move the text off the face. Change the wording only when the critic asks for more curiosity or the text is too long.'
@@ -49,18 +52,21 @@ export const textAgent = defineAgent<z.infer<typeof inputSchema>, Record<string,
       purpose: `text.${input.mode}`,
       system: systemPrompt('text'),
       images,
-      prompt: `${await describeProject(ctx, 'text')}\n\nLayers:\n${describeLayers(doc, ctx)}\n\n${task}
-Rules: change only unlocked text layers, by id; at most ${maxWords} words per layer; font size 40 to 300; colours as #RRGGBB; x and y are the layer's top-left corner; use null for anything you keep. Text is in the language of the video title. label: 2 to 5 English words saying what changed. note: one sentence in Vietnamese.${criticNotes(input)}${userRequest(input)}`,
+      prompt: `${project}\n\nLayers:\n${describeLayers(doc, ctx)}\n\n${task}
+Rules: change only unlocked text layers, by id; at most ${maxWords} words per layer, as a complete phrase (it is never shortened for you); italic true for slanted letters, false for upright; font size 40 to 300; colours as #RRGGBB; x and y are the layer's top-left corner; use null for anything you keep. Text is in the language of the video title. label: 2 to 5 English words saying what changed. note: one sentence in Vietnamese.${criticNotes(input)}${userRequest(input)}`,
       schema: answerSchema,
       effort: 'medium',
     });
     const patch: DocumentPatch = [];
-    for (const edit of answer.edits) {
+    // Text over the word limit is rewritten whole by the model, never cut (docs/08 #3).
+    const wanted = answer.edits.map((e) => e.text?.trim() ?? '');
+    const fitted = wanted.some(Boolean) ? await fitWords(wanted, maxWords, { purpose: `text.${input.mode}`, system: 'text', context: project }) : wanted;
+    for (const [index, edit] of answer.edits.entries()) {
       const layer = editableLayer(doc, edit.layerId, 'text');
       if (!layer) continue;
       const changes: LayerChanges = {};
-      if (edit.text?.trim()) {
-        const text = limitWords(edit.text, maxWords);
+      if (fitted[index]) {
+        const text = fitted[index];
         if (text && text !== layer.text) {
           changes.text = text;
           changes.name = `Text · ${text.replace(/\n/g, ' ')}`.slice(0, 120);
@@ -71,6 +77,7 @@ Rules: change only unlocked text layers, by id; at most ${maxWords} words per la
       if (fill) changes.fill = fill;
       const stroke = hexOrUndefined(edit.strokeColor);
       if (stroke) changes.strokeColor = stroke;
+      if (edit.italic !== null && edit.italic !== (layer.italic === true)) changes.italic = edit.italic;
       if (edit.strokeWidth !== null) changes.strokeWidth = Math.round(clamp(edit.strokeWidth, 0, 40));
       if (edit.x !== null || edit.y !== null) {
         changes.transform = { ...layer.transform, x: edit.x !== null ? clampX(edit.x) : layer.transform.x, y: edit.y !== null ? clampY(edit.y) : layer.transform.y };

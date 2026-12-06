@@ -8,7 +8,7 @@ import { agentStatus } from '@/components/agent-card';
 import { Button } from '@/components/ui/button';
 import { Banner } from '@/components/ui/feedback';
 import { StatusDot } from '@/components/ui/status';
-import { failedWork, pendingProposal } from '@/data/pending-proposal';
+import { failedWork, pendingProposal, unchangedWork } from '@/data/pending-proposal';
 import { ProposalCard } from '@/components/proposal-card';
 import { StopAgentsButton } from '@/components/stop-agents-button';
 import { useChat } from './useDesignEditor';
@@ -114,6 +114,7 @@ export function AiTeamPanel({
 
   const pending = pendingProposal(state, optionId);
   const failed = pending ? null : failedWork(state, PROPOSAL_AGENT_IDS);
+  const unchanged = pending || failed ? null : unchangedWork(state, optionId, PROPOSAL_AGENT_IDS);
   const team = state?.activeTeamRun;
   const isBusy = isWorking || runAgent.isPending || runTeam.isPending || chat.isPending;
   const blockReason = hasUnsavedEdits ? 'Đang lưu thao tác của bạn' : pending ? 'Giữ hoặc bỏ đề xuất trước' : null;
@@ -192,6 +193,12 @@ export function AiTeamPanel({
             >
               Try again
             </Button>
+          </div>
+        ) : unchanged ? (
+          <div className="space-y-1">
+            <StatusDot tone="muted" className="text-sm font-medium" label={`${AGENT_META[unchanged.agentId].label} · No change`} />
+            <p className="text-xs text-text-2">{unchanged.note}</p>
+            <p className="text-[11px] text-text-3">Thiết kế giữ nguyên. Bạn nói rõ hơn điều cần đổi rồi gửi lại.</p>
           </div>
         ) : (
           <p className="text-xs text-text-2">Chạy một agent hoặc cả đội. Kết quả hiện ở đây để bạn giữ hoặc bỏ.</p>

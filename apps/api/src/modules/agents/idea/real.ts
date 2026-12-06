@@ -4,9 +4,10 @@ import { describeGuide, describeLayout, type DesignDocument, type DocumentPatch,
 import { AgentFailure, defineAgent } from '../agent-types.js';
 import { getTextProvider } from '../providers/index.js';
 import { agentLabel, benchmarkImages, describeIdeaNotes, describeLayers, describeProject, designImages, userRequest,  } from '../shared/agent-inputs.js';
-import { buildDocumentFromPlan, inChannelIdentity, mainText } from '../shared/design-helpers.js';
+import { TEXT_CORNERS, buildDocumentFromPlan, inChannelIdentity, mainText } from '../shared/design-helpers.js';
+import { fitWords } from '../shared/fit-words.js';
 import { findChannel } from '../../projects/projects.queries.js';
-import { editableLayer, hexOrUndefined, limitWords } from '../shared/patch-guards.js';
+import { editableLayer, hexOrUndefined } from '../shared/patch-guards.js';
 import { insertOptionRound, nextOptionRound, projectTemplates } from './create-options.js';
 import { readIdeaWithModel, readReferenceId, requireReference, storeIdea, type ReadIdea } from './read-reference.js';
 import { systemPrompt } from '../system-prompts.js';
@@ -19,10 +20,14 @@ const planSchema = z4.object({
   text: z4.string(),
   fill: z4.string(),
   strokeColor: z4.string(),
-  textOnRight: z4.boolean(),
+  textCorner: z4.enum(TEXT_CORNERS),
+  italic: z4.boolean(),
   backgroundId: z4.string().nullable(),
   characterId: z4.string().nullable(),
+  secondCharacterId: z4.string().nullable(),
   propId: z4.string().nullable(),
+  graphicId: z4.string().nullable(),
+  arrow: z4.boolean(),
   why: z4.string(),
 });
 
@@ -43,12 +48,7 @@ type Prepared =
   | { step: 'direction'; patch: DocumentPatch | null; note: string };
 
 function describePhotos(sources: SourceImage[]): string {
-  // Graphics (logo, sticker) are placed by the user on the Design screen, so a plan cannot pick them.
-  const photos = sources.filter((s) => s.layerKind !== 'graphic');
-  const graphics = sources.length - photos.length;
-  const lines = photos.map((s) => `- id ${s.id}: ${s.layerKind}, "${s.originalFileName}", ${s.width}×${s.height}${s.maskFileId ? ', cut out' : ''}`);
-  if (graphics > 0) lines.push(`(The user also has ${graphics} ready-made graphics such as a logo or sticker. They add those by hand; leave a calm corner free for one.)`);
-  return lines.join('\n');
+  return sources.map((s) => `- id ${s.id}: ${s.layerKind}, "${s.originalFileName}", ${s.width}×${s.height}${s.maskFileId ? ', cut out' : ''}`).join('\n');
 }
 
 /**
@@ -80,37 +80,44 @@ export const ideaAgent = defineAgent<Record<string, unknown>, { optionIds?: stri
       const templates = await projectTemplates(ctx);
       const picks = !templates.chosen && templates.all.length > 0;
       const templateNote = templates.chosen
-        ? `\n\nThe user chose the design template "${templates.chosen.name}" (${describeLayout(templates.chosen.layout)}). The app lays out all three options on it, so "textOnRight" has no effect${templates.chosen.layout.textStyle ? ', and it sets the text font and colours' : ''}.${templates.chosen.layout.character ? '' : ' It has no place for a person.'}${templates.chosen.layout.prop ? '' : ' It has no place for an object.'}${templates.chosen.note ? ` When it is used: ${templates.chosen.note}` : ''}${describeGuide(templates.chosen.guide) ? ` What belongs in each part, which every option must follow: ${describeGuide(templates.chosen.guide)}` : ''}`
+        ? `\n\nThe user chose the design template "${templates.chosen.name}" (${describeLayout(templates.chosen.layout)}). The app lays out all three options on it, so "textCorner", "secondCharacterId", "graphicId" and "arrow" have no effect${templates.chosen.layout.textStyle ? ', and it sets the text font and colours' : ''}.${templates.chosen.layout.character ? '' : ' It has no place for a person.'}${templates.chosen.layout.prop ? '' : ' It has no place for an object.'}${templates.chosen.note ? ` When it is used: ${templates.chosen.note}` : ''}${describeGuide(templates.chosen.guide) ? ` What belongs in each part, which every option must follow: ${describeGuide(templates.chosen.guide)}` : ''}`
         : picks
-          ? `\n\nThis topic has design templates. Give each option a "templateId": the template that suits it best, or null for the default layout (text at the top, person on the left, object on the right). Use different templates for the three options when more than one fits. With a template, "textOnRight" has no effect.\n${templates.all.map((t) => `- templateId ${t.id}: "${t.name}", ${describeLayout(t.layout)}${t.note ? `. When to use: ${t.note}` : ''}${describeGuide(t.guide) ? `. What belongs in each part: ${describeGuide(t.guide)}` : ''}`).join('\n')}\nAn option on a template must follow what the template says belongs in each part: write its words and pick its photos to match.`
+          ? `\n\nThis topic has design templates. Give each option a "templateId": the template that suits it best, or null for the default layout (text at the top, person on the left, object on the right). Use different templates for the three options when more than one fits. With a template, "textCorner", "secondCharacterId", "graphicId" and "arrow" have no effect.\n${templates.all.map((t) => `- templateId ${t.id}: "${t.name}", ${describeLayout(t.layout)}${t.note ? `. When to use: ${t.note}` : ''}${describeGuide(t.guide) ? `. What belongs in each part: ${describeGuide(t.guide)}` : ''}`).join('\n')}\nAn option on a template must follow what the template says belongs in each part: write its words and pick its photos to match.`
           : '';
       const answer = await getTextProvider().generate<z4.infer<typeof createAnswerWithTemplates> | z4.infer<typeof createAnswer>>({
         purpose: 'idea.create',
         system: systemPrompt('idea.create'),
         images: benchmarks,
-        prompt: `${project}\n\n${notes}\n\nThe user's photos:\n${describePhotos(ctx.sourceImages)}\n\nPlan options A, B and C. Each option: the thumbnail text (at most ${maxWords} words, in the language of the video title, making people curious together with the title without repeating it), text fill and outline colours as #RRGGBB, whether the text sits on the right (the character then stands on the right edge), and which photo ids to use for background, character and prop (null for none, ids from the list only). An option always has a background. Make the three options differ in wording and mood.${identity ? ` The channel has a saved design identity: the app sets its font, outline and letter case on every option, and the text fill must be ${identity.textFill} or ${identity.accentColor}; vary the fill between the options within those two.` : ''} "why": one sentence in Vietnamese. recommended: the option you would pick.${templateNote}${earlier}`,
+        prompt: `${project}\n\n${notes}\n\nThe user's photos:\n${describePhotos(ctx.sourceImages)}\n\nPlan options A, B and C. Each option: the thumbnail text (a complete phrase of at most ${maxWords} words, never cut short, in the language of the video title, making people curious together with the title without repeating it; it is never shortened for you), text fill and outline colours as #RRGGBB, "textCorner" (where the text sits; the main character then stands on the opposite side), "italic" (slanted letters for energy), and which photo ids to use (ids from the list only, null for none): background, character (the main person), secondCharacter (another person, shown smaller beside the first), prop (an object) and graphic (a ready-made picture such as a screen, a logo or a sticker). An option always has a background. Use what the user uploaded: a photo the description or the brief needs belongs in at least one option. "arrow": an arrow from the text to the graphic, else the prop, else the second person. Make the three options differ in wording, mood and layout.${identity ? ` The channel has a saved design identity: the app sets its font, outline and letter case on every option, and the text fill must be ${identity.textFill} or ${identity.accentColor}; vary the fill between the options within those two.` : ''} "why": one sentence in Vietnamese. recommended: the option you would pick.${templateNote}${earlier}`,
         schema: picks ? createAnswerWithTemplates : createAnswer,
         effort: 'medium',
       });
       const documents: DesignDocument[] = [];
       const templateNames: Array<string | null> = [];
-      for (const slot of PLAN_SLOTS) {
-        const plan = answer.options.find((o) => o.label === slot);
-        if (!plan) throw new AgentFailure('Idea agent không trả đủ 3 phương án. Chạy lại.');
+      const plans = PLAN_SLOTS.map((slot) => answer.options.find((o) => o.label === slot));
+      if (plans.some((p) => !p)) throw new AgentFailure('Idea agent không trả đủ 3 phương án. Chạy lại.');
+      // Text over the word limit is rewritten whole by the model, never cut (docs/08 #3).
+      const texts = await fitWords(plans.map((p) => p?.text ?? ''), maxWords, { purpose: 'idea.create', system: 'idea.create', context: project });
+      for (const [index, plan] of plans.entries()) {
+        if (!plan) continue;
         // An id that is not one of the topic's templates means the default layout.
         const template = templates.chosen ?? ('templateId' in plan ? templates.all.find((t) => t.id === plan.templateId) : undefined) ?? null;
         templateNames.push(template?.name ?? null);
         documents.push(
           buildDocumentFromPlan(
             inChannelIdentity({
-              text: limitWords(plan.text, maxWords) || 'Watch',
+              text: texts[index] || 'Watch',
               fill: hexOrUndefined(plan.fill) ?? '#FFFFFF',
               strokeColor: hexOrUndefined(plan.strokeColor) ?? '#000000',
-              isFlipped: plan.textOnRight,
+              textCorner: plan.textCorner,
+              italic: plan.italic,
               backgroundId: plan.backgroundId ?? undefined,
               // Null is the model's "no character" or "no prop"; it must not fall back to the first photo.
               characterId: plan.characterId,
+              secondCharacterId: plan.secondCharacterId,
               propId: plan.propId,
+              graphicId: plan.graphicId,
+              hasArrow: plan.arrow,
             }, identity),
             ctx.sourceImages,
             template,
@@ -135,7 +142,7 @@ export const ideaAgent = defineAgent<Record<string, unknown>, { optionIds?: stri
     const textLayer = text ? editableLayer(doc, text.id, 'text') : undefined;
     if (textLayer) {
       const changes: LayerChanges = {};
-      const words = answer.text ? limitWords(answer.text, maxWords) : '';
+      const [words = ''] = answer.text?.trim() ? await fitWords([answer.text], maxWords, { purpose: 'idea.direction', system: 'idea.direction', context: project }) : [];
       if (words && words !== textLayer.text) Object.assign(changes, { text: words, name: `Text · ${words.replace(/\n/g, ' ')}`.slice(0, 120) });
       const fill = hexOrUndefined(answer.fill);
       if (fill) changes.fill = fill;

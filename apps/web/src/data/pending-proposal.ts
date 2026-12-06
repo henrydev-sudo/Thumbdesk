@@ -29,3 +29,11 @@ export function failedWork(state: AgentState | undefined, agentIds: readonly Age
   if (newest?.status === 'failed') return { kind: 'run', agentId: newest.agentId, message: newest.errorMessage ?? 'Agent lỗi.', retry: { agentId: newest.agentId } };
   return null;
 }
+
+/** The newest agent run on this option that finished without proposing a change, with its reason (docs/08 #8). */
+export function unchangedWork(state: AgentState | undefined, optionId: string | undefined, agentIds: readonly AgentId[]): { agentId: AgentId; note: string } | null {
+  if (!state || !optionId) return null;
+  const newest = state.latest.filter((r) => agentIds.includes(r.agentId) && !r.teamRunId).sort(byFinished)[0];
+  if (!newest || newest.status !== 'done' || newest.decision || newest.proposal?.patch || newest.proposal?.optionId !== optionId) return null;
+  return { agentId: newest.agentId, note: newest.proposal.note || newest.resultNote || 'Agent không đề xuất thay đổi nào.' };
+}

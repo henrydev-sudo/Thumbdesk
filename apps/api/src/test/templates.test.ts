@@ -46,7 +46,7 @@ providers.setProvidersForTests({
         const listed = /- templateId (\S+):/.exec(request.prompt)?.[1];
         const picks = request.prompt.includes('Give each option a "templateId"') ? [listed ?? null, null, 'not-a-template'] : null;
         const plan = (label: string, text: string, i: number) => ({
-          label, text, fill: '#FFD23F', strokeColor: '#101010', textOnRight: false,
+          label, text, fill: '#FFD23F', strokeColor: '#101010', textCorner: 'top-left', italic: false, secondCharacterId: null, graphicId: null, arrow: false,
           backgroundId: idOf('background'), characterId: idOf('character'), propId: idOf('prop'), why: 'Ngắn.',
           ...(picks ? { templateId: picks[i] } : {}),
         });

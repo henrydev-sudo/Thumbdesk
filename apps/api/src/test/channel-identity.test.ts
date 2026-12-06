@@ -42,7 +42,7 @@ providers.setProvidersForTests({
       if (request.purpose === 'brief') return request.schema.parse({ emotion: 'surprised', maxWords: 2, mainColor: 'red', mustHave: [], summary: 'ngạc nhiên · tối đa 2 từ' });
       if (request.purpose === 'idea.create') {
         const idOf = (kind: string) => new RegExp(`- id (\\S+): ${kind}`).exec(request.prompt)?.[1] ?? null;
-        const plan = (label: string, text: string, fill: string) => ({ label, text, fill, strokeColor: '#FF00FF', textOnRight: false, backgroundId: idOf('background'), characterId: null, propId: null, why: 'Ngắn.' });
+        const plan = (label: string, text: string, fill: string) => ({ label, text, fill, strokeColor: '#FF00FF', textCorner: 'top-left', italic: false, secondCharacterId: null, graphicId: null, arrow: false, backgroundId: idOf('background'), characterId: null, propId: null, why: 'Ngắn.' });
         // A asks for a colour outside the identity, B for the channel colour in lower case, C for the text colour.
         return request.schema.parse({ options: [plan('A', 'Nổ máy', '#123456'), plan('B', 'Còn chạy', '#e53935'), plan('C', 'Ai ngờ', '#FFD23F')], recommended: 'A' });
       }

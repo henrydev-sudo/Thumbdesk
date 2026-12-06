@@ -10,6 +10,7 @@ import {
   type AgentState,
   type DesignDocument,
   type DocumentPatch,
+  type Layer,
   type Proposal,
   type ProposalAgentId,
   type TeamId,
@@ -627,16 +628,21 @@ export async function chat(input: { projectId: string; optionId: string; message
   await requireProject(db, input.projectId);
   await ensureIdle(input.projectId);
   // The layer the user has selected: the request is read as being about it. An id that is not in the design is ignored.
-  const option = input.layerId ? await findOption(db, input.optionId) : undefined;
-  const focus = option?.projectId === input.projectId ? option.document.layers.find((l) => l.id === input.layerId) : undefined;
+  const found = await findOption(db, input.optionId);
+  const option = found?.projectId === input.projectId ? found : undefined;
+  const focus = input.layerId ? option?.document.layers.find((l) => l.id === input.layerId) : undefined;
+  // The user's photos that the design does not use yet: a request for one of them places it instead of drawing a new one.
+  const fileIdsIn = (layers: Layer[]): string[] => layers.flatMap((l) => (l.kind === 'image' ? [l.fileId] : l.kind === 'group' ? fileIdsIn(l.children) : []));
+  const used = new Set(fileIdsIn(option?.document.layers ?? []));
+  const unusedPhotos = (await listSourceImages(db, input.projectId)).filter((s) => !used.has(s.fileId)).map((s) => ({ fileName: s.originalFileName, layerKind: s.layerKind }));
   const focusNote = focus ? ` (The user has the ${focus.kind} layer "${focus.name}" selected, id ${focus.id}. Unless the request names something else, it is about that layer.)` : '';
   let agentId: ProposalAgentId;
   try {
-    agentId = await runScope.run({ projectId: input.projectId }, () => router(`${input.message}${focus ? ` (about the selected ${focus.kind} layer "${focus.name}")` : ''}`));
+    agentId = await runScope.run({ projectId: input.projectId }, () => router(`${input.message}${focus ? ` (about the selected ${focus.kind} layer "${focus.name}")` : ''}`, { unusedPhotos }));
   } catch (error) {
     // The model router is a convenience; when it fails, the keyword rules still route.
     if (router === keywordRouter) throw error;
-    agentId = await keywordRouter(input.message);
+    agentId = await keywordRouter(input.message, { unusedPhotos });
   }
   await db.transaction((tx) =>
     appendEvent(tx, {

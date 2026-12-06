@@ -6,6 +6,7 @@ import {
   cutScale,
   hasPhotoEdits,
   DEFAULT_TEXT_LINE_HEIGHT,
+  ITALIC_SLANT,
   regionPixels,
   shapeGeometry,
   SMOOTH_PASSES,
@@ -112,7 +113,9 @@ export function layerBox(layer: Layer, assets: Assets): LayerBox {
   }
   if (layer.kind === 'text') {
     const { inner, widths } = textLayout(layer);
-    return { width: inner + (layer.strokeWidth ?? 0) * 2, height: widths.length * lineHeightOf(layer) };
+    // Slanted letters lean right by up to the slant times the ascent.
+    const lean = layer.italic ? ITALIC_SLANT * layer.fontSize * 0.9 : 0;
+    return { width: inner + (layer.strokeWidth ?? 0) * 2 + lean, height: widths.length * lineHeightOf(layer) };
   }
   if (layer.kind === 'shape' || layer.kind === 'paint') return { width: layer.width, height: layer.height };
   return { width: CANVAS_WIDTH, height: CANVAS_HEIGHT };
@@ -412,6 +415,9 @@ function drawText(ctx: Ctx, layer: TextLayer, scale: number, effects: boolean): 
   lines.forEach((line, i) => {
     const x = starts[i] ?? stroke;
     const y = i * lineHeight + ascent;
+    ctx.save();
+    // Italic: slant around this line's baseline (ITALIC_SLANT, the same in every renderer).
+    if (layer.italic) ctx.transform(1, 0, -ITALIC_SLANT, 1, ITALIC_SLANT * y, 0);
     if (effects && layer.shadow) {
       ctx.save();
       ctx.shadowColor = layer.shadow.color;
@@ -435,6 +441,7 @@ function drawText(ctx: Ctx, layer: TextLayer, scale: number, effects: boolean): 
     }
     ctx.fillStyle = layer.fill;
     paintLine(ctx, 'fill', line, x, y, spacing);
+    ctx.restore();
   });
   ctx.restore();
 }

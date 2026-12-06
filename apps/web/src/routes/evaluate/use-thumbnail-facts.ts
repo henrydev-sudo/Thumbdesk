@@ -1,4 +1,4 @@
-import { CANVAS_HEIGHT, CANVAS_WIDTH, type DesignDocument, type Layer } from '@thumbdesk/shared';
+import { CANVAS_HEIGHT, CANVAS_WIDTH, diacriticClashes, type DesignDocument, type Layer } from '@thumbdesk/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { loadAssets } from '@/canvas/assets';
 import { layerBounds, renderDocument } from '@/canvas/render';
@@ -29,7 +29,10 @@ function pixelsOf(draw: (ctx: OffscreenCanvasRenderingContext2D, width: number, 
   return { data: ctx.getImageData(0, 0, width, height).data, width, height };
 }
 
-export type ThumbnailFacts = { texts: TextBox[]; pixels: Pixels | null; allText: string; textColors: TextColors[] };
+/** A text layer whose accents may touch the line above, and the line height that clears them. */
+export type AccentClash = { name: string; lines: number[]; neededLineHeight: number };
+
+export type ThumbnailFacts = { texts: TextBox[]; pixels: Pixels | null; allText: string; textColors: TextColors[]; accentClashes: AccentClash[] };
 
 /** What the checks read from the design: its text boxes and a small render of the picture. */
 export function useThumbnailFacts(doc: DesignDocument | null): { facts: ThumbnailFacts | null; error: string | null; retry: () => void } {
@@ -48,7 +51,11 @@ export function useThumbnailFacts(doc: DesignDocument | null): { facts: Thumbnai
       const stroke = l.strokeColor && (l.strokeWidth ?? 0) > 0 ? parseHexColor(l.strokeColor) : null;
       return [{ name: l.name, fill, stroke, box: { left: box.left * k, top: box.top * k, right: box.right * k, bottom: box.bottom * k } }];
     });
-    return { texts, pixels, allText: layers.map((l) => l.text).join(' '), textColors };
+    const accentClashes = layers.flatMap((l): AccentClash[] => {
+      const found = diacriticClashes(l);
+      return found.length > 0 ? [{ name: l.name, lines: found.map((c) => c.line), neededLineHeight: Math.max(...found.map((c) => c.neededLineHeight)) }] : [];
+    });
+    return { texts, pixels, allText: layers.map((l) => l.text).join(' '), textColors, accentClashes };
   }, [doc, assets]);
   return { facts, error, retry };
 }

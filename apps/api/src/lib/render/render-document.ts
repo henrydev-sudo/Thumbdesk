@@ -7,6 +7,7 @@ import {
   cutScale,
   hasPhotoEdits,
   DEFAULT_TEXT_LINE_HEIGHT,
+  ITALIC_SLANT,
   pointsPath,
   regionPixels,
   shapeGeometry,
@@ -296,12 +297,16 @@ function textLinesSvg(layer: TextLayer, paint: string, layout: LineLayout[]): st
     .map((line, i) => {
       const at = layout[i];
       const x = stroke + (at?.start ?? 0);
-      const y = num(i * lineHeight + ascent);
-      if (!at?.letters) return `<text x="${num(x)}" y="${y}" ${font} ${paint}>${escapeXml(line)}</text>`;
-      return at.letters
-        .filter((l) => l.text.trim() !== '')
-        .map((l) => `<text x="${num(x + l.x)}" y="${y}" ${font} ${paint}>${escapeXml(l.text)}</text>`)
-        .join('');
+      const baseline = i * lineHeight + ascent;
+      const y = num(baseline);
+      const drawn = !at?.letters
+        ? `<text x="${num(x)}" y="${y}" ${font} ${paint}>${escapeXml(line)}</text>`
+        : at.letters
+            .filter((l) => l.text.trim() !== '')
+            .map((l) => `<text x="${num(x + l.x)}" y="${y}" ${font} ${paint}>${escapeXml(l.text)}</text>`)
+            .join('');
+      // Italic: the same slant around the baseline as the web renderer.
+      return layer.italic ? `<g transform="matrix(1 0 ${num(-ITALIC_SLANT)} 1 ${num(ITALIC_SLANT * baseline)} 0)">${drawn}</g>` : drawn;
     })
     .join('');
 }

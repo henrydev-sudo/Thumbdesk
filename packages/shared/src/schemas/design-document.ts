@@ -116,6 +116,12 @@ export const TEXT_ALIGNS = ['left', 'center', 'right'] as const;
 export type TextAlign = (typeof TEXT_ALIGNS)[number];
 /** Line height as a multiple of the font size when a text layer does not set its own. */
 export const DEFAULT_TEXT_LINE_HEIGHT = 1.12;
+/**
+ * Italic text is the font slanted 12° to the right around each line's baseline (x moves by
+ * ITALIC_SLANT × height above the baseline). The fonts ship no italic files, so every
+ * renderer slants the same way and the browser, the server and the PSD agree.
+ */
+export const ITALIC_SLANT = Math.tan((12 * Math.PI) / 180);
 
 export const textLayerSchema = z.object({
   ...layerBaseShape,
@@ -135,6 +141,8 @@ export const textLayerSchema = z.object({
   letterSpacing: z.number().min(-20).max(200).optional(),
   /** Line height as a multiple of the font size. Absent: DEFAULT_TEXT_LINE_HEIGHT. */
   lineHeight: z.number().min(0.6).max(3).optional(),
+  /** Slanted letters, drawn as a 12° skew of the font (every renderer and the PSD use the same slant). Absent: upright. */
+  italic: z.boolean().optional(),
 });
 
 export const SHAPE_KINDS = ['rectangle', 'ellipse', 'arrow', 'polygon'] as const;
@@ -276,6 +284,7 @@ export const layerChangesSchema = z
     align: z.enum(TEXT_ALIGNS),
     letterSpacing: z.number().min(-20).max(200),
     lineHeight: z.number().min(0.6).max(3),
+    italic: z.boolean(),
     points: pointListSchema(3),
     strokes: z.array(paintStrokeSchema).min(1).max(MAX_MARKS_PER_LAYER),
   })

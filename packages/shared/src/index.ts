@@ -12,3 +12,4 @@ export * from './lib/layer-geometry.js';
 export * from './lib/marks.js';
 export * from './lib/youtube.js';
 export * from './lib/templates.js';
+export * from './lib/diacritics.js';

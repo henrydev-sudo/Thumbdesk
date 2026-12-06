@@ -43,6 +43,12 @@ export function runChecks(facts: ThumbnailFacts, title: string, referenceColors:
         ? { id: 'words', tone: 'success', label: `${words.length} words`, reason: `Đủ ít để đọc trong một cái liếc (tối đa khoảng ${MAX_WORDS} chữ).` }
         : { id: 'words', tone: 'warning', label: `${words.length} words · too many`, reason: `Người xem lướt chỉ đọc được khoảng ${MAX_WORDS} chữ. Bạn giữ phần gây tò mò nhất.` },
     );
+    const clash = facts.accentClashes[0];
+    checks.push(
+      clash
+        ? { id: 'accents', tone: 'warning', label: facts.accentClashes.length > 1 ? `Accents may touch in ${facts.accentClashes.length} text layers` : 'Accents may touch the line above', reason: `${clash.name}: dấu ở dòng ${clash.lines.join(', ')} có thể chạm dòng trên. Bạn tăng Line height lên ${clash.neededLineHeight} ở màn Design.` }
+        : { id: 'accents', tone: 'success', label: 'Accents clear the lines', reason: 'Dấu tiếng Việt không chạm dòng trên.' },
+    );
     const repeat = titleRepeat(facts.allText, title);
     checks.push(
       repeat.share >= 0.5

@@ -1,8 +1,9 @@
-import { DEFAULT_TEXT_LINE_HEIGHT, MAX_MARKS_PER_LAYER, TEXT_FONTS, type AdjustmentLayer, type DocumentPatch, type ImageLayer, type Layer, type LayerChanges, type PaintLayer, type ShapeLayer, type TextAlign, type TextLayer } from '@thumbdesk/shared';
-import { AlignCenter, AlignLeft, AlignRight, type LucideIcon } from 'lucide-react';
+import { DEFAULT_TEXT_LINE_HEIGHT, diacriticClashes, MAX_MARKS_PER_LAYER, TEXT_FONTS, type AdjustmentLayer, type DocumentPatch, type ImageLayer, type Layer, type LayerChanges, type PaintLayer, type ShapeLayer, type TextAlign, type TextLayer } from '@thumbdesk/shared';
+import { AlignCenter, AlignLeft, AlignRight, Italic, type LucideIcon } from 'lucide-react';
 import { forwardRef, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Checkbox, Input, Label } from '@/components/ui/field';
+import { Dot } from '@/components/ui/status';
 import { cn } from '@/lib/cn';
 import { textLayerName } from './new-layers';
 
@@ -257,6 +258,7 @@ const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<P
   const [text, setText] = useState(layer.text);
   useEffect(() => setText(layer.text), [layer.text]);
   const change = (changes: LayerChanges, summary: string) => onEdit([{ op: 'updateLayer', layerId: layer.id, changes }], summary);
+  const clashes = diacriticClashes(layer);
   const isUpper = layer.text === layer.text.toUpperCase() && layer.text !== layer.text.toLowerCase();
   const commitText = () => {
     const next = text.trim() === '' ? layer.text : text;
@@ -319,6 +321,7 @@ const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<P
           {isUpper ? 'lowercase' : 'UPPERCASE'}
         </button>
       </div>
+      <div className="flex items-end gap-3">
       <div>
         <p className="mb-1 text-xs font-medium text-text-2">Align</p>
         <div className="flex gap-1" role="group" aria-label="Line alignment" title="Căn các dòng trong khối chữ. Thấy rõ khi chữ có từ 2 dòng, xuống dòng bằng Shift+Enter.">
@@ -343,6 +346,24 @@ const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<P
           })}
         </div>
       </div>
+      <div>
+        <p className="mb-1 text-xs font-medium text-text-2">Style</p>
+        <button
+          type="button"
+          aria-label="Italic"
+          aria-pressed={Boolean(layer.italic)}
+          title="Chữ nghiêng 12°. Font không có bản nghiêng riêng, nên ThumbDesk nghiêng chữ; file PSD dùng Faux Italic."
+          disabled={isReadOnly}
+          onClick={() => change({ italic: !layer.italic }, layer.italic ? `Made ${layer.name} upright` : `Made ${layer.name} italic`)}
+          className={cn(
+            'flex h-7 w-8 items-center justify-center rounded border disabled:cursor-not-allowed disabled:opacity-50',
+            layer.italic ? 'border-accent bg-accent-soft text-accent' : 'border-border-strong text-text-2 hover:bg-surface-2 hover:text-text',
+          )}
+        >
+          <Italic className="h-3.5 w-3.5" aria-hidden />
+        </button>
+      </div>
+      </div>
       <div className="grid grid-cols-2 gap-2">
         <NumberField id="letter-spacing" label="Letter spacing" value={layer.letterSpacing ?? 0} min={-20} max={200} disabled={isReadOnly} onCommit={(v) => change({ letterSpacing: v }, `Set letter spacing to ${v}`)} />
         <NumberField
@@ -356,6 +377,29 @@ const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<P
           onCommit={(v) => change({ lineHeight: Math.round(v * 100) / 100 }, `Set line height to ${Math.round(v * 100) / 100}`)}
         />
       </div>
+      {clashes.length > 0 && (
+        <div className="rounded border border-warning/40 bg-warning/10 px-2 py-1.5 text-xs" role="status">
+          <p className="flex items-center gap-1.5">
+            <Dot tone="warning" />
+            Accents may touch
+          </p>
+          <p className="mt-0.5 text-text-2">
+            Dấu ở dòng {clashes.map((c) => c.line).join(', ')} có thể chạm dòng trên. Bạn tăng Line height lên {Math.max(...clashes.map((c) => c.neededLineHeight))} hoặc bỏ viền.
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            className="mt-1"
+            disabled={isReadOnly}
+            onClick={() => {
+              const v = Math.max(...clashes.map((c) => c.neededLineHeight));
+              change({ lineHeight: v }, `Set line height to ${v} so the accents clear`);
+            }}
+          >
+            Set line height to {Math.max(...clashes.map((c) => c.neededLineHeight))}
+          </Button>
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-2">
         <NumberField id="font-size" label="Size" suffix="px" value={layer.fontSize} min={4} max={600} disabled={isReadOnly} onCommit={(v) => change({ fontSize: v }, `Set text size to ${v}`)} />
         <ColorField id="fill" label="Color" value={layer.fill} disabled={isReadOnly} onCommit={(v) => change({ fill: v }, `Set text color to ${v}`)} />

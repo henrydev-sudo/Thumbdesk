@@ -282,3 +282,21 @@ test('cloning paints a photo over with another part of it; runs with one offset 
   const outside = { ...photo, clones: [{ points: [300, 60, 360, 60], width: 30, dx: 0, dy: -500 }] };
   assert.deepEqual(await pixel(await renderDocumentPng(doc([outside as Layer]), load), 430, 160), [0, 0, 255]);
 });
+
+test('italic text leans right around its baseline', async () => {
+  const text = (italic: boolean): Layer => ({ ...base, id: 't', name: 'T', kind: 'text', text: 'IIII', fontFamily: 'Anton', fontSize: 300, fill: '#FFFFFF', transform: { x: 100, y: 100, scaleX: 1, scaleY: 1, rotation: 0 }, ...(italic ? { italic: true } : {}) }) as Layer;
+  /** The leftmost white column in one row of the picture. */
+  async function firstInk(png: Buffer, y: number): Promise<number> {
+    const { data, info } = await sharp(png).raw().toBuffer({ resolveWithObject: true });
+    for (let x = 0; x < info.width; x += 1) if ((data[(y * info.width + x) * info.channels] ?? 0) > 128) return x;
+    return -1;
+  }
+  const load = async () => Buffer.alloc(0);
+  const upright = await renderDocumentPng(doc([text(false)]), load);
+  const slanted = await renderDocumentPng(doc([text(true)]), load);
+  // Near the top of the letters the slant moves the ink right; near the baseline it barely moves.
+  const [topUp, topIt, lowUp, lowIt] = await Promise.all([firstInk(upright, 160), firstInk(slanted, 160), firstInk(upright, 360), firstInk(slanted, 360)]);
+  assert.ok(topUp > 0 && lowUp > 0, 'the text is drawn');
+  assert.ok(topIt - topUp > 30, `the top leans right (${topUp} → ${topIt})`);
+  assert.ok(Math.abs(lowIt - lowUp) < topIt - topUp, `the bottom moves less (${lowUp} → ${lowIt})`);
+});

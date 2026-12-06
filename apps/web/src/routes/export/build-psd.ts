@@ -88,6 +88,8 @@ function textData(layer: TextLayer): NonNullable<PsdLayer['text']> {
       leading: layer.fontSize * (layer.lineHeight ?? DEFAULT_TEXT_LINE_HEIGHT),
       // Photoshop counts tracking in thousandths of the font size.
       ...(layer.letterSpacing ? { tracking: Math.round((layer.letterSpacing / layer.fontSize) * 1000) } : {}),
+      // Photoshop's faux italic is the same kind of slant ThumbDesk draws.
+      ...(layer.italic ? { fauxItalic: true } : {}),
     },
     paragraphStyle: { justification: align },
   };

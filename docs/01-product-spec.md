@@ -327,7 +327,8 @@ Bố cục từ trái sang phải:
     - "From a link": như ở Resources, ảnh tải về vào vùng đang chọn rồi đặt lên thiết kế.
     - File PSD (chọn hoặc kéo thả) mở thành các layer, xem mục **Mở file PSD** dưới đây.
     - Bên dưới: ảnh gốc của dự án theo vùng (cùng dữ liệu với màn Resources). Bấm một ảnh
-      để đặt nó thành layer mới, nằm gọn trong khung.
+      để đặt nó thành layer mới ở giữa khung: ảnh Background phủ kín khung; ảnh khác nằm gọn
+      trong 45% chiều rộng và 60% chiều cao khung, không phóng to quá cỡ gốc (docs/08 #14).
     Layer trỏ tới ảnh gốc đã lưu, không sao chép hay sửa ảnh gốc; nguồn gốc ghi "Your
     photo". Máy chủ chỉ nhận ảnh gốc của dự án và không nhận mask gửi kèm.
   - **Mở file PSD:** trình duyệt đọc file (bằng `ag-psd`, trong Web Worker), tối đa 300 MB
@@ -357,7 +358,9 @@ Bố cục từ trái sang phải:
   - Hàng nút ở cột Layers: căn layer vào mép trái, giữa, phải, trên, giữa dọc, dưới của
     khung; "Bring to front", "Send to back"; "Flip horizontally" (lật trái phải, layer đứng
     yên tại chỗ) cho ảnh, chữ, hình và layer Drawing; với layer ảnh có thêm "Fill the canvas"
-    (phủ kín khung) và "Fit inside the canvas" (nằm gọn trong khung).
+    (phủ kín khung) và "Fit inside the canvas" (nằm gọn trong khung), cùng ô "Scale %" (100%
+    là đúng cỡ ảnh gốc; đổi cỡ quanh tâm ảnh, giữ góc xoay và chiều lật) kèm cỡ trên khung
+    tính bằng px.
   - "Duplicate" (Ctrl+D) có ở mọi layer trừ nhóm. Bản sao giữ nguyên ghi nhận ai làm của
     layer gốc và thêm "edited by you": bản sao của chữ agent viết vẫn ghi là của agent (quy
     tắc tin cậy số 3). Trình duyệt gửi kèm id của layer gốc; máy chủ so bản sao với layer gốc
@@ -393,7 +396,7 @@ Bố cục từ trái sang phải:
 - **Vùng làm việc (nền xám #222222):** canvas 1280 × 720, thu nhỏ vừa khung. Layer đang
   chọn có khung và 4 tay nắm (layer hình có 8 tay nắm để đổi riêng chiều rộng, chiều cao). Bên dưới là dải "AI options" gồm ba phương án A, B, C để
   chuyển qua lại, và một ô xem trước cỡ điện thoại cập nhật trực tiếp.
-- **Cột Layers (300 px):** danh sách layer, layer trên cùng ở đầu. Mỗi dòng có ảnh thu nhỏ
+- **Cột Layers (300 px; 264 px khi cửa sổ hẹp hơn 1440 px):** danh sách layer, layer trên cùng ở đầu. Mỗi dòng có ảnh thu nhỏ
   của riêng layer đó (vẽ bằng cùng bộ vẽ với canvas, nền ô cờ là chỗ trong suốt, góc ảnh có
   biểu tượng loại layer), nút mắt để ẩn hiện, nút khoá, tên và nguồn gốc (You, AI cut-out,
   Your photo). Thao tác:
@@ -407,10 +410,17 @@ Bố cục từ trái sang phải:
 - **Khung History (riêng, mặc định 260 px):** lịch sử, bước mới nhất ở trên, ghi rõ ai làm;
   cuộn riêng, hiện 100 bước rồi "Show older". Kéo mép trái (hoặc focus mép rồi dùng phím
   mũi tên) để đổi độ rộng từ 200 đến 520 px, bấm đúp mép để về 260 px. Nút X đóng khung;
-  nút đồng hồ có mũi tên trên thanh công cụ ("Show the history panel") bật lại. Độ rộng và
-  trạng thái mở được nhớ trong trình duyệt. Khung chỉ đọc; lịch sử vẫn append-only.
-- **Cột AI team (348 px):** bảy agent (Idea, Layout, Text, Retouch, Color, Critic, Image), mỗi
-  agent một nút Run; nút "Run the whole team"; thẻ đề xuất; các nút gợi ý nhanh; ô chat.
+  nút đồng hồ có mũi tên trên thanh công cụ ("Show the history panel") bật lại. Mặc định
+  đóng. Độ rộng và trạng thái mở được nhớ trong trình duyệt. Khung chỉ đọc; lịch sử vẫn
+  append-only.
+- **Cột AI team (348 px; 316 px khi cửa sổ hẹp):** bảy agent (Idea, Layout, Text, Retouch,
+  Color, Critic, Image), mỗi agent một nút Run; nút "Run the whole team"; thẻ đề xuất; các
+  nút gợi ý nhanh; ô chat. Nút mũi tên cạnh tiêu đề ("Collapse the AI team") thu cột thành
+  một dải hẹp 44 px ghi dọc "AI team"; dải này hiện chấm kèm chữ "Working" hoặc "Proposal
+  waiting", bấm để mở lại. Đề xuất mới tự mở lại cột.
+- **Màn hẹp (dưới 1440 px, docs/08 #13):** AI team mặc định thu gọn, và History với AI team
+  chỉ mở một trong hai: mở cái này thì cái kia thu lại, để vùng canvas giữ ít nhất nửa chiều
+  rộng cửa sổ (ở 1280 px: canvas 720 px khi AI team thu gọn, vùng canvas 652 px khi mở).
 
 **Mẫu đề xuất (quan trọng nhất của màn này):**
 1. Agent chạy xong thì trả về một đề xuất, không tự sửa thiết kế.
@@ -603,7 +613,7 @@ Trên cùng: dải hai agent (Export, Copyright). Ba cột:
 - **Cột phải · Inside the PSD:** danh sách layer đúng như sẽ thấy trong Photoshop, mỗi
   layer ghi ai làm; ba tuỳ chọn PSD.
 
-**Danh sách file:**
+**Danh sách file** (mỗi dòng ghi dung lượng và số file nó đặt vào zip; docs/08 #17):
 
 | File | Nội dung |
 |---|---|
@@ -630,6 +640,13 @@ Nén trên máy chủ bằng `sharp`: JPG lấy chất lượng cao nhất còn 
 nhị phân, mozjpeg, 4:4:4 khi chất lượng từ 90); PNG giữ nguyên không mất dữ liệu nếu vừa,
 nếu không thì giảm còn 256, 128, 64 màu. Không nén được xuống mức đã chọn thì báo lỗi
 kèm cách sửa. Màu chuyển về sRGB, bỏ metadata. Tên file `thumbnail-<size>.<format>`.
+
+Nút chính đếm đúng số file trong zip: số ảnh YouTube, mỗi ảnh gốc, PDF lịch sử cùng
+`edit-history.json`, các PDF khác và `manifest.json`. Dung lượng cộng cả các file máy chủ viết
+lúc xuất (lịch sử ước theo số bước và cỡ thiết kế, hai PDF còn lại theo cỡ thường gặp), nên
+có dấu "≈"; khi trình duyệt chưa dựng xong ảnh và PSD thì nút ghi "working out the size".
+Sau khi xuất, dải xanh ghi số file, tổng dung lượng các file và dung lượng file zip; lịch sử
+ghi cùng các số đó.
 
 **Luồng:** bấm nút chính → Export agent rồi Copyright agent chạy → dải xanh báo đã xuất,
 kèm tên file zip. Ảnh cho YouTube tải riêng được từng file ở thẻ "Images for YouTube".

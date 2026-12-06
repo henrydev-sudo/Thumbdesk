@@ -151,7 +151,7 @@ Sửa tay (thêm 12/2026):
 |---|---|
 | Ảnh gốc do người tải lên | số `source_images` |
 | Thao tác tay | số event `actorType = user` có patch |
-| Quyết định của người | số lần Keep và Discard, cộng lần chọn phương án và lần duyệt |
+| Quyết định của người | số lần Keep và Discard, cộng lần chọn phương án (ghi một lần, cùng thay đổi đầu tiên trên phương án vừa chọn; bấm xem phương án không ghi) và lần duyệt |
 | Bước AI làm | số event `actorType = agent` |
 
 Bốn con số này cũng là thẻ "Proof of human work" trên màn Export. Phải đếm từ dữ liệu

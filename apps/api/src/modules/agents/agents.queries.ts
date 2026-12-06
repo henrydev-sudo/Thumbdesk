@@ -1,4 +1,5 @@
 import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { briefRequestHash } from '../../lib/brief-request.js';
 import type { Brief, CutoutMethod } from '@thumbdesk/shared';
 import type { DbOrTx } from '../../db/client.js';
 import { agentRuns, benchmarks, evaluations, projects, sourceImages, teamRuns } from '../../db/schema.js';
@@ -119,8 +120,10 @@ export async function failInterruptedRuns(db: DbOrTx, message: string): Promise<
 
 // ----- Writes done by executor agents -----
 
-export async function setProjectBrief(db: DbOrTx, projectId: string, brief: Brief): Promise<void> {
-  await db.update(projects).set({ brief, updatedAt: new Date(), updatedBy: 'system' }).where(eq(projects.id, projectId));
+/** Saves the brief with the request it was written from, so a later change to the request shows it is out of date. */
+export async function setProjectBrief(db: DbOrTx, project: { id: string; description: string; videoTitle: string }, brief: Brief): Promise<void> {
+  const stamped: Brief = { ...brief, requestHash: briefRequestHash(project) };
+  await db.update(projects).set({ brief: stamped, updatedAt: new Date(), updatedBy: 'system' }).where(eq(projects.id, project.id));
 }
 
 export async function setCutout(

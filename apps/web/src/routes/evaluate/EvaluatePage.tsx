@@ -16,6 +16,7 @@ import { Banner, EmptyState } from '@/components/ui/feedback';
 import { StatusDot } from '@/components/ui/status';
 import { useSelectOption } from '@/data/use-project-actions';
 import { AbTestCard } from './ab-test-card';
+import { BriefInUse } from './brief-in-use';
 import { BenchmarkTable } from './benchmark-table';
 import { CriteriaComparison } from './criteria-comparison';
 import { FeedSimulator } from './feed-simulator';
@@ -104,7 +105,9 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
   const scoreOf = (id: string) => currentScore(id)?.total ?? null;
   const isScoreSimulated = (id: string) => Boolean(currentScore(id)?.isSimulated);
   const fixingAgent = state?.runningAgentId && (TEAMS.fix as readonly AgentId[]).includes(state.runningAgentId) ? state.runningAgentId : null;
-  const isScoring = state?.runningAgentId === 'critic' || score.isPending;
+  // A score on an out-of-date brief starts with the brief agent; the score follows it.
+  const isUpdatingBrief = state?.runningAgentId === 'brief';
+  const isScoring = state?.runningAgentId === 'critic' || isUpdatingBrief || score.isPending;
   const startError = score.error ?? runAgent.error ?? runTeam.error ?? select.error;
 
   const primary = isApproved ? (
@@ -180,7 +183,7 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
               </p>
               <div className="mt-1.5">
                 {isScoring ? (
-                  <StatusDot tone="accent" label="Scoring…" isPulsing />
+                  <StatusDot tone="accent" label={isUpdatingBrief ? 'Updating brief…' : 'Scoring…'} isPulsing />
                 ) : total === null ? (
                   <StatusDot tone="muted" label={evaluation ? 'Score out of date' : 'Not scored yet'} />
                 ) : isSimulated ? (
@@ -230,6 +233,7 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
               );
             })}
           </div>
+          <BriefInUse brief={bundle.project.brief} state={bundle.project.briefState} isUpdating={isUpdatingBrief} />
           <div className="border-t border-border pt-3">
             <h2 className="mb-1.5 text-xs font-medium text-text-2">AI team</h2>
             <ul className="space-y-1">

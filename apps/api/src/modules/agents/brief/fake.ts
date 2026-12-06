@@ -42,7 +42,7 @@ export const briefAgent = defineAgent({
       mustHave,
       summary: `${emotion?.[2] ?? 'tò mò'} · tối đa ${maxWords} từ · màu ${color?.[2] ?? 'đỏ'}`,
     };
-    await setProjectBrief(ctx.tx, ctx.project.id, brief);
+    await setProjectBrief(ctx.tx, ctx.project, brief);
     return {
       resultNote: `Đã hiểu: ${brief.summary}`,
       output: brief,

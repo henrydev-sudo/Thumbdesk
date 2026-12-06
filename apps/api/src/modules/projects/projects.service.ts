@@ -1,3 +1,4 @@
+import { briefStateOf } from '../../lib/brief-request.js';
 import {
   isSameChannelName,
   visibleOptions,
@@ -57,6 +58,7 @@ export function toProjectDto(row: ProjectRow): Project {
     standardId: row.standardId,
     templateId: row.templateId,
     brief: row.brief ?? null,
+    briefState: briefStateOf({ description: row.description, videoTitle: row.videoTitle, brief: row.brief ?? null }),
     selectedOptionId: row.selectedOptionId,
     approvedAt: iso(row.approvedAt),
     approvedBy: row.approvedBy,

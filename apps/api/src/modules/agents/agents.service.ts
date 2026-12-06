@@ -17,6 +17,7 @@ import {
 } from '@thumbdesk/shared';
 import { isActiveAgentId, isCriterionGood, uuidv7 } from '@thumbdesk/shared';
 import { db, type DbOrTx } from '../../db/client.js';
+import { briefStateOf } from '../../lib/brief-request.js';
 import { storage } from '../../deps.js';
 import { env } from '../../env.js';
 import { AppError, notFound } from '../../lib/app-error.js';
@@ -207,7 +208,7 @@ async function executeRun(runId: string, userId: string, document?: DesignDocume
 
 async function ensureIdle(projectId: string, exceptTeamRunId?: string): Promise<void> {
   const [team, run] = await Promise.all([findRunningTeamRun(db, projectId), findRunningAgentRun(db, projectId)]);
-  if ((team && team.id !== exceptTeamRunId) || run) throw new AppError('AGENT_BUSY', BUSY_MESSAGE);
+  if ((team && team.id !== exceptTeamRunId) || run || waitingForBrief.has(projectId)) throw new AppError('AGENT_BUSY', BUSY_MESSAGE);
 }
 
 async function resolveOptionId(projectId: string, agentId: AgentId, optionId: string | undefined): Promise<string | null> {
@@ -249,7 +250,29 @@ async function insertRunningRun(input: {
   }
 }
 
-/** Starts one agent in the background and returns the running run (poll GET /agent-runs/:id). */
+/** Agents whose prompt opens with the brief: an out-of-date brief is written again before they run. */
+const READS_BRIEF: ReadonlySet<AgentId> = new Set<AgentId>(['research', 'idea', 'layout', 'text', 'retouch', 'color', 'critic', 'image']);
+
+/**
+ * Agents waiting for the brief to be written again, by project. Between the brief run and the
+ * agent's own run no row is running for a moment; the agent state reports this one meanwhile,
+ * so a screen following the work does not stop polling in that gap.
+ */
+const waitingForBrief = new Map<string, AgentId>();
+
+/** True when the title or description changed after the brief was written (docs/02 §1). */
+async function isBriefOutOfDate(projectId: string, agentId: AgentId): Promise<boolean> {
+  if (!READS_BRIEF.has(agentId)) return false;
+  const project = await requireProject(db, projectId);
+  return briefStateOf(project) === 'stale' && project.description.trim() !== '';
+}
+
+/**
+ * Starts one agent in the background and returns the running run (poll GET /agent-runs/:id).
+ * When the request changed since the brief was written, the brief agent runs first and the
+ * returned run is that brief run; the asked agent starts as soon as the brief is done, and
+ * does not start on an old brief if writing it fails.
+ */
 export async function startAgentRun(input: {
   projectId: string;
   agentId: AgentId;
@@ -269,14 +292,23 @@ export async function startAgentRun(input: {
     const evaluation = option ? await findLatestEvaluationForVersion(db, optionId, option.documentVersion) : undefined;
     if (evaluation) runInput = { ...runInput, critique: critiqueFor(evaluation.criteria, input.agentId) };
   }
-  const run = await insertRunningRun({
-    projectId: input.projectId,
-    agentId: input.agentId,
-    optionId,
-    input: runInput,
-    teamRunId: null,
-    userId: input.userId,
-  });
+  const target = { projectId: input.projectId, agentId: input.agentId, optionId, input: runInput, teamRunId: null, userId: input.userId };
+  if (await isBriefOutOfDate(input.projectId, input.agentId)) {
+    const briefRun = await insertRunningRun({ projectId: input.projectId, agentId: 'brief', optionId: null, input: { reason: 'request_changed' }, teamRunId: null, userId: input.userId });
+    waitingForBrief.set(input.projectId, input.agentId);
+    void (async () => {
+      let run: AgentRunRow | null = null;
+      try {
+        const brief = await executeRun(briefRun.id, input.userId);
+        if (brief.status === 'done') run = await insertRunningRun(target);
+      } finally {
+        waitingForBrief.delete(input.projectId);
+      }
+      if (run) await executeRun(run.id, input.userId);
+    })().catch((error: unknown) => console.error(`agent run after brief ${briefRun.id} crashed`, error));
+    return toRunDto(briefRun);
+  }
+  const run = await insertRunningRun(target);
   void executeRun(run.id, input.userId).catch((error: unknown) => console.error(`agent run ${run.id} crashed`, error));
   return toRunDto(run);
 }
@@ -418,6 +450,8 @@ export async function startTeamRun(input: { projectId: string; team: TeamId; opt
       steps = TEAMS.fix.filter((a) => agents.has(a)).map((agentId) => ({ agentId, input: { mode: 'fix', critique: critiqueFor(evaluation.criteria, agentId) } }));
       if (steps.length === 0) throw new AppError('CONFLICT', 'Không còn tiêu chí nào agent sửa được.');
     }
+    // The design and fix teams read the brief; one written for an older request is written again first.
+    if (briefStateOf(project) === 'stale' && project.description.trim()) steps = [{ agentId: 'brief', input: { reason: 'request_changed' } }, ...steps];
   }
   const team = await insertRunningTeam(input.projectId, input.team, optionId, input.userId);
   if (input.team === 'create') {
@@ -578,7 +612,7 @@ export async function getAgentState(projectId: string): Promise<AgentState> {
   const running = runs.find((r) => r.status === 'running');
   const isActiveTeam = team && (team.status === 'running' || (team.status === 'done' && team.proposal?.patch && !team.decision) || team.status === 'failed');
   return {
-    runningAgentId: running?.agentId ?? null,
+    runningAgentId: running?.agentId ?? waitingForBrief.get(projectId) ?? null,
     latest: [...latest.values()].map(toRunDto),
     activeTeamRun: isActiveTeam && team ? toTeamDto(team) : null,
   };

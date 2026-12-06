@@ -89,6 +89,12 @@ Bốn thẻ, xếp lưới 2 × 2, cột phải là đội agent của bước n
 **Đội agent bước này:** Brief, Cutout, Research, Idea. Mỗi agent là một thẻ có trạng thái
 (Ready, Working, Done), một dòng mô tả việc hoặc kết quả, và nút Run / Run again.
 
+**Brief theo yêu cầu.** Brief ghi lại tiêu đề và mô tả nó được viết từ. Khi người dùng đổi
+một trong hai, thẻ Brief hiện dòng "Yêu cầu đã đổi. Brief tự viết lại trước agent cần nó."
+và agent tiếp theo đọc brief (một lần chấm, Run the whole team, Fix everything with AI, hay
+một agent chạy riêng) bắt đầu bằng Brief agent. Viết brief lỗi thì agent kia không chạy
+trên brief cũ.
+
 **Luồng chính:** bấm "Create with AI" → bốn agent chạy lần lượt → nút chính đổi thành
 "Open the 3 options" và dẫn sang màn 2.
 
@@ -395,7 +401,9 @@ nối khi lưu (dải báo, giữ thay đổi trong bộ nhớ và tự lưu l�
 **Việc:** quyết định có dùng thumbnail này không, dựa trên điểm, so sánh và A/B test.
 
 Bên trái là cột cố định: thumbnail đang xét, tổng điểm với nhãn Pass, Below 75 hoặc
-Simulated score, nút "Score again", các nút chọn phương án A, B, C kèm điểm, và danh sách
+Simulated score, nút "Score again", các nút chọn phương án A, B, C kèm điểm, thẻ **Brief
+in use** (cảm xúc, số từ tối đa, màu chính, thứ bắt buộc có, cùng nhãn Up to date, Out of
+date hoặc Updating…; lúc brief đang viết lại thì nhãn điểm là "Updating brief…"), và danh sách
 AI team (Critic, Text, Color, Research, Test) chỉ có chấm trạng thái. Việc của từng agent
 nằm đúng chỗ dùng: "Fix with AI" ở từng tiêu chí, "Score references" và "Score next
 sample" ở bảng tiêu chí, A/B test ở tab cuối.

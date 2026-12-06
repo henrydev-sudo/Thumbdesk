@@ -136,6 +136,7 @@ export function ResourcesPage({ bundle }: { bundle: ProjectBundle }) {
                 canRun={!isBusy && !needsInput}
                 disabledReason={needsInput ? (id === 'brief' ? 'Cần mô tả' : id === 'idea' ? 'Cần ảnh Background' : 'Cần ảnh') : undefined}
                 onRun={() => void run(id)}
+                note={id === 'brief' && bundle.project.briefState === 'stale' ? 'Yêu cầu đã đổi. Brief tự viết lại trước agent cần nó.' : undefined}
               />
             );
           })

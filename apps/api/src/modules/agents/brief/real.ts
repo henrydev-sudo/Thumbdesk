@@ -40,7 +40,7 @@ export const briefAgent = defineAgent<Record<string, unknown>, Brief, Brief>({
     return parsed.data;
   },
   async run(_input, ctx, brief) {
-    await setProjectBrief(ctx.tx, ctx.project.id, brief);
+    await setProjectBrief(ctx.tx, ctx.project, brief);
     return {
       resultNote: `Đã hiểu: ${brief.summary}`,
       output: brief,

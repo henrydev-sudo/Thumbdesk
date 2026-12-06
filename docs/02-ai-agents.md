@@ -58,6 +58,12 @@ idle → running → done
 - Tại một thời điểm, mỗi dự án chỉ có một agent chạy. Giao diện khoá các nút Run khác.
 - Lỗi: hiện lý do bằng tiếng Việt và nút chạy lại. Không tự chạy lại ngầm quá một lần.
 - Giao diện hỏi trạng thái bằng polling mỗi 1 giây (đủ dùng, không cần websocket).
+- Brief cũ: brief lưu `requestHash` (sha256 của tiêu đề và mô tả đã bỏ khoảng trắng hai đầu).
+  Khi tiêu đề hoặc mô tả đổi, dự án báo `briefState: "stale"`. Agent đọc brief (research,
+  idea, layout, text, retouch, color, critic, image) chạy riêng thì server chạy Brief agent
+  trước (input `{ reason: "request_changed" }`), trả về run của brief, rồi chạy agent kia khi
+  brief xong; brief lỗi thì dừng. Giữa hai run, `runningAgentId` vẫn là agent đang chờ, và
+  không agent nào khác chạy chen được. Đội Design và Fix thêm brief vào đầu chuỗi.
 
 ## 4. Chạy cả đội
 

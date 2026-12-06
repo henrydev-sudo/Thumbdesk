@@ -33,6 +33,7 @@ export function AgentCard({
   runLabel,
   compact,
   disabledReason,
+  note,
 }: {
   agentId: AgentId;
   run: AgentRun | undefined;
@@ -42,6 +43,8 @@ export function AgentCard({
   runLabel?: string;
   compact?: boolean;
   disabledReason?: string;
+  /** One more line under the job, such as why the agent will run again. */
+  note?: string;
 }) {
   const meta = AGENT_META[agentId];
   const { label, tone } = AGENT_STATUS[status];
@@ -61,6 +64,7 @@ export function AgentCard({
         <StatusDot tone={tone} label={label} isPulsing={status === 'working'} />
       </div>
       <p className={cn('mt-1 text-xs', status === 'failed' ? 'text-danger' : 'text-text-2', compact && 'line-clamp-2')}>{line}</p>
+      {note && status !== 'working' && <p className="mt-1 text-[11px] text-warning">{note}</p>}
       {onRun && (
         <div className="mt-2 flex items-center gap-2">
           <Button size="sm" variant="outline" onClick={onRun} disabled={!canRun || status === 'working'} title={!canRun ? disabledReason : undefined}>

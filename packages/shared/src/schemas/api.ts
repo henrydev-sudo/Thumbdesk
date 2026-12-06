@@ -75,8 +75,18 @@ export const briefSchema = z.object({
   mainColor: z.string(),
   mustHave: z.array(z.string()),
   summary: z.string(),
+  /** sha256 of the request (title and description) the brief was written from. Absent on briefs written before it was kept. */
+  requestHash: z.string().optional(),
 });
 export type Brief = z.infer<typeof briefSchema>;
+
+/**
+ * none: no brief yet. current: written from the request as it is now. stale: the title or
+ * description changed after it was written; the brief agent runs again before the next agent
+ * that reads it.
+ */
+export const BRIEF_STATES = ['none', 'current', 'stale'] as const;
+export type BriefState = (typeof BRIEF_STATES)[number];
 
 export const projectSchema = z.object({
   id,
@@ -90,6 +100,7 @@ export const projectSchema = z.object({
   /** The topic's design template the options are built on; null lets the idea agent pick one per option. */
   templateId: z.string().nullable(),
   brief: briefSchema.nullable(),
+  briefState: z.enum(BRIEF_STATES),
   selectedOptionId: z.string().nullable(),
   approvedAt: isoDate.nullable(),
   approvedBy: z.string().nullable(),

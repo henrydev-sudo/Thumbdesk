@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applyPatch, type DesignDocument, type Layer } from '@thumbdesk/shared';
-import { moveToSlotPatch, stepPatch } from './layer-order';
+import { applyPatch, type DesignDocument, type Layer } from '../schemas/design-document.js';
+import { moveToSlotPatch, stepPatch } from './layer-order.js';
 
 function layer(id: string): Layer {
   return {

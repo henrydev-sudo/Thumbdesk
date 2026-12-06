@@ -377,9 +377,9 @@ test('chat: the model picks the agent; answers about unknown or locked layers ar
       label: 'Bigger text',
       note: 'Chữ to hơn.',
       edits: [
-        { layerId: 'no-such-layer', text: 'X', fontSize: 100, fill: null, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null },
-        { layerId: locked.id, text: 'Y', fontSize: 100, fill: null, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null },
-        { layerId: text.id, text: 'Một hai ba bốn', fontSize: 9999, fill: 'blue', strokeColor: '#101010', strokeWidth: null, italic: true, x: -5000, y: null },
+        { layerId: 'no-such-layer', text: 'X', fontSize: 100, fill: null, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null, highlights: null, gradient: null },
+        { layerId: locked.id, text: 'Y', fontSize: 100, fill: null, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null, highlights: null, gradient: null },
+        { layerId: text.id, text: 'Một hai ba bốn', fontSize: 9999, fill: 'blue', strokeColor: '#101010', strokeWidth: null, italic: true, x: -5000, y: null, highlights: null, gradient: null },
       ],
     };
   });
@@ -408,7 +408,7 @@ test('chat: text the model cannot fit in the word limit fails the run instead of
   const text = option.document.layers.find((l): l is TextLayer => l.kind === 'text');
   assert.ok(text);
   answers.set('chat.route', () => ({ agentId: 'text' }));
-  answers.set('text.design', () => ({ label: 'Longer text', note: 'Chữ dài.', edits: [{ layerId: text.id, text: 'Một hai ba bốn', fontSize: null, fill: null, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null }] }));
+  answers.set('text.design', () => ({ label: 'Longer text', note: 'Chữ dài.', edits: [{ layerId: text.id, text: 'Một hai ba bốn', fontSize: null, fill: null, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null, highlights: null, gradient: null }] }));
   answers.set('text.design.shorten', () => ({ texts: ['Vẫn còn ba từ'] }));
   const started = await call<AgentRun>('POST', `/projects/${pid}/chat`, { optionId: optionA.id, message: 'Viết chữ dài hơn' });
   assert.equal(started.status, 202, JSON.stringify(started.json.error));
@@ -455,8 +455,10 @@ test('color: a background-only adjustment sits right above the background photo'
   answers.set('color.design', () => ({
     label: 'Darker background',
     note: 'Nền tối hơn để người nổi lên.',
-    adjustment: { appliesTo: 'background', brightness: -25, contrast: 10, saturation: 0, hue: 0 },
+    adjustment: { appliesTo: 'background', brightness: -25, contrast: 10, saturation: 0, hue: 0, exposure: null, vibrance: null, temperature: null, shadows: null, highlights: null, vignette: null, sharpen: null },
     textColors: [],
+    backgroundBlur: null,
+    blends: [],
   }));
   const run = await runAgent(pid, { agentId: 'color', optionId: optionA.id });
   assert.equal(run.status, 'done', run.errorMessage ?? '');
@@ -470,6 +472,84 @@ test('color: a background-only adjustment sits right above the background photo'
   assert.ok(bgIndex > 0 && adjIndex === bgIndex - 1, `adjustment at ${adjIndex}, background at ${bgIndex}`);
   assert.ok(after.layers.slice(0, adjIndex).some((l) => l.kind === 'image'), 'the person stays above the adjustment');
   assert.equal((await call('POST', `/agent-runs/${run.id}/decision`, { decision: 'discarded' })).status, 200);
+});
+
+test('docs/11 tools: text colours key words and fills with a gradient, color blurs the background and blends, layout fades, groups and clips; all kept through the API', async () => {
+  const bundle = (await call<ProjectBundle>('GET', `/projects/${pid}`)).json.data;
+  const backgroundFiles = new Set(bundle.sourceImages.filter((s) => s.layerKind === 'background').map((s) => s.fileId));
+  const keep = async (run: AgentRun) => {
+    assert.equal(run.status, 'done', run.errorMessage ?? '');
+    assert.equal((await call('POST', `/agent-runs/${run.id}/decision`, { decision: 'kept' })).status, 200);
+    return (await call<DesignOption>('GET', `/design-options/${optionA.id}`)).json.data.document;
+  };
+  let doc = (await call<DesignOption>('GET', `/design-options/${optionA.id}`)).json.data.document;
+  const text = doc.layers.find((l): l is TextLayer => l.kind === 'text' && !l.isLocked);
+  assert.ok(text);
+
+  answers.set('text.design', (request) => {
+    assert.match(request.prompt, /highlights/, 'the text agent is told about coloured words');
+    return {
+      label: 'Key word yellow',
+      note: 'Tô vàng từ khoá.',
+      edits: [{ layerId: text.id, text: 'GỈ sét', fontSize: null, fill: null, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null, highlights: [{ words: 'gỉ', fill: '#ffd400', strokeColor: null }, { words: 'not in the text', fill: '#ff0000', strokeColor: null }], gradient: { from: '#ffffff', to: '#ff8800', angle: 90 } }],
+    };
+  });
+  answers.set('text.design.shorten', () => ({ texts: ['GỈ sét'] }));
+  doc = await keep(await runAgent(pid, { agentId: 'text', optionId: optionA.id }));
+  const styled = doc.layers.find((l): l is TextLayer => l.id === text.id);
+  assert.equal(styled?.text, 'GỈ sét');
+  assert.deepEqual(styled?.styles, [{ start: 0, end: 2, fill: '#FFD400' }], 'only the words that are in the text are coloured');
+  assert.deepEqual(styled?.fillGradient, { from: '#FFFFFF', to: '#FF8800', angle: 90 });
+
+  const photo = doc.layers.find((l) => l.kind === 'image' && !l.isLocked && !backgroundFiles.has(l.fileId));
+  assert.ok(photo);
+  answers.set('color.design', () => ({
+    label: 'Soft background',
+    note: 'Nền mờ, người nổi.',
+    adjustment: { appliesTo: 'background', brightness: 0, contrast: 5, saturation: 0, hue: 0, exposure: 10, vibrance: 20, temperature: 999, shadows: null, highlights: null, vignette: 30, sharpen: null },
+    backgroundBlur: 10,
+    blends: [{ layerId: photo.id, blendMode: 'screen' }, { layerId: photo.id, blendMode: 'not-a-mode' }],
+    textColors: [],
+  }));
+  doc = await keep(await runAgent(pid, { agentId: 'color', optionId: optionA.id }));
+  const bgIndex = doc.layers.findIndex((l) => l.kind === 'image' && backgroundFiles.has(l.fileId));
+  const blur = doc.layers[bgIndex - 1];
+  assert.ok(blur?.kind === 'adjustment' && blur.blur === 10, 'the blur sits right above the background photo');
+  const light = doc.layers.find((l) => l.kind === 'adjustment' && l.id !== blur.id);
+  assert.ok(light?.kind === 'adjustment');
+  assert.equal(light.temperature, 100, 'clamped');
+  assert.equal(light.vibrance, 20);
+  assert.equal(light.shadows, undefined, 'null leaves it alone');
+  const blended = doc.layers.find((l) => l.id === photo.id);
+  assert.equal(blended?.kind === 'image' ? blended.blendMode : null, 'screen', 'a made-up mode is ignored');
+
+  const above = doc.layers[doc.layers.findIndex((l) => l.id === text.id) - 1];
+  answers.set('layout', () => ({
+    label: 'Melt and group',
+    note: 'Hoà ảnh vào nền.',
+    moves: [],
+    addPhotos: [],
+    fades: [{ layerId: photo.id, side: 'bottom', size: 0.25 }, { layerId: 'no-such-layer', side: 'top', size: 0.3 }],
+    groups: [{ name: 'Title', layerIds: [text.id, photo.id] }],
+    clips: [{ layerId: above?.id ?? 'none', isClipped: true }, { layerId: photo.id, isClipped: true }],
+  }));
+  const layoutRun = await runAgent(pid, { agentId: 'layout', optionId: optionA.id });
+  doc = await keep(layoutRun);
+  const faded = doc.layers.find((l) => l.id === photo.id);
+  assert.deepEqual(faded && 'fades' in faded ? faded.fades : null, [shared.fadePreset('bottom', 0.25)]);
+  assert.equal(doc.groups?.[0]?.name, 'Title');
+  const members = doc.layers.filter((l) => l.groupId === doc.groups?.[0]?.id).map((l) => l.id);
+  assert.deepEqual(new Set(members), new Set([text.id, photo.id]));
+  const at = doc.layers.findIndex((l) => l.id === members[0]);
+  assert.equal(doc.layers[at + 1]?.id, members[1], 'the layers of the group sit together');
+  // Undo is a plain user patch: the group comes off again with the layers.
+  const ungroup = shared.ungroupPatch(doc, doc.groups?.[0]?.id ?? '');
+  const version = (await call<DesignOption>('GET', `/design-options/${optionA.id}`)).json.data.documentVersion;
+  const res = await call('POST', `/design-options/${optionA.id}/patches`, { baseVersion: version, patch: ungroup, summary: 'Ungrouped Title' });
+  assert.ok(res.status < 300, JSON.stringify(res.json.error));
+  const final = (await call<DesignOption>('GET', `/design-options/${optionA.id}`)).json.data.document;
+  assert.equal(final.groups, undefined);
+  assert.ok(final.layers.every((l) => !l.groupId));
 });
 
 test('image: draws a new picture as one image layer; an object is cut out; keeping it records the agent and the approver', async () => {
@@ -579,7 +659,7 @@ test('chat: asking for something one of the user\'s photos shows places that pho
   });
   answers.set('layout', (request) => {
     assert.match(request.prompt, new RegExp(`photoId ${graphic.json.data.id}: graphic`));
-    return { label: 'Add card terminal', note: 'Đặt ảnh máy quẹt thẻ của bạn.', moves: [], addPhotos: [{ photoId: graphic.json.data.id, x: 60, y: 330, width: 300 }, { photoId: 'not-a-photo', x: 0, y: 0, width: 100 }] };
+    return { label: 'Add card terminal', note: 'Đặt ảnh máy quẹt thẻ của bạn.', moves: [], addPhotos: [{ photoId: graphic.json.data.id, x: 60, y: 330, width: 300 }, { photoId: 'not-a-photo', x: 0, y: 0, width: 100 }], fades: [], groups: [], clips: [] };
   });
   const started = await call<AgentRun>('POST', `/projects/${pid}/chat`, { optionId: optionA.id, message: 'Thêm máy quẹt thẻ terminal ở góc trái' });
   assert.equal(started.status, 202, JSON.stringify(started.json.error));
@@ -646,7 +726,7 @@ test('a run fails when the design changed while the model was thinking', async (
   answers.set('text.design', async () => {
     isAsked = true;
     await gate;
-    return { label: 'New words', note: 'Chữ mới.', edits: [{ layerId: text.id, text: 'Chữ mới', fontSize: null, fill: null, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null }] };
+    return { label: 'New words', note: 'Chữ mới.', edits: [{ layerId: text.id, text: 'Chữ mới', fontSize: null, fill: null, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null, highlights: null, gradient: null }] };
   });
   const started = await call<AgentRun>('POST', `/projects/${pid}/agent-runs`, { agentId: 'text', optionId: optionA.id });
   assert.equal(started.status, 202);
@@ -730,9 +810,9 @@ test('fix team: each weak criterion goes to the agent that can fix it, with what
   const option = (await call<DesignOption>('GET', `/design-options/${optionA.id}`)).json.data;
   const text = option.document.layers.find((l): l is TextLayer => l.kind === 'text');
   assert.ok(text);
-  answers.set('layout', () => ({ label: 'Text off the face', note: 'Đưa chữ ra khỏi mặt.', moves: [{ layerId: text.id, x: 40, y: 40, scaleFactor: 1 }], addPhotos: [] }));
+  answers.set('layout', () => ({ label: 'Text off the face', note: 'Đưa chữ ra khỏi mặt.', moves: [{ layerId: text.id, x: 40, y: 40, scaleFactor: 1 }], addPhotos: [], fades: [], groups: [], clips: [] }));
   answers.set('retouch', () => ({ hasFace: false, face: { left: 0, top: 0, width: 0.1, height: 0.1 }, askedFaceShare: null, note: '' }));
-  answers.set('color.fix', () => ({ label: 'Subject pops', note: 'Nền tối hơn.', adjustment: { appliesTo: 'background', brightness: -20, contrast: 0, saturation: 0, hue: 0 }, textColors: [] }));
+  answers.set('color.fix', () => ({ label: 'Subject pops', note: 'Nền tối hơn.', adjustment: { appliesTo: 'background', brightness: -20, contrast: 0, saturation: 0, hue: 0, exposure: null, vibrance: null, temperature: null, shadows: null, highlights: null, vignette: null, sharpen: null }, textColors: [], backgroundBlur: null, blends: [] }));
   answers.delete('text.fix');
   requests.length = 0;
 
@@ -805,8 +885,8 @@ test('flexible criteria: a topic drops, adds and writes its own criteria; the cr
   assert.equal((await runAgent(pid, { agentId: 'critic', optionId: optionA.id, input: { mode: 'score' } })).status, 'done');
 
   // Fix team: the custom criterion goes to color, the added ready-made one to layout.
-  answers.set('layout', () => ({ label: 'Car bigger', note: 'Xe to hơn.', moves: [], addPhotos: [] }));
-  answers.set('color.fix', () => ({ label: 'Rust pops', note: 'Gỉ rõ hơn.', adjustment: { appliesTo: 'background', brightness: 0, contrast: 15, saturation: 10, hue: 0 }, textColors: [] }));
+  answers.set('layout', () => ({ label: 'Car bigger', note: 'Xe to hơn.', moves: [], addPhotos: [], fades: [], groups: [], clips: [] }));
+  answers.set('color.fix', () => ({ label: 'Rust pops', note: 'Gỉ rõ hơn.', adjustment: { appliesTo: 'background', brightness: 0, contrast: 15, saturation: 10, hue: 0, exposure: null, vibrance: null, temperature: null, shadows: null, highlights: null, vignette: null, sharpen: null }, textColors: [], backgroundBlur: null, blends: [] }));
   requests.length = 0;
   const started = await call<import('@thumbdesk/shared').TeamRun>('POST', `/projects/${pid}/team-runs`, { team: 'fix', optionId: optionA.id });
   assert.equal(started.status, 202, JSON.stringify(started.json.error));

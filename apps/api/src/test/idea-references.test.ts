@@ -256,7 +256,7 @@ test('Research agent scores the standard of a reference: 8 criteria with a note 
   const scoring = requests.find((r) => r.purpose === 'critic.score');
   assert.ok(scoring?.prompt.includes('Mẫu làm tốt phone_readable'), 'the critic reads the standard of the reference');
   assert.ok(scoring?.images?.some((i) => i.caption.includes('the bar to reach')), 'and looks at the reference');
-  answers.set('color.design', () => ({ label: 'x', note: 'x', adjustment: null, textColors: [] }));
+  answers.set('color.design', () => ({ label: 'x', note: 'x', adjustment: null, textColors: [], backgroundBlur: null, blends: [] }));
   requests.length = 0;
   await runAgent(pid, { agentId: 'color', optionId });
   assert.ok(!requests.find((r) => r.purpose === 'color.design')?.images?.some((i) => i.caption.includes('the bar to reach')), 'the color agent does not see it');

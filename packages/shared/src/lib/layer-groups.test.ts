@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applyPatch, type DesignDocument, type Layer } from '@thumbdesk/shared';
-import { dropPatch, groupPatch, leaveGroupPatch, nextGroupName, selectionFor, ungroupPatch, withEmptyGroupsRemoved } from './layer-groups';
+import { applyPatch, type DesignDocument, type Layer } from '../schemas/design-document.js';
+import { dropPatch, groupPatch, leaveGroupPatch, nextGroupName, selectionFor, ungroupPatch, withEmptyGroupsRemoved } from './layer-groups.js';
 
 function layer(id: string, groupId?: string): Layer {
   return {

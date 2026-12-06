@@ -1,4 +1,4 @@
-import { BLEND_LABELS, EFFECT_LABELS, isPixelLayer, provenanceLabel, provenanceTone, type DesignDocument, type DocumentPatch, type Layer, type ProvenanceContext } from '@thumbdesk/shared';
+import { BLEND_LABELS, dropPatch, EFFECT_LABELS, groupMembers, groupPatch, isPixelLayer, leaveGroupPatch, stepPatch, ungroupPatch, provenanceLabel, provenanceTone, type DesignDocument, type DocumentPatch, type Layer, type ProvenanceContext } from '@thumbdesk/shared';
 import {
   ArrowDownToLine,
   ArrowUpToLine,
@@ -32,8 +32,6 @@ import { cn } from '@/lib/cn';
 import { Dot } from '@/components/ui/status';
 import { TONE } from '@/components/provenance';
 import { LayerMenu, type LayerMenuItem } from './layer-menu';
-import { dropPatch, groupMembers, groupPatch, leaveGroupPatch, ungroupPatch } from './layer-groups';
-import { stepPatch } from './layer-order';
 import { LayerThumb } from './layer-thumb';
 
 function KindIcon({ layer }: { layer: Layer }) {

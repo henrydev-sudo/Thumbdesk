@@ -1,4 +1,5 @@
 import {
+  ADJUSTMENT_EXTRA_KEYS,
   AGENT_META,
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
@@ -6,6 +7,7 @@ import {
   describeChannelIdentity,
   describeGuide,
   describeLayout,
+  fadePresetOf,
   type Benchmark,
   type DesignDocument,
   type Layer,
@@ -53,6 +55,7 @@ function bounds(layer: Layer, ctx: AgentContext): { left: number; top: number; w
 
 /** The layer list as plain data, top layer first. Rotation is ignored in the bounds. */
 export function describeLayers(doc: DesignDocument, ctx: AgentContext): string {
+  const groupNames = new Map((doc.groups ?? []).map((g) => [g.id, g.name]));
   const rows = doc.layers.map((layer) => {
     const base = {
       id: layer.id,
@@ -64,15 +67,22 @@ export function describeLayers(doc: DesignDocument, ctx: AgentContext): string {
       madeBy: layer.provenance.origin,
       box: bounds(layer, ctx),
       rotation: layer.transform.rotation,
+      ...(layer.groupId ? { group: groupNames.get(layer.groupId) ?? layer.groupId } : {}),
+      ...('blendMode' in layer && layer.blendMode && layer.blendMode !== 'normal' ? { blendMode: layer.blendMode } : {}),
+      ...('isClipped' in layer && layer.isClipped ? { clippedToLayerBelow: true } : {}),
+      ...('fades' in layer && layer.fades?.length ? { fades: layer.fades.map((f) => { const p = fadePresetOf(f); return p ? `${p.preset} ${Math.round(p.size * 100)}%` : f.kind; }) } : {}),
     };
     if (layer.kind === 'text') {
-      return { ...base, text: layer.text, fontFamily: layer.fontFamily, fontSize: layer.fontSize, scale: layer.transform.scaleY, fill: layer.fill, strokeColor: layer.strokeColor, strokeWidth: layer.strokeWidth, align: layer.align ?? 'left', hasHandErasedParts: Boolean(layer.cuts?.length) };
+      return { ...base, text: layer.text, fontFamily: layer.fontFamily, fontSize: layer.fontSize, scale: layer.transform.scaleY, fill: layer.fill, strokeColor: layer.strokeColor, strokeWidth: layer.strokeWidth, align: layer.align ?? 'left', hasHandErasedParts: Boolean(layer.cuts?.length),
+        ...(layer.fillGradient ? { fillGradient: layer.fillGradient } : {}),
+        ...(layer.styles?.length ? { colouredWords: layer.styles.map((st) => ({ words: layer.text.slice(st.start, st.end), ...(st.fill ? { fill: st.fill } : {}), ...(st.strokeColor ? { strokeColor: st.strokeColor } : {}) })) } : {}) };
     }
     if (layer.kind === 'adjustment') {
-      return { ...base, brightness: layer.brightness, contrast: layer.contrast, saturation: layer.saturation, hue: layer.hue, onlyInBox: Boolean(layer.region) };
+      const extras = Object.fromEntries(ADJUSTMENT_EXTRA_KEYS.flatMap((k) => (layer[k] ? [[k, layer[k]]] : [])));
+      return { ...base, brightness: layer.brightness, contrast: layer.contrast, saturation: layer.saturation, hue: layer.hue, ...extras, onlyInBox: Boolean(layer.region) };
     }
     if (layer.kind === 'shape') {
-      return { ...base, shape: layer.shape, fill: layer.isFilled ? layer.fill : null, strokeColor: layer.strokeWidth > 0 ? layer.strokeColor : null, strokeWidth: layer.strokeWidth, hasHandErasedParts: Boolean(layer.cuts?.length) };
+      return { ...base, shape: layer.shape, fill: layer.isFilled ? layer.fill : null, strokeColor: layer.strokeWidth > 0 ? layer.strokeColor : null, strokeWidth: layer.strokeWidth, ...(layer.fillGradient ? { fillGradient: layer.fillGradient } : {}), hasHandErasedParts: Boolean(layer.cuts?.length) };
     }
     if (layer.kind === 'image') return { ...base, scale: layer.transform.scaleX, isCutOut: Boolean(layer.maskFileId), hasHandErasedParts: Boolean(layer.cuts?.length), hasHandRetouchedParts: Boolean(layer.smooths?.length || layer.clones?.length), hasMergedHandEdits: Boolean(layer.editedFileId) };
     if (layer.kind === 'paint') return { ...base, note: 'freehand brush drawing by the user' };

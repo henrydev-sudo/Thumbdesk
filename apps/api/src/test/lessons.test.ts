@@ -51,7 +51,7 @@ providers.setProvidersForTests({
       }
       if (request.purpose === 'text.design') {
         const layerId = /"id": "([^"]+)",\s*"kind": "text"/.exec(request.prompt)?.[1] ?? '';
-        return request.schema.parse({ label: 'Bigger text', note: 'Chữ lớn hơn để đọc được trên điện thoại.', edits: [{ layerId, text: null, fontSize: 150, fill: nextTextFill, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null }] });
+        return request.schema.parse({ label: 'Bigger text', note: 'Chữ lớn hơn để đọc được trên điện thoại.', edits: [{ layerId, text: null, fontSize: 150, fill: nextTextFill, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null, highlights: null, gradient: null }] });
       }
       if (request.purpose === 'coach') return request.schema.parse(coachAnswer);
       if (request.purpose === 'critic.score') return request.schema.parse(withMustHaves(request, { criteria: shared.RUBRIC_V1.map((c) => ({ id: c.id, score: 1, reason: 'x' })) }));

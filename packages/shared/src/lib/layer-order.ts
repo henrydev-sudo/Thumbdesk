@@ -1,4 +1,4 @@
-import { applyPatch, type DesignDocument, type DocumentPatch } from '@thumbdesk/shared';
+import { applyPatch, type DesignDocument, type DocumentPatch } from '../schemas/design-document.js';
 
 /**
  * The patch that moves `ids` (kept in their current top-to-bottom order) so they sit

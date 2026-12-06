@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import * as z4 from 'zod/v4';
-import type { DocumentPatch, LayerChanges } from '@thumbdesk/shared';
+import { normalizeTextStyles, phraseStyles, shiftTextStyles, type DocumentPatch, type LayerChanges } from '@thumbdesk/shared';
 import { AgentFailure, defineAgent } from '../agent-types.js';
 import { getTextProvider } from '../providers/index.js';
 import { agentLabel, criticNotes, describeLayers, describeProject, designImages, userRequest } from '../shared/agent-inputs.js';
@@ -24,6 +24,10 @@ const answerSchema = z4.object({
       italic: z4.boolean().nullable(),
       x: z4.number().nullable(),
       y: z4.number().nullable(),
+      /** Words to colour on their own (a key word in yellow); null keeps the current ones, [] removes them. */
+      highlights: z4.array(z4.object({ words: z4.string(), fill: z4.string().nullable(), strokeColor: z4.string().nullable() })).nullable(),
+      /** A two-colour gradient on the letters; null keeps the current fill, "none" in from removes the gradient. */
+      gradient: z4.object({ from: z4.string(), to: z4.string(), angle: z4.number() }).nullable(),
     }),
   ),
 });
@@ -53,7 +57,8 @@ export const textAgent = defineAgent<z.infer<typeof inputSchema>, Record<string,
       system: systemPrompt('text'),
       images,
       prompt: `${project}\n\nLayers:\n${describeLayers(doc, ctx)}\n\n${task}
-Rules: change only unlocked text layers, by id; at most ${maxWords} words per layer, as a complete phrase (it is never shortened for you); italic true for slanted letters, false for upright; font size 40 to 300; colours as #RRGGBB; x and y are the layer's top-left corner; use null for anything you keep. Text is in the language of the video title. label: 2 to 5 English words saying what changed. note: one sentence in Vietnamese.${criticNotes(input)}${userRequest(input)}`,
+Rules: change only unlocked text layers, by id; at most ${maxWords} words per layer, as a complete phrase (it is never shortened for you); italic true for slanted letters, false for upright; font size 40 to 300; colours as #RRGGBB; x and y are the layer's top-left corner; use null for anything you keep.
+Tools beyond plain colour: "highlights" colours a few words of the layer on their own, e.g. the one key word in yellow while the rest stays white ("words" must appear in the final text; null keeps the current coloured words, an empty list removes them). "gradient" fills the letters with two colours (angle 90 runs top to bottom; from "none" removes a gradient). Use them when they make the key idea pop, not on every layer. Text is in the language of the video title. label: 2 to 5 English words saying what changed. note: one sentence in Vietnamese.${criticNotes(input)}${userRequest(input)}`,
       schema: answerSchema,
       effort: 'medium',
     });
@@ -79,6 +84,28 @@ Rules: change only unlocked text layers, by id; at most ${maxWords} words per la
       if (stroke) changes.strokeColor = stroke;
       if (edit.italic !== null && edit.italic !== (layer.italic === true)) changes.italic = edit.italic;
       if (edit.strokeWidth !== null) changes.strokeWidth = Math.round(clamp(edit.strokeWidth, 0, 40));
+      // Coloured words: new ones on the final text, or the old ones moved with the edited text.
+      const finalText = changes.text ?? layer.text;
+      if (edit.highlights) {
+        const styles = normalizeTextStyles(
+          finalText,
+          edit.highlights.flatMap((h) => {
+            const fill = hexOrUndefined(h.fill);
+            const strokeColor = hexOrUndefined(h.strokeColor);
+            return phraseStyles(finalText, h.words, { ...(fill ? { fill } : {}), ...(strokeColor ? { strokeColor } : {}) });
+          }),
+        );
+        if (styles.length > 0 || layer.styles?.length) changes.styles = styles;
+      } else if (changes.text && layer.styles?.length) {
+        changes.styles = shiftTextStyles(layer.text, changes.text, layer.styles);
+      }
+      if (edit.gradient) {
+        const from = hexOrUndefined(edit.gradient.from);
+        const to = hexOrUndefined(edit.gradient.to);
+        if (edit.gradient.from.trim().toLowerCase() === 'none') {
+          if (layer.fillGradient) changes.fillGradient = null;
+        } else if (from && to) changes.fillGradient = { from, to, angle: Math.round(clamp(edit.gradient.angle, -360, 360)) };
+      }
       if (edit.x !== null || edit.y !== null) {
         changes.transform = { ...layer.transform, x: edit.x !== null ? clampX(edit.x) : layer.transform.x, y: edit.y !== null ? clampY(edit.y) : layer.transform.y };
       }

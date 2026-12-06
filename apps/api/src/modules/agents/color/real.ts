@@ -1,10 +1,10 @@
 import { z } from 'zod';
 import * as z4 from 'zod/v4';
-import { uuidv7, type DocumentPatch, type Layer, type SourceImage } from '@thumbdesk/shared';
+import { applyPatch, BLEND_MODES, isPixelLayer, uuidv7, type BlendMode, type DesignDocument, type DocumentPatch, type Layer, type SourceImage } from '@thumbdesk/shared';
 import { AgentFailure, defineAgent } from '../agent-types.js';
 import { getTextProvider } from '../providers/index.js';
 import { criticNotes, agentLabel, benchmarkImages, describeLayers, describeProject, designImages, userRequest } from '../shared/agent-inputs.js';
-import { adjustment } from '../shared/design-helpers.js';
+import { adjustment, backgroundBlur } from '../shared/design-helpers.js';
 import { clamp, editableLayer, hexOrUndefined } from '../shared/patch-guards.js';
 import { systemPrompt } from '../system-prompts.js';
 
@@ -21,8 +21,18 @@ const answerSchema = z4.object({
       contrast: z4.number(),
       saturation: z4.number(),
       hue: z4.number(),
+      exposure: z4.number().nullable(),
+      vibrance: z4.number().nullable(),
+      temperature: z4.number().nullable(),
+      shadows: z4.number().nullable(),
+      highlights: z4.number().nullable(),
+      vignette: z4.number().nullable(),
+      sharpen: z4.number().nullable(),
     })
     .nullable(),
+  /** Blur of the background photo only, 0 to 40; null keeps it, 0 removes it. */
+  backgroundBlur: z4.number().nullable(),
+  blends: z4.array(z4.object({ layerId: z4.string(), blendMode: z4.string() })),
   textColors: z4.array(z4.object({ layerId: z4.string(), fill: z4.string().nullable(), strokeColor: z4.string().nullable() })),
 });
 
@@ -46,6 +56,44 @@ function adjustmentIndex(layers: Layer[], appliesTo: 'background' | 'under_text'
   return lastText + 1;
 }
 
+/**
+ * Adds, changes or removes the blur-only adjustment right above the background photo, so only
+ * the background goes soft. Positions are worked out on the design after the earlier ops.
+ */
+function addBackgroundBlur(doc: DesignDocument, patch: DocumentPatch, blur: number, sources: SourceImage[]): void {
+  const existing = backgroundBlur(doc);
+  if (existing) {
+    if (existing.isLocked || ((existing.blur ?? 0) === blur && existing.isVisible)) return;
+    patch.push(blur > 0 ? { op: 'updateLayer', layerId: existing.id, changes: { blur, isVisible: true } } : { op: 'updateLayer', layerId: existing.id, changes: { isVisible: false } });
+    return;
+  }
+  if (blur === 0) return;
+  const working = applyPatch(doc, patch);
+  const backgroundFiles = new Set(sources.filter((s) => s.layerKind === 'background').map((s) => s.fileId));
+  const index = working.layers.findIndex((l) => l.kind === 'image' && backgroundFiles.has(l.fileId));
+  // Without a known background photo a blur would soften the person too.
+  if (index < 0) return;
+  patch.push({
+    op: 'addLayer',
+    index,
+    layer: {
+      id: uuidv7(),
+      kind: 'adjustment',
+      name: 'Adjustment · background blur',
+      isVisible: true,
+      isLocked: false,
+      opacity: 1,
+      transform: { x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0 },
+      provenance: { origin: 'agent', agentId: 'color' },
+      brightness: 0,
+      contrast: 0,
+      saturation: 0,
+      hue: 0,
+      blur,
+    },
+  });
+}
+
 /** Real color agent: tunes the "light and color" adjustment layer and text colours. */
 export const colorAgent = defineAgent<z.infer<typeof inputSchema>, Record<string, never>, Prepared>({
   id: 'color',
@@ -66,17 +114,33 @@ export const colorAgent = defineAgent<z.infer<typeof inputSchema>, Record<string
       system: systemPrompt('color'),
       images: [...images, ...benchmarks],
       prompt: `${await describeProject(ctx, 'color')}\n\nLayers:\n${describeLayers(doc, ctx)}\n\n${task}
-The adjustment layer applies to everything under it. appliesTo: "background" puts it right above the background photo, so only the background changes and the person and props keep their light; "under_text" puts it under the text, so the whole picture changes. Brightness, contrast and saturation from -100 to 100, hue rotation from -180 to 180 degrees; null means do not touch it. Small values (under 30) usually look best. Text colours as #RRGGBB, null to keep. label: 2 to 5 English words. note: one sentence in Vietnamese.${criticNotes(input)}${userRequest(input)}`,
+The adjustment layer applies to everything under it. appliesTo: "background" puts it right above the background photo, so only the background changes and the person and props keep their light; "under_text" puts it under the text, so the whole picture changes. Brightness, contrast and saturation from -100 to 100, hue rotation from -180 to 180 degrees. Also: exposure, vibrance (saturation that spares skin), temperature (positive warm, negative cool), shadows (lift or deepen dark parts), highlights (from -100 to 100 each), vignette (darker edges, 0 to 100) and sharpen (0 to 100); null means do not touch it. Small values (under 30) usually look best.
+backgroundBlur (0 to 40) softens only the background photo, so the person stands out like a shallow-focus photo; 6 to 14 is usually enough; 0 removes it; null keeps it.
+blends: optional blend modes for photo, shape, drawing or text layers by id (${BLEND_MODES.join(', ')}), e.g. "screen" for a light or fire overlay photo, "multiply" for a dark texture, "overlay" for a colour wash; normal puts a layer back. Use them only when a layer is such an overlay. Text colours as #RRGGBB, null to keep. label: 2 to 5 English words. note: one sentence in Vietnamese.${criticNotes(input)}${userRequest(input)}`,
       schema: answerSchema,
       effort: 'medium',
     });
     const patch: DocumentPatch = [];
     if (answer.adjustment) {
+      const a = answer.adjustment;
+      const extra = (v: number | null | undefined, min: number, max: number) => (typeof v === 'number' ? Math.round(clamp(v, min, max)) : undefined);
+      const extras = Object.fromEntries(
+        Object.entries({
+          exposure: extra(a.exposure, -100, 100),
+          vibrance: extra(a.vibrance, -100, 100),
+          temperature: extra(a.temperature, -100, 100),
+          shadows: extra(a.shadows, -100, 100),
+          highlights: extra(a.highlights, -100, 100),
+          vignette: extra(a.vignette, 0, 100),
+          sharpen: extra(a.sharpen, 0, 100),
+        }).filter(([, v]) => v !== undefined),
+      );
       const values = {
-        brightness: Math.round(clamp(answer.adjustment.brightness, -100, 100)),
-        contrast: Math.round(clamp(answer.adjustment.contrast, -100, 100)),
-        saturation: Math.round(clamp(answer.adjustment.saturation, -100, 100)),
-        hue: Math.round(clamp(answer.adjustment.hue, -180, 180)),
+        brightness: Math.round(clamp(a.brightness, -100, 100)),
+        contrast: Math.round(clamp(a.contrast, -100, 100)),
+        saturation: Math.round(clamp(a.saturation, -100, 100)),
+        hue: Math.round(clamp(a.hue, -180, 180)),
+        ...extras,
       };
       const existing = adjustment(doc);
       const { appliesTo } = answer.adjustment;
@@ -101,6 +165,14 @@ The adjustment layer applies to everything under it. appliesTo: "background" put
             ...values,
           },
         });
+      }
+    }
+    if (typeof answer.backgroundBlur === 'number') addBackgroundBlur(doc, patch, Math.round(clamp(answer.backgroundBlur, 0, 40)), ctx.sourceImages);
+    for (const b of answer.blends ?? []) {
+      const layer = doc.layers.find((l) => l.id === b.layerId && !l.isLocked);
+      const mode = (BLEND_MODES as readonly string[]).includes(b.blendMode) ? (b.blendMode as BlendMode) : undefined;
+      if (layer && mode && isPixelLayer(layer) && ('blendMode' in layer ? (layer.blendMode ?? 'normal') : 'normal') !== mode) {
+        patch.push({ op: 'updateLayer', layerId: layer.id, changes: { blendMode: mode } });
       }
     }
     for (const c of answer.textColors) {

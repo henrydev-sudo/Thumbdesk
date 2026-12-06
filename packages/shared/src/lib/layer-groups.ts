@@ -1,5 +1,6 @@
-import { applyPatch, MAX_LAYER_GROUPS, uuidv7, type DesignDocument, type DocumentPatch, type Layer, type LayerGroup, type PatchOp } from '@thumbdesk/shared';
-import { moveToSlotPatch } from './layer-order';
+import { applyPatch, MAX_LAYER_GROUPS, type DesignDocument, type DocumentPatch, type Layer, type LayerGroup, type PatchOp } from '../schemas/design-document.js';
+import { uuidv7 } from './ids.js';
+import { moveToSlotPatch } from './layer-order.js';
 
 /**
  * Groups the user makes in the Layers panel (docs/11). A group is a name plus the layers that

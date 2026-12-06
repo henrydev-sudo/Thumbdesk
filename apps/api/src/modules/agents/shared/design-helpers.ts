@@ -57,8 +57,18 @@ export function mainText(doc: DesignDocument): TextLayer | undefined {
 }
 
 /** The whole-canvas light and colour layer. Adjustments the user limited to one area are not it. */
+/** The whole-picture "light and color" adjustment; not a blur-only layer (see backgroundBlur). */
 export function adjustment(doc: DesignDocument): AdjustmentLayer | undefined {
-  return doc.layers.find((l): l is AdjustmentLayer => l.kind === 'adjustment' && !l.region);
+  return doc.layers.find((l): l is AdjustmentLayer => l.kind === 'adjustment' && !l.region && !isBlurOnly(l));
+}
+
+/** An adjustment that only blurs what is under it: the soft background behind the person. */
+export function isBlurOnly(l: AdjustmentLayer): boolean {
+  return (l.blur ?? 0) > 0 && l.brightness === 0 && l.contrast === 0 && l.saturation === 0 && l.hue === 0;
+}
+
+export function backgroundBlur(doc: DesignDocument): AdjustmentLayer | undefined {
+  return doc.layers.find((l): l is AdjustmentLayer => l.kind === 'adjustment' && !l.region && isBlurOnly(l));
 }
 
 export function characterLayer(doc: DesignDocument): ImageLayer | undefined {

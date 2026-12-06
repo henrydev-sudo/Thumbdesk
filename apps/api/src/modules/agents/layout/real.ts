@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import * as z4 from 'zod/v4';
-import type { DocumentPatch, Layer, SourceImage } from '@thumbdesk/shared';
+import { applyPatch, FADE_PRESETS, fadePreset, groupPatch, isPixelLayer, uuidv7, type DesignDocument, type DocumentPatch, type FadePreset, type Layer, type SourceImage } from '@thumbdesk/shared';
 import { AgentFailure, defineAgent } from '../agent-types.js';
 import { getTextProvider } from '../providers/index.js';
 import { agentLabel, criticNotes, describeLayers, describeProject, designImages, userRequest } from '../shared/agent-inputs.js';
@@ -13,6 +13,12 @@ const answerSchema = z4.object({
   note: z4.string(),
   moves: z4.array(z4.object({ layerId: z4.string(), x: z4.number(), y: z4.number(), scaleFactor: z4.number() })),
   addPhotos: z4.array(z4.object({ photoId: z4.string(), x: z4.number(), y: z4.number(), width: z4.number() })),
+  /** Soft edges: the layer melts away towards one side ("none" removes its fades). */
+  fades: z4.array(z4.object({ layerId: z4.string(), side: z4.string(), size: z4.number() })),
+  /** Layers that belong together, listed as one named group in the Layers panel. */
+  groups: z4.array(z4.object({ name: z4.string(), layerIds: z4.array(z4.string()) })),
+  /** Show a layer only inside the layer right under it (a photo inside big text), or release it. */
+  clips: z4.array(z4.object({ layerId: z4.string(), isClipped: z4.boolean() })),
 });
 
 /** Layer name prefix for a photo the agent places, by its zone. */
@@ -24,6 +30,35 @@ function fileIdsIn(layers: Layer[]): string[] {
 }
 
 type Prepared = { label: string; note: string; patch: DocumentPatch | null };
+
+/** Fades, groups and clipping from the answer, checked against the design after the moves. */
+function addLookOps(doc: DesignDocument, patch: DocumentPatch, answer: Pick<z4.infer<typeof answerSchema>, 'fades' | 'groups' | 'clips'>): void {
+  const editable = (id: string) => doc.layers.find((l) => l.id === id && !l.isLocked && isPixelLayer(l));
+  const fades = new Map<string, ReturnType<typeof fadePreset>[]>();
+  for (const f of answer.fades ?? []) {
+    const layer = editable(f.layerId);
+    if (!layer) continue;
+    if (f.side === 'none') fades.set(layer.id, []);
+    else if ((FADE_PRESETS as readonly string[]).includes(f.side)) fades.set(layer.id, [...(fades.get(layer.id) ?? []), fadePreset(f.side as FadePreset, clamp(f.size, 0.1, 0.8))].slice(0, 4));
+  }
+  for (const [layerId, list] of fades) patch.push({ op: 'updateLayer', layerId, changes: { fades: list } });
+  let working = applyPatch(doc, patch);
+  for (const c of answer.clips ?? []) {
+    const layer = working.layers.find((l) => l.id === c.layerId && !l.isLocked && isPixelLayer(l));
+    const below = layer ? working.layers[working.layers.indexOf(layer) + 1] : undefined;
+    if (!layer || ('isClipped' in layer && Boolean(layer.isClipped) === c.isClipped)) continue;
+    if (c.isClipped && (!below || !isPixelLayer(below))) continue;
+    patch.push({ op: 'updateLayer', layerId: layer.id, changes: { isClipped: c.isClipped } });
+  }
+  working = applyPatch(doc, patch);
+  for (const g of answer.groups ?? []) {
+    const ids = g.layerIds.filter((id) => working.layers.some((l) => l.id === id && !l.isLocked));
+    const ops = ids.length >= 2 ? groupPatch(working, ids, { id: uuidv7(), name: g.name.trim().slice(0, 120) || 'Group' }) : null;
+    if (!ops) continue;
+    patch.push(...ops);
+    working = applyPatch(working, ops);
+  }
+}
 
 /**
  * Real layout agent: moves and resizes unlocked image and text layers, and places the user's
@@ -52,7 +87,11 @@ export const layoutAgent = defineAgent<Record<string, unknown>, Record<string, n
       system: systemPrompt('layout'),
       images,
       prompt: `${await describeProject(ctx, 'layout')}\n\nLayers:\n${describeLayers(doc, ctx)}\n\nPropose a stronger layout: one clear focal point, the face big, text not covering the face, nothing important in the bottom-right corner (YouTube puts the duration label there).
-For each layer you move, give its new top-left x and y and a scaleFactor (1 keeps the size, 0.5 to 2). Only unlocked image and text layers. When the user asks for a size ("45% of the height", "twice as big"), work the scaleFactor out from the layer's size and keep to it. label: 2 to 5 English words. note: one sentence in Vietnamese.${photos}${criticNotes(input)}${userRequest(input)}`,
+For each layer you move, give its new top-left x and y and a scaleFactor (1 keeps the size, 0.5 to 2). Only unlocked image and text layers.
+Further tools, each optional (empty list when not needed):
+- fades: a photo's hard edge melts into the background. side is one of ${FADE_PRESETS.join(', ')} or none; size is the share of the layer that fades, 0.1 to 0.8. Typical: a person cut off at the bottom edge gets side "bottom", size 0.25.
+- groups: name a set of layers that belong together (the person and the glow behind them, a text and its badge) so the user can move them as one. At least two unlocked layers per group.
+- clips: isClipped true shows a photo or shape only inside the layer right under it, e.g. a texture photo right above big text fills the letters. Only when that layer is right under it. When the user asks for a size ("45% of the height", "twice as big"), work the scaleFactor out from the layer's size and keep to it. label: 2 to 5 English words. note: one sentence in Vietnamese.${photos}${criticNotes(input)}${userRequest(input)}`,
       schema: answerSchema,
       effort: 'medium',
     });
@@ -77,6 +116,7 @@ For each layer you move, give its new top-left x and y and a scaleFactor (1 keep
       patch.push({ op: 'addLayer', layer: photoLayer(source, PHOTO_NAMES[source.layerKind], T(clampX(add.x), clampY(add.y), scale)), index });
       index += 1;
     }
+    addLookOps(doc, patch, answer);
     return { label: agentLabel('layout', answer.label.trim().slice(0, 60) || 'new layout'), note: answer.note.trim(), patch: patch.length > 0 ? patch : null };
   },
   async run(_input, _ctx, prepared) {

@@ -13,6 +13,7 @@ import { after, before, test } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import type { AgentRun, DesignOption, ProjectBundle, Standard, TextLayer } from '@thumbdesk/shared';
 import type { TextRequest } from '../modules/agents/providers/index.js';
+import { withMustHaves } from './critic-stub.js';
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 if (!testDatabaseUrl) throw new Error('Set TEST_DATABASE_URL to run the API tests');
@@ -45,7 +46,7 @@ const stubText = {
     const answer = answers.get(request.purpose);
     if (!answer) throw new Error(`no stub answer for ${request.purpose}`);
     // Parse like the real provider does, so stub answers must match the schema.
-    return request.schema.parse(await answer(request as TextRequest<unknown>));
+    return request.schema.parse(withMustHaves(request, (await answer(request as TextRequest<unknown>)) as object));
   },
 };
 let maskCalls = 0;
@@ -285,6 +286,15 @@ test('research: the topic reference pictures are scored on its criteria, a faile
   assert.deepEqual(kept.benchmarks.map((b) => b.id), bundle.benchmarks.map((b) => b.id), 'old scores kept');
 });
 
+/** Changes the design a little, so the version moves and a new score is due (a kept score is not redone). */
+async function touchDesign(optionId: string): Promise<void> {
+  const o = (await call<DesignOption>('GET', `/design-options/${optionId}`)).json.data;
+  const layer = o.document.layers[o.document.layers.length - 1];
+  assert.ok(layer);
+  const saved = await call('POST', `/design-options/${optionId}/patches`, { baseVersion: o.documentVersion, patch: [{ op: 'updateLayer', layerId: layer.id, changes: { opacity: layer.opacity === 1 ? 0.99 : 1 } }], summary: 'Changed opacity' });
+  assert.equal(saved.status, 200, JSON.stringify(saved.json.error));
+}
+
 test('critic: scores are clamped, the total is their sum, a missing reason fails', async () => {
   answers.set('critic.score', () => ({
     criteria: shared.RUBRIC_V1.map((c, i) => ({ id: c.id, score: i === 0 ? 999 : c.max - 1, reason: `Lý do ${c.id}` })),
@@ -306,6 +316,7 @@ test('critic: scores are clamped, the total is their sum, a missing reason fails
   assert.ok(scoring?.prompt.includes('Near 0 points when: Khói nhỏ, lẫn vào nền'), 'the critic reads what loses them');
 
   answers.set('critic.score', () => ({ criteria: shared.RUBRIC_V1.slice(1).map((c) => ({ id: c.id, score: 1, reason: 'x' })) }));
+  await touchDesign(optionA.id);
   const failed = await runAgent(pid, { agentId: 'critic', optionId: optionA.id, input: { mode: 'score' } });
   assert.equal(failed.status, 'failed');
   assert.match(failed.errorMessage ?? '', /thiếu tiêu chí/);
@@ -769,11 +780,12 @@ test('flexible criteria: a topic drops, adds and writes its own criteria; the cr
   assert.equal(standard.criteria.reduce((sum, c) => sum + c.max, 0), 100);
 
   // The critic is asked for exactly this list and the evaluation holds it.
-  answers.set('critic.score', (request) => {
+  const ownScore: Answer = (request) => {
     assert.ok(request.prompt.includes(`- ${own.id} (max ${own.max}): ${own.label}.`), 'the critic reads the custom criterion');
     assert.ok(!request.prompt.includes('- face_emotion'), 'and not the criterion the topic dropped');
     return { criteria: standard.criteria.map((c) => ({ id: c.id, score: c.id === own.id || c.id === 'object_clear' ? 1 : c.max, reason: `Nhận xét ${c.id}` })) };
-  });
+  };
+  answers.set('critic.score', ownScore);
   const scored = await runAgent(pid, { agentId: 'critic', optionId: optionA.id, input: { mode: 'score' } });
   assert.equal(scored.status, 'done', scored.errorMessage ?? '');
   const latest = (await call<{ evaluation: import('@thumbdesk/shared').Evaluation }>('GET', `/design-options/${optionA.id}/evaluations/latest`)).json.data.evaluation;
@@ -784,9 +796,13 @@ test('flexible criteria: a topic drops, adds and writes its own criteria; the cr
 
   // A score that leaves the custom criterion out is not accepted.
   answers.set('critic.score', () => ({ criteria: standard.criteria.filter((c) => c.id !== own.id).map((c) => ({ id: c.id, score: 1, reason: 'x' })) }));
+  await touchDesign(optionA.id);
   const failed = await runAgent(pid, { agentId: 'critic', optionId: optionA.id, input: { mode: 'score' } });
   assert.equal(failed.status, 'failed');
   assert.match(failed.errorMessage ?? '', /thiếu tiêu chí/);
+  // The changed version gets its own score again before the fix team.
+  answers.set('critic.score', ownScore);
+  assert.equal((await runAgent(pid, { agentId: 'critic', optionId: optionA.id, input: { mode: 'score' } })).status, 'done');
 
   // Fix team: the custom criterion goes to color, the added ready-made one to layout.
   answers.set('layout', () => ({ label: 'Car bigger', note: 'Xe to hơn.', moves: [], addPhotos: [] }));

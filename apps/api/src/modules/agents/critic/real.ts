@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import * as z4 from 'zod/v4';
-import { RUBRIC_VERSION, uuidv7, type CriterionResult, type DocumentPatch } from '@thumbdesk/shared';
+import { RUBRIC_VERSION, uuidv7, type CriterionResult, type DocumentPatch, type MustHaveResult } from '@thumbdesk/shared';
 import { AgentFailure, defineAgent } from '../agent-types.js';
 import { insertEvaluation } from '../agents.queries.js';
 import { getTextProvider } from '../providers/index.js';
@@ -9,6 +9,8 @@ import { rubricText } from '../shared/rubric-text.js';
 import { agentLabel, benchmarkImages, describeLayers, describeProject, designImages, PHONE_WIDTH, userRequest } from '../shared/agent-inputs.js';
 import { mainText } from '../shared/design-helpers.js';
 import { systemPrompt } from '../system-prompts.js';
+import { findLatestEvaluation } from '../../evaluations/evaluations.queries.js';
+import { briefHashOf, findKeptScore, scoreChange, scoreChangeNote } from '../../evaluations/score-state.js';
 
 const inputSchema = z.object({ mode: z.enum(['check', 'score']).default('check'), request: z.string().optional() }).passthrough();
 
@@ -17,6 +19,14 @@ const scoreAnswer = z4.object({
     z4.object({
       id: z4.string(),
       score: z4.number().int(),
+      reason: z4.string(),
+    }),
+  ),
+  /** One entry per must-have of the brief, in its order; empty when the brief has none. */
+  mustHaves: z4.array(
+    z4.object({
+      item: z4.string(),
+      isShown: z4.boolean(),
       reason: z4.string(),
     }),
   ),
@@ -30,7 +40,8 @@ const checkAnswer = z4.object({
 });
 
 type Prepared =
-  | { mode: 'score'; criteria: CriterionResult[]; standardVersionId: string | null; rubricName: string }
+  | { mode: 'score'; criteria: CriterionResult[]; mustHaves: MustHaveResult[]; standardVersionId: string | null; rubricName: string }
+  | { mode: 'kept'; evaluationId: string; total: number }
   | { mode: 'check'; patch: DocumentPatch | null; note: string; isReadable: boolean };
 
 /**
@@ -48,7 +59,11 @@ export const criticAgent = defineAgent<z.infer<typeof inputSchema>, { evaluation
     const { images } = await designImages(doc, ctx, `Option ${ctx.option.label}`);
     const project = await describeProject(ctx);
     if (input.mode === 'score') {
+      // A version with a kept real score is not sent to the model again (docs/08 #9, #10).
+      const kept = await findKeptScore(ctx.tx, ctx.option, ctx.project);
+      if (kept) return { mode: 'kept', evaluationId: kept.id, total: kept.total };
       const rubric = await resolveProjectRubric(ctx.tx, ctx.project.standardId);
+      const mustHave = ctx.project.brief?.mustHave ?? [];
       const benchmarks = await benchmarkImages(ctx, { withIdeaReferences: true });
       // The standards read from the user's idea references, on this same rubric version, as the bar to score against.
       const bars = ctx.benchmarks
@@ -63,7 +78,11 @@ export const criticAgent = defineAgent<z.infer<typeof inputSchema>, { evaluation
         purpose: 'critic.score',
         system: systemPrompt('critic.score'),
         images: [...images, ...benchmarks],
-        prompt: `${project}\n\nScore the design on every criterion of ${rubricName(rubric)}, using whole numbers from 0 to the criterion's max, and follow each criterion's guidance for this topic:\n${rubricText(rubric.criteria)}\n\nScore exactly the criteria listed, nothing else; the list is this topic's own, so judge each one from its name, guidance and the two ends of its scale. Judge readability on the phone-size picture.${rubric.criteria.some((c) => c.id === 'different') ? ' Compare with the reference pictures for "different" when there are any.' : ''} Give each criterion one short reason in Vietnamese that names what you see, so the user knows what to fix. Return each criterion exactly once.${calibration}`,
+        prompt: `${project}\n\nScore the design on every criterion of ${rubricName(rubric)}, using whole numbers from 0 to the criterion's max, and follow each criterion's guidance for this topic:\n${rubricText(rubric.criteria)}\n\nScore exactly the criteria listed, nothing else; the list is this topic's own, so judge each one from its name, guidance and the two ends of its scale. Judge readability on the phone-size picture.${rubric.criteria.some((c) => c.id === 'different') ? ' Compare with the reference pictures for "different" when there are any.' : ''} Give each criterion one short reason in Vietnamese that names what you see, so the user knows what to fix. Return each criterion exactly once.${calibration}\n\n${
+          mustHave.length > 0
+            ? `The brief says these must be visible:\n${mustHave.map((m, i) => `${i + 1}. ${m}`).join('\n')}\nFor each, in this order and with the same words in "item", say whether a viewer can see it on the design (isShown) and give one short reason in Vietnamese naming what you see or what is missing. A score can be high while a must-have is missing; judge them apart.`
+            : 'The brief lists no must-haves: return an empty mustHaves list.'
+        }`,
         schema: scoreAnswer,
         effort: 'high',
       });
@@ -72,7 +91,12 @@ export const criticAgent = defineAgent<z.infer<typeof inputSchema>, { evaluation
         if (!found || !found.reason.trim()) throw new AgentFailure('Critic trả điểm thiếu tiêu chí hoặc thiếu lý do. Chạy lại.');
         return { id: c.id, label: c.label, max: c.max, score: Math.max(0, Math.min(c.max, found.score)), reason: found.reason.trim(), fixAgent: c.fixAgent };
       });
-      return { mode: 'score', criteria, standardVersionId: rubric.standardVersionId, rubricName: rubricName(rubric) };
+      const mustHaves = mustHave.map((item, i): MustHaveResult => {
+        const found = answer.mustHaves.find((m) => m.item.trim() === item.trim()) ?? answer.mustHaves[i];
+        if (!found || !found.reason.trim()) throw new AgentFailure('Critic trả thiếu phần kiểm tra "phải có" của brief. Chạy lại.');
+        return { item, isShown: found.isShown, reason: found.reason.trim() };
+      });
+      return { mode: 'score', criteria, mustHaves, standardVersionId: rubric.standardVersionId, rubricName: rubricName(rubric) };
     }
     const text = mainText(doc);
     const answer = await getTextProvider().generate({
@@ -90,8 +114,12 @@ export const criticAgent = defineAgent<z.infer<typeof inputSchema>, { evaluation
   },
   async run(_input, ctx, prepared) {
     if (!ctx.option) throw new AgentFailure('Chưa có thiết kế để chấm.');
+    if (prepared.mode === 'kept') {
+      return { resultNote: `Option ${ctx.option.label}: giữ điểm ${prepared.total}/100 đã chấm cho bản này`, output: { evaluationId: prepared.evaluationId, total: prepared.total } };
+    }
     if (prepared.mode === 'score') {
       const total = prepared.criteria.reduce((sum, c) => sum + c.score, 0);
+      const previous = await findLatestEvaluation(ctx.tx, ctx.option.id);
       const row = await insertEvaluation(ctx.tx, {
         id: uuidv7(),
         optionId: ctx.option.id,
@@ -100,12 +128,18 @@ export const criticAgent = defineAgent<z.infer<typeof inputSchema>, { evaluation
         standardVersionId: prepared.standardVersionId,
         criteria: prepared.criteria,
         total,
+        briefHash: briefHashOf(ctx.project.brief),
+        mustHaves: prepared.mustHaves,
         updatedBy: 'system',
       });
+      const missing = prepared.mustHaves.filter((m) => !m.isShown).map((m) => m.item);
       return {
-        resultNote: `Option ${ctx.option.label}: ${total}/100`,
+        resultNote: `Option ${ctx.option.label}: ${total}/100${missing.length > 0 ? ` · thiếu: ${missing.join(', ')}` : ''}`,
         output: { evaluationId: row.id, total },
-        event: { summary: `Scored option ${ctx.option.label}: ${total} of 100 on ${prepared.criteria.length} criteria (${prepared.rubricName})`, optionId: ctx.option.id },
+        event: {
+          summary: `Scored option ${ctx.option.label}: ${total} of 100 on ${prepared.criteria.length} criteria (${prepared.rubricName})${missing.length > 0 ? `; must-haves not seen: ${missing.join(', ')}` : ''}${scoreChangeNote(scoreChange(previous, row))}`,
+          optionId: ctx.option.id,
+        },
       };
     }
     return {

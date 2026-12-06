@@ -1,4 +1,4 @@
-import { optionSlot, RUBRIC_V1, type CriterionResult, type DesignDocument, type OptionLabel, type RubricCriterion, type SourceImage } from '@thumbdesk/shared';
+import { optionSlot, RUBRIC_V1, type CriterionResult, type MustHaveResult, type DesignDocument, type OptionLabel, type RubricCriterion, type SourceImage } from '@thumbdesk/shared';
 import { adjustment, characterLayer, imageSize, mainText } from '../shared/design-helpers.js';
 
 /** Seed scores from the prototype: A 81, B 84, C 72. */
@@ -63,5 +63,29 @@ export function scoreDocument(label: OptionLabel, doc: DesignDocument, sources: 
     if (!v1) return { id: c.id, label: c.label, max: c.max, score: Math.round(c.max * 0.7), reason: 'Điểm giả lập cho tiêu chí riêng của chủ đề, chưa chấm từ thiết kế.', fixAgent: c.fixAgent };
     const onV1 = Math.max(0, Math.min(v1.max, base[i] ?? 0));
     return { id: c.id, label: c.label, max: c.max, score: Math.round((onV1 / v1.max) * c.max), reason: reasons[i] ?? '—', fixAgent: c.fixAgent };
+  });
+}
+
+/** Folds case and Vietnamese marks so "Mặt" matches "mat". */
+function fold(text: string): string {
+  return text.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd').toLowerCase();
+}
+
+/**
+ * Fake must-have check, by rules on the layers (the real critic looks at the picture): a face
+ * needs a visible person layer; anything else needs a visible layer or text that names it.
+ */
+export function simulatedMustHaves(items: readonly string[], doc: DesignDocument, sources: SourceImage[]): MustHaveResult[] {
+  const visible = doc.layers.filter((l) => l.isVisible);
+  const names = visible.map((l) => fold(l.kind === 'text' ? `${l.name} ${l.text}` : l.name));
+  for (const l of visible) {
+    const source = l.kind === 'image' && l.provenance.sourceImageId ? sources.find((s) => s.id === l.provenance.sourceImageId) : undefined;
+    if (source) names.push(fold(source.originalFileName));
+  }
+  return items.map((item) => {
+    const words = fold(item).split(/\s+/).filter((w) => w.length >= 3);
+    const isFace = /mat|face/.test(fold(item));
+    const isShown = isFace ? Boolean(characterLayer(doc)?.isVisible) : words.some((w) => names.some((n) => n.includes(w)));
+    return { item, isShown, reason: isShown ? 'Giả lập: có layer khớp với điều này.' : 'Giả lập: không thấy layer nào khớp với điều này.' };
   });
 }

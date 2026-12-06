@@ -549,6 +549,18 @@ export const criterionResultSchema = z.object({
 });
 export type CriterionResult = z.infer<typeof criterionResultSchema>;
 
+/** One thing the brief says must be visible, checked by the critic on the design. */
+export const mustHaveResultSchema = z.object({
+  item: z.string(),
+  isShown: z.boolean(),
+  reason: z.string(),
+});
+export type MustHaveResult = z.infer<typeof mustHaveResultSchema>;
+
+/** Why a score differs from the option's previous one while the design stayed the same. */
+export const SCORE_CHANGE_CAUSES = ['brief', 'criteria'] as const;
+export type ScoreChangeCause = (typeof SCORE_CHANGE_CAUSES)[number];
+
 export const evaluationSchema = z.object({
   id,
   optionId: id,
@@ -560,9 +572,38 @@ export const evaluationSchema = z.object({
   total: z.number().int(),
   /** True when the simulated critic made the score: shown as such, never accepted by the approval gate. */
   isSimulated: z.boolean(),
+  /** The brief's must-haves, each seen or not on the design. Null on scores made before the check existed. */
+  mustHaves: z.array(mustHaveResultSchema).nullable(),
+  /** sha256 of the brief the score was made against; null when there was no brief or on older scores. */
+  briefHash: z.string().nullable(),
+  /** The design is the one scored before, but the brief or the criteria changed: the previous total and why it moved. */
+  change: z.object({ previousTotal: z.number().int(), cause: z.enum(SCORE_CHANGE_CAUSES) }).nullable(),
   createdAt: isoDate,
 });
 export type Evaluation = z.infer<typeof evaluationSchema>;
+
+/**
+ * An option's latest score. `isCurrent`: made on the design, brief and criteria as they are
+ * now. `isKept`: a current real score, kept for this version; scoring again is refused until
+ * the design, the brief or the criteria change (one paid call per version).
+ */
+export const latestEvaluationSchema = z.object({
+  evaluation: evaluationSchema.nullable(),
+  isCurrent: z.boolean(),
+  isKept: z.boolean(),
+});
+export type LatestEvaluation = z.infer<typeof latestEvaluationSchema>;
+
+export const approveRequestSchema = z.object({
+  /** The user saw which must-haves the critic did not find and approves anyway; written in the history. */
+  acceptMissingMustHaves: z.boolean().optional(),
+});
+export type ApproveRequest = z.infer<typeof approveRequestSchema>;
+
+/** The must-haves the critic did not see on the design. */
+export function missingMustHaves(evaluation: { mustHaves: ReadonlyArray<MustHaveResult> | null }): MustHaveResult[] {
+  return (evaluation.mustHaves ?? []).filter((m) => !m.isShown);
+}
 
 export const abTestDaySchema = z.object({
   day: z.number().int(),

@@ -4,8 +4,10 @@ import { AgentFailure, defineAgent } from '../agent-types.js';
 import { insertEvaluation } from '../agents.queries.js';
 import { mainText } from '../shared/design-helpers.js';
 import { findChannel } from '../../projects/projects.queries.js';
-import { scoreDocument } from './scoring.js';
 import { resolveProjectRubric, rubricName } from '../../standards/standards.service.js';
+import { findLatestEvaluation } from '../../evaluations/evaluations.queries.js';
+import { briefHashOf, scoreChange, scoreChangeNote } from '../../evaluations/score-state.js';
+import { scoreDocument, simulatedMustHaves } from './scoring.js';
 
 const inputSchema = z.object({ mode: z.enum(['check', 'score']).default('check') }).passthrough();
 
@@ -29,6 +31,8 @@ export const criticAgent = defineAgent({
       const criteria = scoreDocument(ctx.option.label, doc, ctx.sourceImages, channel?.name ?? 'kênh', rubric.criteria);
       if (criteria.some((c) => !c.reason.trim())) throw new AgentFailure('Critic trả điểm thiếu lý do.');
       const total = criteria.reduce((sum, c) => sum + c.score, 0);
+      const previous = await findLatestEvaluation(ctx.tx, ctx.option.id);
+      const mustHaves = simulatedMustHaves(ctx.project.brief?.mustHave ?? [], doc, ctx.sourceImages);
       const row = await insertEvaluation(ctx.tx, {
         id: uuidv7(),
         optionId: ctx.option.id,
@@ -37,12 +41,18 @@ export const criticAgent = defineAgent({
         standardVersionId: rubric.standardVersionId,
         criteria,
         total,
+        briefHash: briefHashOf(ctx.project.brief),
+        mustHaves,
         updatedBy: 'system',
       });
+      const missing = mustHaves.filter((m) => !m.isShown).map((m) => m.item);
       return {
         resultNote: `Option ${ctx.option.label}: ${total}/100 (điểm giả lập)`,
         output: { evaluationId: row.id, total, isSimulated: true },
-        event: { summary: `Scored option ${ctx.option.label}: ${total} of 100 on ${criteria.length} criteria (${rubricName(rubric)}, simulated score)`, optionId: ctx.option.id },
+        event: {
+          summary: `Scored option ${ctx.option.label}: ${total} of 100 on ${criteria.length} criteria (${rubricName(rubric)}, simulated score)${missing.length > 0 ? `; must-haves not seen: ${missing.join(', ')}` : ''}${scoreChangeNote(scoreChange(previous, row))}`,
+          optionId: ctx.option.id,
+        },
       };
     }
     const text = mainText(doc);

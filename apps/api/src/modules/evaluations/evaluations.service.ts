@@ -1,19 +1,20 @@
-import { APPROVAL_THRESHOLD, type AgentRun, type Evaluation, type Project } from '@thumbdesk/shared';
+import { APPROVAL_THRESHOLD, missingMustHaves, type AgentRun, type ApproveRequest, type Evaluation, type LatestEvaluation, type Project } from '@thumbdesk/shared';
 import { db } from '../../db/client.js';
+import { briefStateOf } from '../../lib/brief-request.js';
 import { AppError, notFound } from '../../lib/app-error.js';
 import { startAgentRun } from '../agents/agents.service.js';
 import { requireOption } from '../design/design.service.js';
 import { findOptions, findProject, updateProjectRow } from '../projects/projects.queries.js';
-import { resolveProjectRubric } from '../standards/standards.service.js';
 import { requireProject, toProjectDto } from '../projects/projects.service.js';
 import { appendEvent } from '../history/history.service.js';
-import { findLatestEvaluation, findLatestEvaluationForVersion, findSimulatedEvaluationIds, isSimulatedEvaluation, type EvaluationRow } from './evaluations.queries.js';
+import { findOptionEvaluations, findSimulatedEvaluationIds, isSimulatedEvaluation, type EvaluationRow } from './evaluations.queries.js';
+import { ALREADY_SCORED_MESSAGE, findKeptScore, isCurrentScore, isKeptScore, scoreBasis, scoreChange } from './score-state.js';
 
 /** Said wherever a simulated score is refused: what is wrong and who can fix it, without setting names. */
 export const SIMULATED_SCORE_MESSAGE =
   'Điểm này là điểm giả lập, chưa phải điểm do Critic agent thật chấm. Cần điểm thật mới duyệt được. Bạn nhờ người cài ThumbDesk bật Critic agent thật rồi chấm lại.';
 
-export function toEvaluationDto(row: EvaluationRow, isSimulated: boolean): Evaluation {
+export function toEvaluationDto(row: EvaluationRow, isSimulated: boolean, previous?: EvaluationRow): Evaluation {
   return {
     id: row.id,
     optionId: row.optionId,
@@ -23,48 +24,60 @@ export function toEvaluationDto(row: EvaluationRow, isSimulated: boolean): Evalu
     criteria: row.criteria,
     total: row.total,
     isSimulated,
+    mustHaves: row.mustHaves ?? null,
+    briefHash: row.briefHash ?? null,
+    change: scoreChange(previous, row),
     createdAt: row.createdAt.toISOString(),
   };
 }
 
-/** Scoring is a Critic agent run; poll the run, then read the latest evaluation. */
+/**
+ * Scoring is a Critic agent run; poll the run, then read the latest evaluation. A version with
+ * a kept real score is not scored again (docs/08 #9, #10): the model would be paid again for a
+ * number that only differs by chance.
+ */
 export async function startEvaluation(optionId: string, userId: string): Promise<AgentRun> {
   const option = await requireOption(db, optionId);
+  const project = await requireProject(db, option.projectId);
+  if (briefStateOf(project) !== 'stale' && (await findKeptScore(db, option, project))) throw new AppError('ALREADY_SCORED', ALREADY_SCORED_MESSAGE);
   return startAgentRun({ projectId: option.projectId, agentId: 'critic', optionId, input: { mode: 'score' }, userId });
 }
 
-/** The project's current standard version; null for the built-in rubric v1. */
-async function currentStandardVersionId(standardId: string | null): Promise<string | null> {
-  return (await resolveProjectRubric(db, standardId)).standardVersionId;
+/** Latest score of each option with whether it is current and kept, read in one pass over its scores. */
+async function latestOf(optionIds: Array<{ id: string; documentVersion: number }>, project: Pick<Project, 'standardId' | 'brief' | 'description' | 'videoTitle'>): Promise<LatestEvaluation[]> {
+  // A request changed after the brief was written: every score waits for the new brief.
+  const isBriefStale = briefStateOf(project) === 'stale';
+  const histories = await Promise.all(optionIds.map((o) => findOptionEvaluations(db, o.id)));
+  const latest = histories.map((h) => h[h.length - 1]);
+  const simulated = await findSimulatedEvaluationIds(db, latest.flatMap((r) => (r ? [r.id] : [])));
+  return Promise.all(
+    optionIds.map(async (o, i) => {
+      const row = latest[i];
+      if (!row) return { evaluation: null, isCurrent: false, isKept: false };
+      const history = histories[i] ?? [];
+      const basis = await scoreBasis(db, o, project);
+      const isSimulated = simulated.has(row.id);
+      return {
+        evaluation: toEvaluationDto(row, isSimulated, history[history.length - 2]),
+        isCurrent: !isBriefStale && isCurrentScore(row, basis),
+        isKept: !isBriefStale && isKeptScore(row, isSimulated, basis),
+      };
+    }),
+  );
 }
 
-/**
- * A score counts for the design as it is now and the topic standard as it is now. Editing the
- * design, choosing another standard or saving new criteria makes it out of date.
- */
-function isCurrentScore(row: EvaluationRow | undefined, documentVersion: number, standardVersionId: string | null): boolean {
-  return Boolean(row && row.documentVersion === documentVersion && (row.standardVersionId ?? null) === standardVersionId);
-}
-
-export async function getLatestEvaluation(optionId: string): Promise<{ evaluation: Evaluation | null; isCurrent: boolean }> {
+export async function getLatestEvaluation(optionId: string): Promise<LatestEvaluation> {
   const option = await requireOption(db, optionId);
-  const project = await findProject(db, option.projectId);
-  const versionId = await currentStandardVersionId(project?.standardId ?? null);
-  const row = await findLatestEvaluation(db, optionId);
-  const evaluation = row ? toEvaluationDto(row, await isSimulatedEvaluation(db, row.id)) : null;
-  return { evaluation, isCurrent: isCurrentScore(row, option.documentVersion, versionId) };
+  const project = await requireProject(db, option.projectId);
+  const [latest] = await latestOf([option], project);
+  return latest ?? { evaluation: null, isCurrent: false, isKept: false };
 }
 
-export async function listProjectEvaluations(projectId: string): Promise<Array<{ optionId: string; evaluation: Evaluation | null; isCurrent: boolean }>> {
+export async function listProjectEvaluations(projectId: string): Promise<Array<{ optionId: string } & LatestEvaluation>> {
   const project = await requireProject(db, projectId);
-  const versionId = await currentStandardVersionId(project.standardId);
   const options = await findOptions(db, projectId);
-  const rows = await Promise.all(options.map((o) => findLatestEvaluation(db, o.id)));
-  const simulated = await findSimulatedEvaluationIds(db, rows.flatMap((r) => (r ? [r.id] : [])));
-  return options.map((o, i) => {
-    const row = rows[i];
-    return { optionId: o.id, evaluation: row ? toEvaluationDto(row, simulated.has(row.id)) : null, isCurrent: isCurrentScore(row, o.documentVersion, versionId) };
-  });
+  const latest = await latestOf(options, project);
+  return options.map((o, i) => ({ optionId: o.id, ...(latest[i] ?? { evaluation: null, isCurrent: false, isKept: false }) }));
 }
 
 /**
@@ -73,18 +86,29 @@ export async function listProjectEvaluations(projectId: string): Promise<Array<{
  * topic standard, of at least 75, made by the real critic. A simulated score is refused
  * whatever its total: its numbers do not come from looking at the design.
  */
-export async function approveProject(projectId: string, userId: string): Promise<Project> {
+export async function approveProject(projectId: string, userId: string, request: ApproveRequest = {}): Promise<Project> {
   const project = await requireProject(db, projectId);
   if (!project.selectedOptionId) throw new AppError('VALIDATION_FAILED', 'Chọn một phương án trước khi duyệt.');
   const option = await requireOption(db, project.selectedOptionId);
-  const evaluation = await findLatestEvaluationForVersion(db, option.id, option.documentVersion);
-  if (!evaluation) throw new AppError('EVALUATION_MISSING', 'Bản hiện tại chưa được chấm điểm. Chấm lại rồi duyệt.');
-  if ((evaluation.standardVersionId ?? null) !== (await currentStandardVersionId(project.standardId))) {
+  const history = await findOptionEvaluations(db, option.id);
+  const evaluation = history[history.length - 1];
+  if (!evaluation || evaluation.documentVersion !== option.documentVersion) throw new AppError('EVALUATION_MISSING', 'Bản hiện tại chưa được chấm điểm. Chấm lại rồi duyệt.');
+  const basis = await scoreBasis(db, option, project);
+  if ((evaluation.standardVersionId ?? null) !== basis.standardVersionId) {
     throw new AppError('EVALUATION_MISSING', 'Điểm này chấm theo bộ tiêu chuẩn cũ. Chấm lại theo chủ đề hiện tại rồi duyệt.');
+  }
+  // docs/08 #12: a score made on another brief says nothing about this one.
+  if (briefStateOf(project) === 'stale' || !isCurrentScore(evaluation, basis)) {
+    throw new AppError('EVALUATION_MISSING', 'Brief đã đổi sau lần chấm này. Chấm lại theo brief hiện tại rồi duyệt.');
   }
   if (await isSimulatedEvaluation(db, evaluation.id)) throw new AppError('SCORE_SIMULATED', SIMULATED_SCORE_MESSAGE);
   if (evaluation.total < APPROVAL_THRESHOLD) {
     throw new AppError('SCORE_BELOW_THRESHOLD', `Điểm ${evaluation.total} dưới ngưỡng ${APPROVAL_THRESHOLD}. Sửa thiết kế rồi chấm lại.`);
+  }
+  // docs/08 #11: 75 points do not mean the brief's must-haves are there. The user decides, knowingly.
+  const missing = missingMustHaves({ mustHaves: evaluation.mustHaves ?? null });
+  if (missing.length > 0 && !request.acceptMissingMustHaves) {
+    throw new AppError('MUST_HAVE_MISSING', `Critic không thấy trên thiết kế: ${missing.map((m) => m.item).join(', ')}. Bạn thêm vào rồi chấm lại, hoặc xác nhận duyệt khi thiếu.`, { missing: missing.map((m) => m.item) });
   }
   const row = await db.transaction(async (tx) => {
     const updated = await updateProjectRow(tx, projectId, {
@@ -100,7 +124,7 @@ export async function approveProject(projectId: string, userId: string): Promise
       actorType: 'user',
       actorUserId: userId,
       action: 'approved',
-      summary: `Approved option ${option.label} for export (score ${evaluation.total} of 100)`,
+      summary: `Approved option ${option.label} for export (score ${evaluation.total} of 100${missing.length > 0 ? `; approved without must-haves: ${missing.map((m) => m.item).join(', ')}` : ''})`,
     });
     return updated;
   });

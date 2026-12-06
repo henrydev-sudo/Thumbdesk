@@ -6,6 +6,7 @@ import type {
   Brief,
   ChannelIdentity,
   CriterionResult,
+  MustHaveResult,
   DesignDocument,
   DocumentPatch,
   ExportFileId,
@@ -441,6 +442,10 @@ export const evaluations = pgTable(
     standardVersionId: uuid('standard_version_id').references(() => standardVersions.id),
     criteria: jsonb('criteria').$type<CriterionResult[]>().notNull(),
     total: integer('total').notNull(),
+    /** sha256 of the brief scored against (docs/08 #12); null without a brief and on older rows. */
+    briefHash: text('brief_hash'),
+    /** The brief's must-haves, each seen or not (docs/08 #11); null on older rows. */
+    mustHaves: jsonb('must_haves').$type<MustHaveResult[]>(),
   },
   (t) => [index('evaluations_option_idx').on(t.optionId)],
 );

@@ -11,6 +11,7 @@ import { after, before, test } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import type { AgentActivity, AgentConfig, AgentRun, AgentsOverview, AgentState, Project } from '@thumbdesk/shared';
 import type { TextRequest } from '../modules/agents/providers/index.js';
+import { withMustHaves } from './critic-stub.js';
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 if (!testDatabaseUrl) throw new Error('Set TEST_DATABASE_URL to run the API tests');
@@ -49,7 +50,7 @@ providers.setProvidersForTests({
         const layerId = /"id": "([^"]+)",\s*"kind": "text"/.exec(request.prompt)?.[1] ?? '';
         return request.schema.parse({ label: 'Bigger text', note: 'Chữ lớn hơn.', edits: [{ layerId, text: null, fontSize: 150, fill: null, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null }] });
       }
-      if (request.purpose === 'critic.score') return request.schema.parse({ criteria: shared.RUBRIC_V1.map((c) => ({ id: c.id, score: 1, reason: 'x' })) });
+      if (request.purpose === 'critic.score') return request.schema.parse(withMustHaves(request, { criteria: shared.RUBRIC_V1.map((c) => ({ id: c.id, score: 1, reason: 'x' })) }));
       throw new Error(`no stub answer for ${request.purpose}`);
     },
   },

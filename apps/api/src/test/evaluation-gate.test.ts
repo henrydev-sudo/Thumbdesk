@@ -12,6 +12,7 @@ import { after, before, test } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import type { AgentState, DesignOption, Evaluation, ProjectBundle } from '@thumbdesk/shared';
 import type { TextRequest } from '../modules/agents/providers/index.js';
+import { stubMustHaves } from './critic-stub.js';
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 if (!testDatabaseUrl) throw new Error('Set TEST_DATABASE_URL to run the API tests');
@@ -34,17 +35,21 @@ const sharp = (await import('sharp')).default;
 
 /** The points the stub model gives on the built-in rubric; set per step. */
 let realTotal = 0;
+/** Must-haves the stub critic says it does not see; how many times the model was asked. */
+let missingNow: string[] = [];
+let modelCalls = 0;
 providers.setProvidersForTests({
   text: {
     async generate<T>(request: TextRequest<T>): Promise<T> {
       assert.equal(request.purpose, 'critic.score');
+      modelCalls += 1;
       let left = realTotal;
       const criteria = shared.RUBRIC_V1.map((c) => {
         const score = Math.min(c.max, left);
         left -= score;
         return { id: c.id, score, reason: `Lý do ${c.id}` };
       });
-      return request.schema.parse({ criteria });
+      return request.schema.parse({ criteria, mustHaves: stubMustHaves(request.prompt, missingNow) });
     },
   },
 });
@@ -175,14 +180,55 @@ test('a real score of 75 or more can be approved; a simulated score never reache
   assert.equal(testRefused.json.error?.code, 'SCORE_SIMULATED');
   assert.match(testRefused.json.error?.message ?? '', /phương án A là điểm giả lập/);
 
-  // Export: scoring the approved version again with the simulated critic must not put that number in the records.
-  const simulatedB = await score('B');
-  assert.equal(simulatedB.isSimulated, true);
-  const exportRefused = await call('POST', `/projects/${pid}/exports`, {
-    selectedFiles: ['png', 'ownership'],
-    psdOptions: { embedOriginals: true, keepTextEditable: true, keepMasks: true },
-    youtubeOptions: shared.DEFAULT_YOUTUBE_OPTIONS,
-    compositeFileId: composite.id,
-  });
-  assert.equal(exportRefused.json.error?.code, 'SCORE_SIMULATED');
+  // The approved version keeps its real score: scoring it again, with any critic, is refused.
+  const again = await call('POST', `/design-options/${option.B?.id}/evaluations`);
+  assert.equal(again.status, 409);
+  assert.equal(again.json.error?.code, 'ALREADY_SCORED');
+});
+
+test('docs/08 #9–#12: one paid score per version, a brief change shows in the score and the history, missing must-haves need a decision', async () => {
+  useCritic('real');
+  const C = option.C?.id ?? '';
+  // #9, #10: C has a real score for this version, brief and criteria; no second model call.
+  const before = modelCalls;
+  const kept = await call<{ evaluation: Evaluation; isKept: boolean }>('GET', `/design-options/${C}/evaluations/latest`);
+  assert.equal(kept.json.data.isKept, true);
+  assert.deepEqual(kept.json.data.evaluation.mustHaves?.map((m) => m.isShown), [true], 'the brief\'s must-have (the face) is checked and seen');
+  const refused = await call('POST', `/design-options/${C}/evaluations`);
+  assert.equal(refused.json.error?.code, 'ALREADY_SCORED');
+  assert.match(refused.json.error?.message ?? '', /không chấm lại/);
+  const viaAgent = await call<{ id: string }>('POST', `/projects/${pid}/agent-runs`, { agentId: 'critic', optionId: C, input: { mode: 'score' } });
+  assert.equal(viaAgent.status, 202);
+  await waitIdle(pid);
+  assert.equal(modelCalls, before, 'a critic run on a kept score returns it without asking the model');
+  assert.equal((await call<Array<{ optionId: string; evaluation: Evaluation | null }>>('GET', `/projects/${pid}/evaluations`)).json.data.find((e) => e.optionId === C)?.evaluation?.id, kept.json.data.evaluation.id);
+
+  // #12: the request changes, so the brief does; the old score is out of date and cannot approve.
+  await call('PATCH', `/projects/${pid}`, { description: 'Mặt người thợ ngạc nhiên, khói ống xả đen. Chữ tối đa 3 từ, màu đỏ.' });
+  const stale = (await call<{ isCurrent: boolean; isKept: boolean }>('GET', `/design-options/${C}/evaluations/latest`)).json.data;
+  assert.deepEqual([stale.isCurrent, stale.isKept], [false, false]);
+  await select('C');
+  realTotal = 80;
+  assert.equal((await call('POST', `/projects/${pid}/approve`)).json.error?.code, 'EVALUATION_MISSING');
+
+  // Scoring again rewrites the brief first; the design is the same, so the score says the brief moved it.
+  missingNow = ['khói ống xả'];
+  const rescored = await score('C');
+  assert.equal(modelCalls, before + 1);
+  assert.equal(rescored.total, 80);
+  assert.deepEqual(rescored.change, { previousTotal: 74, cause: 'brief' });
+  assert.deepEqual(shared.missingMustHaves(rescored).map((m) => m.item), ['khói ống xả']);
+  const { listProjectEvents } = await import('../modules/history/history.service.js');
+  const line = (await listProjectEvents(db, pid)).filter((e) => e.summary.startsWith('Scored option C')).pop()?.summary ?? '';
+  assert.match(line, /must-haves not seen: khói ống xả; was 74 on the same design before the brief changed/);
+
+  // #11: 80 points, but the smoke is missing. Approving needs the user to say so.
+  const missing = await call('POST', `/projects/${pid}/approve`);
+  assert.equal(missing.status, 422);
+  assert.equal(missing.json.error?.code, 'MUST_HAVE_MISSING');
+  assert.match(missing.json.error?.message ?? '', /khói ống xả/);
+  const accepted = await call<{ approvedOptionId: string }>('POST', `/projects/${pid}/approve`, { acceptMissingMustHaves: true });
+  assert.equal(accepted.status, 200, JSON.stringify(accepted.json.error));
+  const approvedLine = (await listProjectEvents(db, pid)).filter((e) => e.summary.startsWith('Approved option C')).pop()?.summary ?? '';
+  assert.match(approvedLine, /approved without must-haves: khói ống xả/);
 });

@@ -15,3 +15,12 @@ export function briefStateOf(project: { description: string; videoTitle: string;
   if (!project.brief.requestHash) return 'current';
   return project.brief.requestHash === briefRequestHash(project) ? 'current' : 'stale';
 }
+
+/**
+ * What a score depends on in the brief: its content, not when or from what it was written.
+ * Two briefs with the same words give the same hash, so rewriting an unchanged brief keeps a score.
+ */
+export function briefContentHash(brief: Brief | null): string | null {
+  if (!brief) return null;
+  return sha256(JSON.stringify([brief.emotion.trim(), brief.maxWords, brief.mainColor.trim(), brief.mustHave.map((m) => m.trim()), brief.summary.trim()]));
+}

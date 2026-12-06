@@ -11,6 +11,7 @@ import { after, before, test } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import type { AgentRun, AgentState, IdeaReference, ProjectBundle, TeamRun } from '@thumbdesk/shared';
 import type { TextRequest } from '../modules/agents/providers/index.js';
+import { withMustHaves } from './critic-stub.js';
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 if (!testDatabaseUrl) throw new Error('Set TEST_DATABASE_URL to run the API tests');
@@ -43,7 +44,7 @@ providers.setProvidersForTests({
       requests.push(request as TextRequest<unknown>);
       const answer = answers.get(request.purpose);
       if (!answer) throw new Error(`no stub answer for ${request.purpose}`);
-      return request.schema.parse(answer(request as TextRequest<unknown>));
+      return request.schema.parse(withMustHaves(request, answer(request as TextRequest<unknown>) as object));
     },
   },
   image: {

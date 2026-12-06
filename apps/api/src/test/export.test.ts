@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { readZip } from './zip-reader.js';
+import { withMustHaves } from './critic-stub.js';
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 if (!testDatabaseUrl) throw new Error('Set TEST_DATABASE_URL to run the API tests');
@@ -44,7 +45,7 @@ providers.setProvidersForTests({
         left -= score;
         return { id: c.id, score, reason: `Lý do ${c.id}` };
       });
-      return request.schema.parse({ criteria });
+      return request.schema.parse(withMustHaves(request, { criteria }));
     },
   },
 });

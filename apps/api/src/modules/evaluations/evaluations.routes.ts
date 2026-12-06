@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { approveRequestSchema } from '@thumbdesk/shared';
 import { z } from 'zod';
 import { ok, parse } from '../../lib/http.js';
 import { approveProject, getLatestEvaluation, listProjectEvaluations, startEvaluation } from './evaluations.service.js';
@@ -23,6 +24,6 @@ export async function evaluationsRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/projects/:id/approve', async (request) => {
     const { id } = parse(idParams, request.params);
-    return ok(await approveProject(id, request.userId));
+    return ok(await approveProject(id, request.userId, parse(approveRequestSchema, request.body ?? {})));
   });
 }

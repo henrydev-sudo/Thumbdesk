@@ -361,7 +361,7 @@ function applyOp(layers: Layer[], op: PatchOp): Layer[] {
 
 const OPTIONAL_KEYS: Record<Layer['kind'], string[]> = {
   image: ['maskFileId', 'editedFileId', 'cuts', 'smooths', 'clones'],
-  text: ['strokeColor', 'strokeWidth', 'shadow', 'align', 'letterSpacing', 'lineHeight', 'cuts'],
+  text: ['strokeColor', 'strokeWidth', 'shadow', 'align', 'letterSpacing', 'lineHeight', 'italic', 'cuts'],
   shape: ['points', 'cuts'],
   adjustment: ['region'],
   paint: ['cuts'],

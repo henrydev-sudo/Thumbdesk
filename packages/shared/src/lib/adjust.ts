@@ -128,29 +128,52 @@ function boxSizes(sigma: number): [number, number, number] {
   return sizes as [number, number, number];
 }
 
-/** One box blur of radius r along rows (or columns), repeating the edge pixels. In place on `src`, using `tmp`. */
+/**
+ * One box blur of radius r along rows (or columns), repeating the edge pixels. In place on
+ * `src`, using `tmp`. Columns are swept a row at a time, all columns together, so memory is
+ * read in order; each column still adds and drops the same values in the same order.
+ */
 function boxPass(src: Float32Array, tmp: Float32Array, w: number, h: number, r: number, isRows: boolean): void {
   if (r <= 0) return;
-  const lines = isRows ? h : w;
-  const len = isRows ? w : h;
-  const step = isRows ? 4 : w * 4;
   const scale = 1 / (2 * r + 1);
-  const last = len - 1;
-  for (let line = 0; line < lines; line += 1) {
-    const base = isRows ? line * w * 4 : line * 4;
-    for (let c = 0; c < 4; c += 1) {
-      const off = base + c;
-      let sum = 0;
-      for (let i = -r; i <= r; i += 1) sum += src[off + (i < 0 ? 0 : i > last ? last : i) * step] as number;
-      for (let i = 0; i < len; i += 1) {
-        tmp[off + i * step] = sum * scale;
-        const add = i + r + 1;
-        const drop = i - r;
-        sum += (src[off + (add > last ? last : add) * step] as number) - (src[off + (drop < 0 ? 0 : drop) * step] as number);
+  if (isRows) {
+    const last = w - 1;
+    for (let line = 0; line < h; line += 1) {
+      const base = line * w * 4;
+      for (let c = 0; c < 4; c += 1) {
+        const off = base + c;
+        let sum = 0;
+        for (let i = -r; i <= r; i += 1) sum += src[off + (i < 0 ? 0 : i > last ? last : i) * 4] as number;
+        for (let i = 0; i < w; i += 1) {
+          tmp[off + i * 4] = sum * scale;
+          const add = i + r + 1;
+          const drop = i - r;
+          sum += (src[off + (add > last ? last : add) * 4] as number) - (src[off + (drop < 0 ? 0 : drop) * 4] as number);
+        }
       }
-      for (let i = 0; i < len; i += 1) src[off + i * step] = tmp[off + i * step] as number;
+    }
+  } else {
+    const last = h - 1;
+    const row = w * 4;
+    const sums = new Float64Array(row);
+    for (let i = -r; i <= r; i += 1) {
+      const from = (i < 0 ? 0 : i > last ? last : i) * row;
+      for (let k = 0; k < row; k += 1) sums[k] = (sums[k] as number) + (src[from + k] as number);
+    }
+    for (let i = 0; i < h; i += 1) {
+      const at = i * row;
+      const add = i + r + 1;
+      const drop = i - r;
+      const addAt = (add > last ? last : add) * row;
+      const dropAt = (drop < 0 ? 0 : drop) * row;
+      for (let k = 0; k < row; k += 1) {
+        const sum = sums[k] as number;
+        tmp[at + k] = sum * scale;
+        sums[k] = sum + ((src[addAt + k] as number) - (src[dropAt + k] as number));
+      }
     }
   }
+  src.set(tmp);
 }
 
 /** A Gaussian-like blur of premultiplied RGBA floats (w × h), in place. */
@@ -179,13 +202,14 @@ function readArea(data: RgbaPixels, imageWidth: number, area: PixelRect): Float3
   return out;
 }
 
+const clampByte = (v: number) => Math.round(v < 0 ? 0 : v > 255 ? 255 : v);
+
 function writeArea(data: RgbaPixels, imageWidth: number, area: PixelRect, px: Float32Array): void {
   for (let y = 0; y < area.height; y += 1) {
     for (let x = 0; x < area.width; x += 1) {
       const s = ((area.top + y) * imageWidth + area.left + x) * 4;
       const t = (y * area.width + x) * 4;
       const a = px[t + 3] as number;
-      const clampByte = (v: number) => Math.round(v < 0 ? 0 : v > 255 ? 255 : v);
       data[s] = a > 0 ? clampByte((px[t] as number) / a) : 0;
       data[s + 1] = a > 0 ? clampByte((px[t + 1] as number) / a) : 0;
       data[s + 2] = a > 0 ? clampByte((px[t + 2] as number) / a) : 0;

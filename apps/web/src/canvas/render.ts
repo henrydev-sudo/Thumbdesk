@@ -639,14 +639,49 @@ function layerPad(layer: Layer): number {
   return 0;
 }
 
-function drawLayers(ctx: Ctx, layers: Layer[], assets: Assets, opts: DrawOptions): void {
+function drawLayers(ctx: Ctx, layers: Layer[], assets: Assets, opts: DrawOptions, from = layers.length - 1, to = 0): void {
   const bases = clipBases(layers);
   // layers[0] is the top layer, so paint from the end.
-  for (let i = layers.length - 1; i >= 0; i -= 1) {
+  for (let i = from; i >= to; i -= 1) {
     const layer = layers[i];
     if (!layer || !layer.isVisible) continue;
     drawLayer(ctx, layers, i, bases[i] ?? null, assets, opts);
   }
+}
+
+/**
+ * The picture up to and including a blur, sharpen or vignette adjustment, kept per canvas.
+ * Those filters look at the whole area and are slow; while only layers above them change
+ * (moving a text over a blurred background), the canvas starts from this picture. Layer
+ * objects never change in place, so the same objects mean the same pixels. One entry per
+ * canvas, so old designs in the undo history hold no pictures.
+ */
+type BelowFilter = { layers: Layer[]; assets: Assets; scale: number; applyMasks: boolean; background: string | undefined; width: number; height: number; image: ImageData };
+const belowFilterCache = new WeakMap<object, BelowFilter>();
+
+/** Draws the top-level layers, starting from the kept picture under the topmost slow filter when it still holds. */
+function drawTopLevel(ctx: Ctx, layers: Layer[], assets: Assets, opts: DrawOptions, background: string | undefined): void {
+  const k = layers.findIndex((l) => l.kind === 'adjustment' && l.isVisible && hasAreaFilters(l));
+  if (k < 0) return drawLayers(ctx, layers, assets, opts);
+  const { width, height } = ctx.canvas;
+  const below = layers.slice(k);
+  const kept = belowFilterCache.get(ctx.canvas);
+  const isSame =
+    kept !== undefined &&
+    kept.assets === assets &&
+    kept.scale === opts.scale &&
+    kept.applyMasks === opts.applyMasks &&
+    kept.background === background &&
+    kept.width === width &&
+    kept.height === height &&
+    kept.layers.length === below.length &&
+    kept.layers.every((l, i) => l === below[i]);
+  if (kept && isSame) ctx.putImageData(kept.image, 0, 0);
+  else {
+    drawLayers(ctx, layers, assets, opts, layers.length - 1, k);
+    belowFilterCache.set(ctx.canvas, { layers: below, assets, scale: opts.scale, applyMasks: opts.applyMasks, background, width, height, image: ctx.getImageData(0, 0, width, height) });
+  }
+  drawLayers(ctx, layers, assets, opts, k - 1, 0);
 }
 
 function drawLayer(ctx: Ctx, layers: Layer[], i: number, baseIndex: number | null, assets: Assets, opts: DrawOptions): void {
@@ -682,7 +717,7 @@ export function renderDocument(ctx: Ctx, doc: DesignDocument, assets: Assets, op
     ctx.fillRect(0, 0, width, height);
   }
   ctx.imageSmoothingQuality = 'high';
-  drawLayers(ctx, doc.layers, assets, { scale: opts.scale, applyMasks: opts.applyMasks ?? true });
+  drawTopLevel(ctx, doc.layers, assets, { scale: opts.scale, applyMasks: opts.applyMasks ?? true }, opts.background);
   ctx.restore();
 }
 

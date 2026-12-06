@@ -1,0 +1,151 @@
+# 11 · Layers: so với các phần mềm khác, ThumbDesk còn thiếu gì (06/12/2026)
+
+Bản phân tích theo yêu cầu của Henry: "Layers, phân tích sâu xem thiếu tính năng nào so với các
+phần mềm khác". Chỉ là phân tích, chưa làm. Phần layer effects đã so ở `docs/10-layer-effects.md`
+và đã làm xong, nên ở đây không nhắc lại.
+
+So với: Photoshop, Photopea, Canva, Figma, Pixlr. Nguồn:
+
+- Trang hướng dẫn của Photopea: [Layers](https://www.photopea.com/learn/layers),
+  [Other Layers](https://photopea.com/learn/other-layers).
+- Trang hướng dẫn của Canva về layer, nhóm và căn:
+  [layer-group-align](https://www.canva.com/help/article/layer-group-align/),
+  [finding-and-arranging-layers](https://www.canva.com/en_au/help/finding-and-arranging-layers/).
+- Hướng dẫn Photoshop về [cột Layers](https://helpx.adobe.com/photoshop/web/edit-images/manage-layers/layers-panel-overview.html).
+- Bài của bên thứ ba:
+  [blend mode trong Canva](https://www.temperstack.com/learn/canva/use-blending-modes/),
+  [blend mode trong Pixlr](https://www.blog.123rf.com/exploring-blend-modes-in-pixlr-pro).
+- Phần còn lại theo hiểu biết chung về các phần mềm này.
+
+Những ô đánh dấu "?" là chưa kiểm được trên trang chính thức:
+
+- Blend mode của Canva: chỉ có một bài của bên thứ ba, nói cần Canva Pro.
+- Các tính năng của Pixlr E: chỉ có bài nói về Pixlr Pro.
+
+## 1. ThumbDesk đang có gì
+
+Mô hình layer:
+
+- Có 6 loại layer:
+  - ảnh
+  - chữ
+  - hình (chữ nhật, elip, mũi tên, đa giác)
+  - nét vẽ tay
+  - chỉnh màu
+  - nhóm
+- Mỗi layer có:
+  - ẩn và hiện
+  - một khoá
+  - độ mờ
+  - vị trí, cỡ, góc xoay, lật
+  - nguồn gốc (ai làm)
+- Effects: viền, bóng đổ, phát sáng ngoài, sáng viền, chỉnh sáng và màu riêng cho layer.
+
+Cột Layers:
+
+- ảnh thu nhỏ của từng layer
+- kéo thả để đổi thứ tự
+- chọn nhiều layer
+- menu chuột phải: Rename, Duplicate, thứ tự, ẩn hiện, khoá, Delete
+- dòng con cho từng effect
+
+Sửa trên layer:
+
+- Eraser, Lasso, Pen xoá một phần layer, ảnh gốc không đổi.
+- Retouch làm mịn và sao chép.
+- Gộp các nét sửa vào một ảnh mới.
+- Căn layer vào mép khung, Fill hoặc Fit khung, ô Scale %.
+
+Giới hạn hiện có:
+
+- Người dùng không tự tạo nhóm. Nhóm chỉ do phần mềm tạo (nhóm phương án bị bỏ).
+- Mask chỉ do Cutout agent làm.
+- Layer chỉnh màu chỉ có 4 thanh: sáng, tương phản, bão hoà, sắc độ.
+- Một layer chữ chỉ có một kiểu chữ và một màu.
+
+## 2. Bảng so sánh
+
+Ký hiệu: Có · Một phần · Không · ? (chưa chắc).
+
+| Tính năng | Photoshop | Photopea | Canva | Figma | Pixlr | ThumbDesk |
+|---|---|---|---|---|---|---|
+| Blend mode (Multiply, Screen, Overlay…) | Có | Có | ? (Pro) | Có | ? | **Không** |
+| Mask vẽ tay, viền mềm (layer mask) | Có | Có | Không | Một phần (mask bằng hình) | ? | **Một phần** (xoá cứng bằng Eraser, Lasso; mask của Cutout) |
+| Mask chuyển dần (gradient) để ảnh tan vào nền | Có | Có | Không | Có (hình gradient làm mask) | ? | **Không** |
+| Clipping mask (ảnh lồng trong chữ, trong hình) | Có | Có | Một phần (khung ảnh, chữ lồng ảnh) | Có | ? | **Một phần** (chỉ Light trong Effects) |
+| Nhóm do người dùng tạo | Có | Có | Có | Có | Có | **Không** |
+| Chữ nhiều màu, nhiều cỡ trong một layer | Có | Có | Có | Có | Có | **Không** |
+| Chữ tô gradient hoặc tô bằng ảnh | Có | Có | Một phần | Có | ? | **Không** |
+| Layer màu phẳng, gradient (fill layer) | Có | Có | Có (phần tử gradient) | Có | ? | **Một phần** (hình chữ nhật một màu) |
+| Layer chỉnh màu: Curves, Levels, Exposure, Vibrance, Color balance | Có | Có | Một phần (bộ chỉnh ảnh) | Không | Một phần | **Không** (chỉ 4 thanh) |
+| Làm mờ, làm nét, vignette | Có | Có | Có | Một phần (blur) | Có | **Không** |
+| Căn và chia đều giữa các layer | Có | Có | Có | Có | Có | **Một phần** (chỉ căn vào khung) |
+| Sao chép và dán style giữa các layer | Có | Có | Có | Có | ? | **Không** |
+| Khoá riêng: vị trí, điểm ảnh, độ trong | Có | Có | Một phần | Có | ? | **Không** (một khoá chung) |
+| Ẩn hiện, độ mờ, đổi tên, kéo thả thứ tự | Có | Có | Có | Có | Có | Có |
+| Ảnh thu nhỏ từng layer | Có | Có | Có | Không | Có | Có |
+| Effects (viền, bóng, phát sáng) | Có | Có | Một phần | Một phần | Có | Có |
+| Tìm và lọc layer, nhãn màu | Có | Một phần | Không | Có (tìm) | Không | Không |
+| Merge down, flatten | Có | Có | Không | Không | Có | Một phần (gộp nét sửa) |
+| Smart object (sửa ảnh không mất gốc) | Có | Có | Không cần | Không cần | ? | Có sẵn theo cách khác (layer ảnh luôn trỏ ảnh gốc) |
+| Layer comps, nhiều trạng thái | Có | Không | Không | Một phần (variants) | Không | Có theo cách khác (phương án A, B, C) |
+
+## 3. Cái thiếu ảnh hưởng nhiều nhất tới thumbnail YouTube
+
+Xếp theo việc người làm thumbnail cần hằng ngày, không theo số tính năng.
+
+**Mức 1 · Nên làm trước**
+
+1. **Chữ nhiều màu trong một layer.**
+   - Thumbnail hay tô một hai từ khoá màu khác, ví dụ "THẺ BỊ **TỪ CHỐI**".
+   - Hiện phải tách thành hai layer chữ rồi căn tay, và PSD ra cũng thành hai layer.
+   - Cách làm gợi ý: chữ chia thành các đoạn, mỗi đoạn có màu, viền và cỡ riêng.
+   - PSD ghi được nhiều kiểu trong một layer chữ (ag-psd hỗ trợ style runs).
+2. **Blend mode.**
+   - Cần cho ánh sáng, khói, lửa, bụi, quầng sáng đặt bằng Screen hoặc Add, bóng tối bằng
+     Multiply, tăng tương phản bằng Overlay.
+   - Đây là kỹ thuật cơ bản của thumbnail điện ảnh.
+   - Canvas trình duyệt và sharp đều có sẵn phép trộn, PSD có trường blend mode.
+   - Phải giữ trình duyệt và máy chủ ra cùng một ảnh, như đã làm với effects.
+3. **Mask mềm và mask chuyển dần.**
+   - Để ảnh nhân vật, ảnh nền phụ tan dần vào nền thay vì đường cắt cứng.
+   - Cách làm gợi ý: Eraser có độ mềm, công cụ "Fade edge" kéo một đường gradient.
+   - Lưu thành mask riêng (file mới), ảnh gốc giữ nguyên.
+4. **Nhóm do người dùng tạo.**
+   - Gom chữ cùng mũi tên, hoặc nhân vật cùng hiệu ứng, để di chuyển, ẩn, đổi cỡ cùng lúc.
+   - Hiện máy chủ từ chối thêm nhóm bằng tay. Mô hình đã có loại `group`, PSD đã ghi được nhóm.
+
+**Mức 2 · Làm sau mức 1**
+
+5. **Ảnh lồng trong chữ hoặc trong hình** (clipping cho mọi layer). Kiểu chữ lớn có ảnh bên trong,
+   ảnh nằm trong khung tròn.
+6. **Thêm chỉnh màu:**
+   - Exposure, Vibrance, Curves đơn giản
+   - Vignette (tối góc, rất hay dùng)
+   - Làm mờ nền (bokeh giả để nhân vật nổi)
+   - Làm nét
+7. **Căn và chia đều giữa các layer đang chọn** (căn trái theo nhau, chia đều khoảng cách).
+8. **Sao chép và dán style:** chép viền, bóng, màu của một layer chữ sang layer chữ khác.
+9. **Chữ tô gradient** (chữ vàng chuyển cam rất hay gặp).
+
+**Mức 3 · Không cần, hoặc ThumbDesk đã có cách khác**
+
+- Tìm layer, nhãn màu: thumbnail thường chỉ 5 đến 15 layer.
+- Merge down, flatten: PSD cần giữ layer để chứng minh quá trình thiết kế. Gộp làm mất dấu ai
+  làm gì, ngược quy tắc tin cậy.
+- Smart object: layer ảnh của ThumbDesk luôn trỏ ảnh gốc, đổi cỡ không làm mờ ảnh.
+- Layer comps: đã có phương án A, B, C.
+- Khoá riêng từng loại: một khoá chung là đủ cho bản đầu.
+
+## 4. Lưu ý khi làm
+
+- Mỗi tính năng mới phải ra cùng một ảnh trên trình duyệt, ảnh máy chủ vẽ (chấm điểm, xuất file)
+  và PSD, giống cách đã làm cho effects.
+- Agent cũng nên dùng được:
+  - Text agent đề xuất tô màu từ khoá.
+  - Color agent đề xuất blend mode cho ánh sáng.
+  - Mọi thay đổi vẫn là đề xuất, người dùng giữ hoặc bỏ.
+- Nguồn gốc layer giữ nguyên. Một nhóm hay một mask do người làm ghi "edited by you". Không đổi
+  phần agent làm thành người làm.
+- Ước lượng công: mỗi việc ở mức 1 khoảng 1 đến 2 ngày (gồm hai bộ vẽ, PSD, test). Chữ nhiều màu
+  và mask mềm nặng nhất.

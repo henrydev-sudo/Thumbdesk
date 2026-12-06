@@ -2,7 +2,8 @@ import type { ExportFileId } from '@thumbdesk/shared';
 import { cn } from '@/lib/cn';
 import { formatBytes } from '@/lib/format';
 
-export type FileRow = { id: ExportFileId; label: string; description: string; bytes: number | null; isEstimate: boolean; note?: string };
+/** fileCount: how many files this choice puts in the zip. */
+export type FileRow = { id: ExportFileId; label: string; description: string; fileCount: number; bytes: number | null; isEstimate: boolean; note?: string };
 
 export function FileList({ rows, selected, onToggle, isDisabled }: { rows: FileRow[]; selected: ReadonlySet<ExportFileId>; onToggle: (id: ExportFileId) => void; isDisabled: boolean }) {
   return (
@@ -15,7 +16,10 @@ export function FileList({ rows, selected, onToggle, isDisabled }: { rows: FileR
               <span className="block text-sm">{row.label}</span>
               <span className="block text-xs text-text-2">{row.description}</span>
             </span>
-            <span className="num shrink-0 text-xs text-text-2">{row.bytes === null ? (row.note ?? '—') : `${row.isEstimate ? '≈ ' : ''}${formatBytes(row.bytes)}`}</span>
+            <span className="num shrink-0 text-right text-xs text-text-2">
+              {row.bytes === null ? (row.note ?? '—') : `${row.isEstimate ? '≈ ' : ''}${formatBytes(row.bytes)}`}
+              <span className="block text-[11px] text-text-3">{row.fileCount === 1 ? '1 file' : `${row.fileCount} files`}</span>
+            </span>
           </label>
         </li>
       ))}

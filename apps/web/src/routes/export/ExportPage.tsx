@@ -19,6 +19,7 @@ import { ExportHistory } from './export-history';
 import { FileList, type FileRow } from './file-list';
 import { InsidePsd } from './inside-psd';
 import { YoutubeImages, youtubeImageEstimate, youtubeImagePaths } from './youtube-images';
+import { filesPerChoice, historyEstimate, MANIFEST_FILES, OWNERSHIP_ESTIMATE, referenceEstimate } from './export-estimate';
 import { useCreateExport, useHumanWork, useLatestExport, usePreparedFiles, usePsdPlan } from './useExport';
 
 const ALL_FILES: ExportFileId[] = ['youtube', 'png', 'psd', 'originals', 'history', 'ownership', 'reference'];
@@ -85,21 +86,29 @@ export function ExportPage({ bundle }: { bundle: ProjectBundle }) {
     const youtubePaths = youtubeImagePaths(youtubeOptions);
     const youtubeEstimates = youtubePaths.map((p) => youtubeImageEstimate(p, youtubeOptions, f?.youtubeEstimates));
     const youtubeBytes = youtubeEstimates.some((b) => b === null) ? null : youtubeEstimates.reduce<number>((s, b) => s + (b ?? 0), 0);
+    const counts = { youtubeImages: youtubePaths.length, originals: n };
+    const files = (id: ExportFileId) => ({ fileCount: filesPerChoice(id, counts) });
+    // The records are written by the server at export; their sizes here are estimates (docs/08 #17).
+    const historyBytes = events.data && option ? historyEstimate(events.data, option.document) : null;
+    const preparing = prepared.isPreparing ? 'Preparing' : undefined;
     return [
-      { id: 'youtube', label: 'Images for YouTube', description: `${youtubePaths.length} ảnh: ${youtubePaths.join(', ')}`, ...pick('youtube', youtubeBytes, true, prepared.isPreparing ? 'Preparing' : undefined) },
-      { id: 'png', label: 'PNG, full quality', description: 'Bản lưu trữ không nén', ...pick('png', f?.png.size ?? null, false, prepared.isPreparing ? 'Preparing' : undefined) },
-      { id: 'psd', label: 'Layered design file (PSD)', description: 'Mở bằng Photoshop. Giữ từng layer, tên layer, mask và chữ còn sửa được', ...pick('psd', f?.psd?.size ?? null, false, prepared.isPreparing ? 'Preparing' : undefined) },
-      { id: 'originals', label: 'Original source photos', description: `${n} ảnh gốc chưa chỉnh sửa, kèm thời điểm tải lên`, ...pick('originals', originalsBytes, false) },
-      { id: 'history', label: 'Edit history (PDF)', description: `${steps} bước: ai làm (bạn hay AI), làm gì, lúc nào. Kèm bản JSON có chuỗi hash`, ...pick('history', null, false, 'At export') },
-      { id: 'ownership', label: 'Ownership statement (PDF)', description: `Chủ sở hữu ${OWNER_NAME}, người thiết kế, ngày tạo`, ...pick('ownership', null, false, 'At export') },
-      { id: 'reference', label: 'Reference note (PDF)', description: `Ghi rõ đã học ý tưởng gì từ ${refs} thumbnail mẫu, không sao chép hình ảnh`, ...pick('reference', null, false, 'At export') },
+      { id: 'youtube', label: 'Images for YouTube', description: `${youtubePaths.length} ảnh: ${youtubePaths.join(', ')}`, ...files('youtube'), ...pick('youtube', youtubeBytes, true, preparing) },
+      { id: 'png', label: 'PNG, full quality', description: 'Bản lưu trữ không nén', ...files('png'), ...pick('png', f?.png.size ?? null, false, preparing) },
+      { id: 'psd', label: 'Layered design file (PSD)', description: 'Mở bằng Photoshop. Giữ từng layer, tên layer, mask và chữ còn sửa được', ...files('psd'), ...pick('psd', f?.psd?.size ?? null, false, preparing) },
+      { id: 'originals', label: 'Original source photos', description: `${n} ảnh gốc chưa chỉnh sửa, kèm thời điểm tải lên`, ...files('originals'), ...pick('originals', originalsBytes, false) },
+      { id: 'history', label: 'Edit history (PDF)', description: `${steps} bước: ai làm (bạn hay AI), làm gì, lúc nào. Kèm bản JSON có chuỗi hash`, ...files('history'), ...pick('history', historyBytes, true, 'Loading') },
+      { id: 'ownership', label: 'Ownership statement (PDF)', description: `Chủ sở hữu ${OWNER_NAME}, người thiết kế, ngày tạo`, ...files('ownership'), ...pick('ownership', OWNERSHIP_ESTIMATE, true) },
+      { id: 'reference', label: 'Reference note (PDF)', description: `Ghi rõ đã học ý tưởng gì từ ${refs} thumbnail mẫu, không sao chép hình ảnh`, ...files('reference'), ...pick('reference', referenceEstimate(refs), true) },
     ];
-  }, [prepared, isExported, exp, bundle.sourceImages, bundle.ideaReferences.length, events.data, youtubeOptions]);
+  }, [prepared, isExported, exp, bundle.sourceImages, bundle.ideaReferences.length, events.data, youtubeOptions, option]);
 
   const chosen = rows.filter((r) => selected.has(r.id));
   const totalBytes = chosen.reduce((s, r) => s + (r.bytes ?? 0), 0);
-  const isApprox = chosen.some((r) => r.isEstimate || r.bytes === null);
-  const sizeLabel = `${isApprox ? '≈ ' : ''}${formatBytes(totalBytes)}`;
+  const isApprox = chosen.some((r) => r.isEstimate);
+  const isSizeKnown = chosen.every((r) => r.bytes !== null);
+  /** Files in the zip: what each choice holds, plus manifest.json. */
+  const fileCount = chosen.reduce((s, r) => s + r.fileCount, 0) + MANIFEST_FILES;
+  const sizeLabel = isSizeKnown ? `${isApprox ? '≈ ' : ''}${formatBytes(totalBytes)}` : 'working out the size';
   const needsHd = selected.has('youtube') && youtubeOptions.sizes.includes('1920x1080');
   const isReady = Boolean(prepared.files && (!selected.has('psd') || prepared.files.psd) && (!needsHd || prepared.files.hdPng));
   const canExport = isApproved && selected.size > 0 && isReady && !isBusy;
@@ -123,7 +132,9 @@ export function ExportPage({ bundle }: { bundle: ProjectBundle }) {
   const state = agentState.data;
   const exportTeam = state?.activeTeamRun?.team === 'export' ? state.activeTeamRun : null;
   const hasExport = exp?.status === 'active';
-  const primaryLabel = isExporting ? (step ?? 'Exporting…') : isExported ? `Export again · ${sizeLabel}` : `Export ${selected.size} files · ${sizeLabel}`;
+  const primaryLabel = isExporting ? (step ?? 'Exporting…') : isExported ? `Export again · ${sizeLabel}` : `Export ${fileCount} files · ${sizeLabel}`;
+  const exportedFiles = exp?.manifest ? exp.manifest.files.length + MANIFEST_FILES : 0;
+  const exportedBytes = exp?.manifest ? exp.manifest.files.reduce((s, f) => s + f.bytes, 0) : 0;
 
   return (
     <div className="scrollbar-thin flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -176,7 +187,7 @@ export function ExportPage({ bundle }: { bundle: ProjectBundle }) {
               </a>
             }
           >
-            Exported {exp.selectedFiles.length} files · {formatBytes(exp.zipBytes ?? 0)} zip · <span className="num">{exp.zipFileName}</span>
+            Exported {exportedFiles} files · {formatBytes(exportedBytes)}, {formatBytes(exp.zipBytes ?? 0)} as zip · <span className="num">{exp.zipFileName}</span>
             {exp.selectedFiles.includes('youtube') && (
               <span className="mt-0.5 block text-xs text-text-2">Ảnh cho YouTube tải riêng được ở mục Images for YouTube, để bạn đăng thẳng trong YouTube Studio.</span>
             )}

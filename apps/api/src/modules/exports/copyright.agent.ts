@@ -212,7 +212,7 @@ export const copyrightAgent = defineAgent({
     return {
       resultNote: `Đã lập hồ sơ và đóng gói ${slug}.zip`,
       output: { zipFileId: zipFile.id, bytes: archive.byteLength },
-      event: { summary: `Exported ${manifest.files.length} files (${(totalBytes / 1024 / 1024).toFixed(1)} MB) with edit history, ownership statement and manifest`, optionId: option.id },
+      event: { summary: `Exported ${manifest.files.length + 1} files in ${slug}.zip (${(totalBytes / 1024 / 1024).toFixed(1)} MB, ${(archive.byteLength / 1024 / 1024).toFixed(1)} MB as zip), manifest.json included`, optionId: option.id },
     };
   },
 });

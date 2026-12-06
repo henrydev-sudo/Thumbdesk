@@ -20,6 +20,7 @@ import { layerPicture, photoPicture } from '../../lib/render/render-document.js'
 import { readFileBytes, saveFile } from '../files/files.service.js';
 import { AppError, notFound } from '../../lib/app-error.js';
 import { appendEvent, DOCUMENT_ACTIONS, toEventDto, type EventRow } from '../history/history.service.js';
+import { findLastProjectEventOfAction } from '../history/history.queries.js';
 import { requireProject, toOptionDto } from '../projects/projects.service.js';
 import { updateProjectRow } from '../projects/projects.queries.js';
 import {
@@ -62,6 +63,23 @@ function applyOrFail(doc: DesignDocument, patch: DocumentPatch): DesignDocument 
 
 /** A picture the server just made from a layer's hand edits: the one file that layer may now point at. */
 type Merged = { layerId: string; fileId: string };
+
+/**
+ * Looking at another option writes nothing (docs/08 #15). The first change a person makes or
+ * keeps on an option they switched to is what records the pick, once, just before it.
+ */
+async function recordPickBeforeChange(tx: DbOrTx, option: { id: string; projectId: string; label: string }, userId: string): Promise<void> {
+  const lastPick = await findLastProjectEventOfAction(tx, option.projectId, 'option_selected');
+  if (lastPick?.optionId === option.id) return;
+  await appendEvent(tx, {
+    projectId: option.projectId,
+    optionId: option.id,
+    actorType: 'user',
+    actorUserId: userId,
+    action: 'option_selected',
+    summary: `Picked option ${option.label}`,
+  });
+}
 
 type Change =
   | { kind: 'manual'; userId: string; patch: DocumentPatch; summary: string; merged?: Merged }
@@ -127,6 +145,7 @@ export async function commitPatch(tx: DbOrTx, optionId: string, baseVersion: num
   const stamped = validDocument(stampProvenance(option.document, after, change.patch, actor, originals));
   const updatedBy = change.kind === 'manual' ? change.userId : change.approvedByUserId;
   const updated = await updateOptionDocument(tx, optionId, stamped, option.documentVersion + 1, updatedBy);
+  await recordPickBeforeChange(tx, option, updatedBy);
   const event =
     change.kind === 'manual'
       ? await appendEvent(tx, {
@@ -288,6 +307,7 @@ async function step(optionId: string, userId: string, direction: 'undo' | 'redo'
     if (!restored) throw new AppError('INTERNAL', 'History is missing a document snapshot');
     // Snapshots carry their own provenance, so nothing is relabelled by undo or redo.
     const updated = await updateOptionDocument(tx, optionId, validDocument(restored), option.documentVersion + 1, userId);
+    await recordPickBeforeChange(tx, option, userId);
     const event = await appendEvent(tx, {
       projectId: option.projectId,
       optionId,
@@ -323,15 +343,6 @@ export async function selectOption(projectId: string, optionId: string, userId: 
   const option = await requireOption(db, optionId);
   if (option.projectId !== projectId) throw notFound('Design option');
   if (project.selectedOptionId === optionId) return;
-  await db.transaction(async (tx) => {
-    await updateProjectRow(tx, projectId, { selectedOptionId: optionId, updatedBy: userId });
-    await appendEvent(tx, {
-      projectId,
-      optionId,
-      actorType: 'user',
-      actorUserId: userId,
-      action: 'option_selected',
-      summary: `Picked option ${option.label}`,
-    });
-  });
+  // No history row here: the pick is recorded with the first change on this option.
+  await updateProjectRow(db, projectId, { selectedOptionId: optionId, updatedBy: userId });
 }

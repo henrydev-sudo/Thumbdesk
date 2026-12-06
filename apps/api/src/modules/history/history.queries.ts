@@ -1,4 +1,4 @@
-import { asc, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import type { DbOrTx } from '../../db/client.js';
 import { designEvents, projects } from '../../db/schema.js';
 
@@ -31,4 +31,14 @@ export async function insertEvent(tx: DbOrTx, row: typeof designEvents.$inferIns
 
 export async function findProjectEvents(db: DbOrTx, projectId: string): Promise<EventRow[]> {
   return db.select().from(designEvents).where(eq(designEvents.projectId, projectId)).orderBy(asc(designEvents.seq));
+}
+
+export async function findLastProjectEventOfAction(tx: DbOrTx, projectId: string, action: string): Promise<EventRow | undefined> {
+  const [last] = await tx
+    .select()
+    .from(designEvents)
+    .where(and(eq(designEvents.projectId, projectId), eq(designEvents.action, action)))
+    .orderBy(desc(designEvents.seq))
+    .limit(1);
+  return last;
 }

@@ -468,3 +468,41 @@ test('creating options again keeps the option the user worked on, hand-made laye
     assert.ok(t?.kind === 'text' && !firstRound.includes(t.text), `option ${o.label} has new wording`);
   }
 });
+
+test('looking at options writes no history; the first change on a picked option records the pick once (docs/08 #15)', async () => {
+  const bundle = await bundleOf();
+  const startId = bundle.project.selectedOptionId;
+  const others = bundle.options.filter((o) => o.id !== startId);
+  assert.ok(others.length >= 2, 'the create team made three options');
+  const picks = async () => (await call<DesignEvent[]>('GET', `/projects/${pid}/events`)).json.data.filter((e) => e.action === 'option_selected');
+  const before = (await picks()).length;
+
+  for (const o of [...others, ...others]) assert.equal((await call('POST', `/projects/${pid}/select-option`, { optionId: o.id })).status, 204);
+  assert.equal((await picks()).length, before, 'clicking through the options adds nothing');
+
+  const target = others.at(-1)!;
+  const option = await optionOf(target.id);
+  const layer = option.document.layers[0]!;
+  const first = await call<{ option: DesignOption }>('POST', `/design-options/${target.id}/patches`, { baseVersion: option.documentVersion, patch: [{ op: 'updateLayer', layerId: layer.id, changes: { opacity: 0.9 } }], summary: 'Set opacity to 90%' });
+  assert.equal(first.status, 200);
+  await call('POST', `/design-options/${target.id}/patches`, { baseVersion: first.json.data.option.documentVersion, patch: [{ op: 'updateLayer', layerId: layer.id, changes: { opacity: 0.8 } }], summary: 'Set opacity to 80%' });
+  const after = await picks();
+  assert.equal(after.length, before + 1, 'one pick for two edits');
+  assert.equal(after.at(-1)?.optionId, target.id);
+  assert.equal(after.at(-1)?.summary, `Picked option ${target.label}`);
+  const events = (await call<DesignEvent[]>('GET', `/projects/${pid}/events`)).json.data;
+  const pickIndex = events.findIndex((e) => e.id === after.at(-1)?.id);
+  assert.equal(events[pickIndex + 1]?.summary, 'Set opacity to 90%', 'the pick sits just before the change it came with');
+
+  // Another option: its first change records that pick; back on the target, undo records it again.
+  assert.equal((await call('POST', `/projects/${pid}/select-option`, { optionId: startId })).status, 204);
+  const start = await optionOf(startId!);
+  const startLayer = start.document.layers[0]!;
+  assert.equal((await call('POST', `/design-options/${startId}/patches`, { baseVersion: start.documentVersion, patch: [{ op: 'updateLayer', layerId: startLayer.id, changes: { opacity: 0.7 } }], summary: 'Set opacity to 70%' })).status, 200);
+  assert.equal((await picks()).length, before + 2);
+  assert.equal((await call('POST', `/projects/${pid}/select-option`, { optionId: target.id })).status, 204);
+  assert.equal((await call('POST', `/design-options/${target.id}/undo`)).status, 200);
+  const last = await picks();
+  assert.equal(last.length, before + 3);
+  assert.equal(last.at(-1)?.optionId, target.id);
+});

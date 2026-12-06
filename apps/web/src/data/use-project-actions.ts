@@ -8,7 +8,7 @@ export function useProjectEvents(projectId: string) {
   return useQuery({ queryKey: keys.projectEvents(projectId), queryFn: () => api.get<DesignEvent[]>(`/projects/${projectId}/events`) });
 }
 
-/** Picking an option is a user decision and is logged. */
+/** Picking an option to work on; the history records it with the first change on that option (docs/08 #15). */
 export function useSelectOption(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({

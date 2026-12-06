@@ -10,7 +10,9 @@ import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { ProgressBar } from '@/components/ui/feedback';
 import { Dot } from '@/components/ui/status';
-import { uploadSourceImage, useMoveSourceImage, useRemoveSourceImage } from './useResources';
+import { linkFromText, uploadSourceImage, useAddImageFromLink } from '@/data/use-source-images';
+import { LinkImport } from '@/components/link-import';
+import { useMoveSourceImage, useRemoveSourceImage } from './useResources';
 
 const ZONE_HINT: Record<LayerKind, string> = {
   character: 'Người hoặc nhân vật chính',
@@ -207,6 +209,9 @@ function Zone({ kind, bundle, images, disabled, pasted, onHover }: { kind: Layer
 export function SourceImagesCard({ bundle, disabled }: { bundle: ProjectBundle; disabled: boolean }) {
   const hovered = useRef<LayerKind | null>(null);
   const [pasted, setPasted] = useState<Pasted | null>(null);
+  const pasteLink = useAddImageFromLink(bundle.project.id);
+  const pasteLinkRef = useRef(pasteLink.mutate);
+  pasteLinkRef.current = pasteLink.mutate;
 
   // A picture copied from a browser or a screenshot tool goes to the zone under the pointer.
   useEffect(() => {
@@ -215,6 +220,13 @@ export function SourceImagesCard({ bundle, disabled }: { bundle: ProjectBundle; 
       const target = e.target instanceof HTMLElement ? e.target : null;
       if (!kind || disabled || target?.closest('input, textarea, [contenteditable="true"]')) return;
       const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'));
+      // A copied link to a picture is downloaded into the zone under the pointer.
+      const url = files.length === 0 ? linkFromText(e.clipboardData?.getData('text/plain') ?? '') : null;
+      if (url) {
+        e.preventDefault();
+        pasteLinkRef.current({ url, layerKind: kind });
+        return;
+      }
       if (files.length === 0) return;
       e.preventDefault();
       const stamp = Date.now();
@@ -232,7 +244,7 @@ export function SourceImagesCard({ bundle, disabled }: { bundle: ProjectBundle; 
       <CardHeader
         step={2}
         title="Source images, by layer"
-        hint="Ảnh gốc được giữ nguyên để làm hồ sơ bản quyền. Cutout agent tự cắt nền ảnh Character và Props. Bạn kéo ảnh vào, hoặc trỏ chuột vào một vùng rồi dán ảnh đã copy (Cmd+V)."
+        hint="Ảnh gốc được giữ nguyên để làm hồ sơ bản quyền. Cutout agent tự cắt nền ảnh Character và Props. Bạn kéo ảnh vào, hoặc trỏ chuột vào một vùng rồi dán ảnh hay link ảnh đã copy (Cmd+V)."
       />
       <div className="grid grid-cols-2 gap-2">
         {LAYER_KINDS.map((kind) => (
@@ -248,6 +260,11 @@ export function SourceImagesCard({ bundle, disabled }: { bundle: ProjectBundle; 
             }}
           />
         ))}
+      </div>
+      {pasteLink.isPending && <p className="mt-2 text-xs text-text-2" aria-live="polite">Đang tải ảnh từ link…</p>}
+      {pasteLink.isError && <p className="mt-2 text-xs text-danger" role="alert">{errorMessage(pasteLink.error)}</p>}
+      <div className="mt-3">
+        <LinkImport projectId={bundle.project.id} isDisabled={disabled} idPrefix="resources" />
       </div>
     </Card>
   );

@@ -1,12 +1,12 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { createIdeaReferenceRequestSchema, layerKindSchema, updateSourceImageRequestSchema } from '@thumbdesk/shared';
+import { createIdeaReferenceRequestSchema, layerKindSchema, sourceImageFromLinkRequestSchema, updateSourceImageRequestSchema } from '@thumbdesk/shared';
 import { db } from '../../db/client.js';
 import { env } from '../../env.js';
 import { AppError } from '../../lib/app-error.js';
 import { ok, parse } from '../../lib/http.js';
 import { listBenchmarks, requireProject } from '../projects/projects.service.js';
-import { addIdeaReference, addSourceImage, moveSourceImage, removeIdeaReference, removeSourceImage } from './resources.service.js';
+import { addIdeaReference, addSourceImage, addSourceImageFromLink, moveSourceImage, removeIdeaReference, removeSourceImage } from './resources.service.js';
 
 const idParams = z.object({ id: z.string().uuid() });
 
@@ -22,6 +22,14 @@ export async function resourcesRoutes(app: FastifyInstance): Promise<void> {
       throw new AppError('VALIDATION_FAILED', 'Không nhận được dữ liệu ảnh');
     }
     const image = await addSourceImage({ projectId: id, userId: request.userId, layerKind: query.layerKind, fileName: query.fileName, data: request.body });
+    return reply.status(201).send(ok(image));
+  });
+
+  /** Downloads one original from a public https link; stored like an upload. */
+  app.post('/projects/:id/source-images/from-link', async (request, reply) => {
+    const { id } = parse(idParams, request.params);
+    const body = parse(sourceImageFromLinkRequestSchema, request.body);
+    const image = await addSourceImageFromLink({ projectId: id, userId: request.userId, layerKind: body.layerKind, url: body.url });
     return reply.status(201).send(ok(image));
   });
 

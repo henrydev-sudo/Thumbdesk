@@ -117,6 +117,10 @@ export const layerKindSchema = z.enum(LAYER_KINDS);
 /** Moves a source picture to another zone. The stored original does not change. */
 export const updateSourceImageRequestSchema = z.object({ layerKind: layerKindSchema });
 
+/** A picture taken from a public https link (NextEp, a CDN, a shared image) into one zone. */
+export const sourceImageFromLinkRequestSchema = z.object({ url: z.string().trim().min(1).max(2000), layerKind: layerKindSchema });
+export type SourceImageFromLinkRequest = z.infer<typeof sourceImageFromLinkRequestSchema>;
+
 export const sourceImageSchema = z.object({
   id,
   projectId: id,

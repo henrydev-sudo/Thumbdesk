@@ -45,11 +45,6 @@ export function useUpdateChannel() {
   });
 }
 
-export function uploadSourceImage(projectId: string, layerKind: LayerKind, file: File, onProgress: (f: number) => void): Promise<SourceImage> {
-  const query = new URLSearchParams({ layerKind, fileName: file.name });
-  return uploadBinary<SourceImage>(`/projects/${projectId}/source-images?${query.toString()}`, file, onProgress);
-}
-
 /** Moves a picture to another zone; the stored original does not change. */
 export function useMoveSourceImage(projectId: string) {
   const queryClient = useQueryClient();

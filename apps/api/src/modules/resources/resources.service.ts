@@ -3,6 +3,7 @@ import { db } from '../../db/client.js';
 import { storage } from '../../deps.js';
 import { env } from '../../env.js';
 import { AppError, notFound } from '../../lib/app-error.js';
+import { fetchLinkImage } from '../../lib/link-image.js';
 import { fetchYoutubeThumbnail } from '../../lib/youtube-thumbnail.js';
 import { findFile } from '../files/files.queries.js';
 import { saveImage } from '../files/files.service.js';
@@ -31,6 +32,8 @@ export async function addSourceImage(input: {
   layerKind: LayerKind;
   fileName: string;
   data: Buffer;
+  /** The link the picture was downloaded from, kept in the history. */
+  sourceUrl?: string;
 }): Promise<SourceImage> {
   if (input.data.byteLength > env.MAX_IMAGE_BYTES) {
     throw new AppError('FILE_TOO_LARGE', `Ảnh quá lớn. Tối đa ${Math.round(env.MAX_IMAGE_BYTES / 1024 / 1024)} MB mỗi ảnh`);
@@ -55,7 +58,7 @@ export async function addSourceImage(input: {
       actorType: 'user',
       actorUserId: input.userId,
       action: 'source_image_added',
-      summary: `Added photo ${input.fileName} (${ZONE_LABEL[input.layerKind]}) · sha256 ${file.sha256.slice(0, 12)}`,
+      summary: `Added photo ${input.fileName} (${ZONE_LABEL[input.layerKind]})${input.sourceUrl ? ` from ${input.sourceUrl.slice(0, 300)}` : ''} · sha256 ${file.sha256.slice(0, 12)}`,
     });
     return row.id;
   });
@@ -63,6 +66,20 @@ export async function addSourceImage(input: {
   const created = all.find((s) => s.id === id);
   if (!created) throw notFound('Source image');
   return created;
+}
+
+/**
+ * Downloads a picture from a public https link and keeps it as an original, exactly like an
+ * upload: stored once with its sha256, never overwritten. The zone is checked before the
+ * download so a full zone costs no traffic; the link is written into the history.
+ */
+export async function addSourceImageFromLink(input: { projectId: string; userId: string; layerKind: LayerKind; url: string }): Promise<SourceImage> {
+  await requireProject(db, input.projectId);
+  if ((await countZoneImages(db, input.projectId, input.layerKind)) >= env.MAX_IMAGES_PER_ZONE) {
+    throw new AppError('ZONE_FULL', `Vùng ${ZONE_LABEL[input.layerKind]} đã đủ ${env.MAX_IMAGES_PER_ZONE} ảnh`);
+  }
+  const image = await fetchLinkImage(input.url, env.MAX_IMAGE_BYTES);
+  return addSourceImage({ projectId: input.projectId, userId: input.userId, layerKind: input.layerKind, fileName: image.fileName, data: image.data, sourceUrl: image.url });
 }
 
 /**

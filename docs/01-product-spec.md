@@ -447,7 +447,8 @@ nối khi lưu (dải báo, giữ thay đổi trong bộ nhớ và tự lưu l�
 **Việc:** quyết định có dùng thumbnail này không, dựa trên điểm, so sánh và A/B test.
 
 Bên trái là cột cố định: thumbnail đang xét, tổng điểm với nhãn Pass, Below 75 hoặc
-Simulated score, nút "Score again", các nút chọn phương án A, B, C kèm điểm, thẻ **Brief
+Simulated score, nút "Score again" (hoặc nhãn "Score kept" khi bản này đã có điểm thật, xem
+dưới), mục **Must-haves**, các nút chọn phương án A, B, C kèm điểm, thẻ **Brief
 in use** (cảm xúc, số từ tối đa, màu chính, thứ bắt buộc có, cùng nhãn Up to date, Out of
 date hoặc Updating…; lúc brief đang viết lại thì nhãn điểm là "Updating brief…"), và danh sách
 AI team (Critic, Text, Color, Research, Test) chỉ có chấm trạng thái. Việc của từng agent
@@ -543,6 +544,23 @@ tiêu chí khác (mục 3a):
 | 8 | Technical (kích thước, dung lượng, vùng an toàn) | 5 | |
 
 Ngưỡng duyệt: **75/100**. Dưới ngưỡng thì nút chính bị khoá, hiện "Approve · needs 75".
+
+**Điểm ổn định và gắn với brief (docs/08 #9 đến #12):**
+- Mỗi lần chấm ghi phiên bản thiết kế, phiên bản bộ tiêu chí và mã băm nội dung brief. Điểm
+  chỉ còn hiệu lực khi cả ba khớp với hiện tại.
+- Điểm thật đã kiểm tra đủ điều brief yêu cầu thì được giữ: nút "Score again" đổi thành nhãn
+  "Score kept", API từ chối chấm lại (`ALREADY_SCORED`) và Critic trả lại điểm cũ, không gọi
+  mô hình lần nữa. Sửa thiết kế, brief hoặc bộ tiêu chí thì chấm lại được. Điểm giả lập và
+  điểm cũ chưa kiểm tra must-have vẫn chấm lại được.
+- Mục **Must-haves** liệt kê từng điều trong "Must have" của brief, mỗi điều có chấm và nhãn
+  Seen hoặc Missing, cùng lý do khi thiếu và số "N/M seen". Bảng "3 options side by side" có
+  hàng "Must-haves seen".
+- Khi brief đổi mà thiết kế giữ nguyên, điểm cũ hết hiệu lực; lần chấm sau hiện câu "Điểm đổi
+  từ X vì brief đổi; thiết kế giữ nguyên." (hoặc "vì bộ tiêu chí đổi") và lịch sử ghi
+  "was X on the same design before the brief changed".
+- Duyệt bị từ chối khi brief đã đổi sau lần chấm (`EVALUATION_MISSING`). Đạt 75 mà còn thiếu
+  điều brief yêu cầu thì nút chính khoá cho đến khi người dùng tick "Approve without …";
+  API trả `MUST_HAVE_MISSING` nếu thiếu tick, và lịch sử ghi "approved without must-haves: …".
 Thanh mức màu xanh khi đạt từ 80% điểm tối đa, màu vàng khi thấp hơn.
 
 **A/B test, hai cách:**

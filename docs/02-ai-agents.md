@@ -205,6 +205,14 @@ giả bằng agent thật mà không đổi giao diện.
   của agent giả ghi rõ là giả lập (`isSimulated`).
 - `critic` chấm theo bộ tiêu chuẩn của dự án ở phiên bản mới nhất và ghi `standardVersionId`
   vào lần chấm. Dự án chưa chọn chủ đề thì chấm bằng bộ tiêu chí mặc định v1.
+- `critic` nhận danh sách "Must have" của brief và trả `mustHaves` gồm từng điều, `isShown` và
+  lý do; thiếu điều nào thì lần chạy lỗi. Lần chấm ghi `briefHash` (sha256 nội dung brief,
+  `'none'` khi không có brief) và `mustHaves`. Critic giả đánh dấu một điều là thấy khi có layer
+  Character hiện (cho điều về mặt hoặc nhân vật) hoặc khi một từ từ 3 chữ cái trở lên khớp tên
+  layer, chữ hoặc tên file ảnh.
+- Khi phương án đã có điểm thật, đúng phiên bản thiết kế, bộ tiêu chí và brief, và đã kiểm tra
+  must-have, `critic` trả lại điểm đó mà không gọi mô hình (docs/08 #9, #10). Chấm qua
+  `/design-options/:id/evaluations` thì bị từ chối `ALREADY_SCORED`.
 - Khi `research` lỗi trong đội "Create with AI" (mô hình không trả lời), thẻ research báo
   lỗi, điểm ảnh tham chiếu cũ giữ nguyên và đội vẫn làm tiếp các bước sau. Dự án chưa chọn
   chủ đề hoặc chủ đề chưa có ảnh thì research xong ngay và nói rõ lý do.

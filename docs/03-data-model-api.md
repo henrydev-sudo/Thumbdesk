@@ -107,7 +107,7 @@ là của người dùng, và không được mang mask hay trỏ tới file ngo
 | `agent_runs` | `project_id`, `agent_id`, `status` (`idle` \| `running` \| `done` \| `failed`), `input` (jsonb), `output` (jsonb), `proposal` (jsonb), `decision` (`kept` \| `discarded`), `decided_by`, `error_message`, `started_at`, `finished_at`, `lesson_ids` (jsonb: các bài học có trong prompt của lần chạy), `settings_version` (version của `agent_settings` lúc chạy; 0 là cài đặt gốc; null ở lần chạy cũ) | Mỗi lần agent chạy |
 | `agent_settings` | `agent_id`, `version` (duy nhất theo agent), `mode` (`auto` \| `real` \| `simulated`), `text_model`, `image_model`, `instructions`, `examples` (jsonb: `{ situation, goodAnswer }[]`, tối đa 8), `prompt_overrides` (jsonb: id khung lệnh → bản sửa; thiếu id là dùng khung gốc) | Cài đặt của từng agent ở trang Agents. Chỉ thêm, không sửa; version cao nhất đang có hiệu lực |
 | `agent_lessons` | `channel_id` hoặc `standard_id` (đúng một trong hai, có ràng buộc trong cơ sở dữ liệu), `agent_id` (null là mọi agent thiết kế), `text`, `evidence`, `origin` (`agent` \| `user`), `status` (`proposed` \| `kept` \| `discarded`), `decided_by`, `decided_at`, `source_project_id`, `source_run_id`, `deleted_at` | Bài học của vòng học (`docs/02`, mục 8). Chỉ bài `kept` chưa cho nghỉ mới vào prompt. Không sửa nội dung; cho nghỉ bằng xoá mềm |
-| `evaluations` | `option_id`, `document_version`, `rubric_version`, `standard_version_id`, `criteria` (jsonb), `total` | Mỗi lần chấm là một dòng mới. Điểm chỉ còn hiệu lực khi `document_version` và `standard_version_id` khớp với hiện tại |
+| `evaluations` | `option_id`, `document_version`, `rubric_version`, `standard_version_id`, `criteria` (jsonb), `total`, `brief_hash`, `must_haves` (jsonb) | Mỗi lần chấm là một dòng mới. Điểm chỉ còn hiệu lực khi `document_version`, `standard_version_id` và `brief_hash` khớp với hiện tại (`brief_hash` null ở dòng cũ được coi là khớp). Migration 0017 |
 | `ab_tests` | `project_id`, `method` (`take_turns` \| `youtube_test`), `option_a_id`, `option_b_id`, `option_c_id`, `duration_days`, `status`, `is_simulated`, `started_at`, `finished_at`, `winner_option_id`, `results_entered_at` | |
 | `ab_test_arms` | `ab_test_id`, `option_id`, `image_file_id`, `watch_time_share_bp`, `impressions`, `ctr_bp` | YouTube test: ảnh cho từng phương án và kết quả người dùng nhập |
 | `ab_test_days` | `ab_test_id`, `day`, `option_id`, `impressions`, `ctr_bp`, `watch_time_share_bp` | Số liệu từng ngày |
@@ -209,9 +209,9 @@ tải lại rồi áp lại.
 
 | Phương thức | Đường dẫn | Việc |
 |---|---|---|
-| POST | `/design-options/:id/evaluations` | Chấm điểm (chạy `critic`) |
-| GET | `/design-options/:id/evaluations/latest` | Điểm mới nhất |
-| POST | `/projects/:id/approve` | Duyệt để xuất; lỗi `SCORE_BELOW_THRESHOLD` nếu dưới 75, `SCORE_SIMULATED` nếu điểm do critic giả lập chấm |
+| POST | `/design-options/:id/evaluations` | Chấm điểm (chạy `critic`); 409 `ALREADY_SCORED` khi phương án đã có điểm thật còn hiệu lực và đã kiểm tra must-have |
+| GET | `/design-options/:id/evaluations/latest` | `{ evaluation, isCurrent, isKept }`; `evaluation` có `mustHaves`, `briefHash` và `change: { previousTotal, cause: 'brief' \| 'criteria' } \| null` |
+| POST | `/projects/:id/approve` | Body `{ acceptMissingMustHaves?: boolean }`. Duyệt để xuất; lỗi `EVALUATION_MISSING` nếu chưa chấm bản hiện tại hoặc brief đã đổi sau lần chấm, `SCORE_SIMULATED` nếu điểm do critic giả lập chấm, `SCORE_BELOW_THRESHOLD` nếu dưới 75, 422 `MUST_HAVE_MISSING` (kèm danh sách thiếu) nếu còn thiếu điều brief yêu cầu mà không gửi `acceptMissingMustHaves: true` |
 | POST | `/projects/:id/ab-tests` | Bắt đầu test: `{ method, optionAId, optionBId, optionCId?, durationDays, compositeFileIds? }`; YouTube test lỗi `SCORE_BELOW_THRESHOLD` nếu có phương án dưới 75 |
 | GET | `/ab-tests/:id` | Trạng thái và số liệu từng ngày |
 | POST | `/ab-tests/:id/stop` | Dừng test (YouTube test: huỷ, không có bản thắng) |

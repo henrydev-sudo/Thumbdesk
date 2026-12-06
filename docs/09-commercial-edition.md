@@ -1,0 +1,237 @@
+# 09 · Bản thương mại: tài khoản, tổ chức, credit (đề xuất, chờ duyệt)
+
+**Trạng thái: đề xuất, chưa làm.** Bản này vượt phạm vi trong CLAUDE.md, mục "Scope guard":
+
+- CLAUDE.md cấm hệ thống phân quyền và cấm nhiều tổ chức dùng chung.
+- Bản này cần thêm 1 thư viện mới.
+
+Vì vậy phải có Henry duyệt rồi mới làm. Duyệt xong thì ghi ngoại lệ vào CLAUDE.md và `docs/01`, như đã làm với trang Standards và trang Agents.
+
+## 1. Ba loại tài khoản
+
+| Vai | Thuộc về | Làm được |
+|---|---|---|
+| **Platform admin** (DIGINOVATE vận hành ThumbDesk) | Hệ thống | Tạo và khoá tổ chức. Cấp credit cho tổ chức (sau khi khách chuyển khoản). Đặt bảng giá credit. Xem dùng và chi phí thật của mọi tổ chức. Đặt lại mật khẩu cho chủ tổ chức. Không xem được nội dung thiết kế của khách nếu khách không mở quyền hỗ trợ. |
+| **Org owner** (chủ tổ chức khách hàng) | Một tổ chức | Mọi việc của nhân viên. Tạo, khoá, đặt lại mật khẩu tài khoản nhân viên. Chia credit cho từng nhân viên. Xem dùng theo nhân viên, kênh, agent, ngày. Quản lý kênh, chủ đề, cài đặt agent của tổ chức. |
+| **Member** (nhân viên của tổ chức) | Một tổ chức | Làm thumbnail như hiện nay. Xem số credit còn lại, đã dùng, và chi phí từng thumbnail của mình. |
+
+Thêm hai quy định:
+
+- Khách cá nhân là một tổ chức có một người, người đó là owner.
+- Một người chỉ thuộc một tổ chức. Không có chuyển qua lại giữa tổ chức, để đúng tinh thần không có "multi-tenant switching".
+
+## 2. Tách dữ liệu theo tổ chức
+
+Bảng mới:
+
+- `organizations`: tên, trạng thái (`active`, `suspended`), gói, ngày tạo.
+- `users` thêm các cột:
+  - `organization_id`, để trống với platform admin.
+  - `role`: `platform_admin`, `org_owner` hoặc `member`.
+  - `email` (duy nhất), `password_hash`, `is_disabled`, `must_change_password`.
+  - `totp_secret_enc`, `last_login_at`.
+- `sessions`: id ngẫu nhiên 32 byte (cookie chỉ giữ id này), `user_id`, `expires_at`, `last_seen_at`, `revoked_at`, `ip`, `user_agent`.
+
+Bảng có thêm `organization_id`:
+
+- projects
+- channels
+- standards (cùng versions, references, templates)
+- agent_settings
+- agent_lessons
+- benchmarks
+- feed_videos
+- ab_tests
+- files
+
+Quy tắc tách dữ liệu:
+
+- Mọi truy vấn lọc theo `organization_id` lấy từ phiên đăng nhập, không bao giờ lấy từ dữ liệu người dùng gửi lên.
+- Lọc ở một chỗ, trong lớp `*.queries.ts`.
+- Có bộ test chứng minh tổ chức A không đọc, sửa hay tải được file của tổ chức B.
+
+Ba quy tắc tin cậy hiện có vẫn giữ nguyên:
+
+- Ảnh gốc không bị ghi đè.
+- Lịch sử chỉ được thêm, không được sửa hay xoá.
+- Nguồn gốc layer không bị đổi nhãn.
+
+Lịch sử ghi thêm người làm là ai (`actor_user_id` đã có sẵn).
+
+## 3. Đăng nhập và bảo mật (cấp 1, Tiêu chuẩn, theo chuẩn bảo mật DIGINOVATE)
+
+ThumbDesk là công cụ làm việc nhóm. Quên mật khẩu thì phải lấy lại được. Vì vậy dùng cấp 1: máy chủ giữ khoá, quản trị viên đặt lại được mật khẩu.
+
+Mật khẩu:
+
+- Băm bằng **Argon2id (m = 64 MB, t = 3, p = 1)**.
+- Node 22 chưa có Argon2 sẵn, nên cần thêm thư viện `@node-rs/argon2`. Thư viện này cần duyệt (xem mục 8).
+- Không bao giờ ghi mật khẩu vào log.
+
+Phiên đăng nhập:
+
+- Cookie `httpOnly`, `Secure`, `SameSite=Lax`.
+- Đổi id phiên khi đăng nhập và khi đổi quyền.
+- Đăng xuất là thu hồi phiên ở máy chủ.
+- Không dùng 12 giờ thì phiên hết hạn.
+
+Xác thực 2 bước (TOTP):
+
+- Bắt buộc với platform admin và org owner. Khuyến khích với member.
+- QR theo RFC 6238.
+- Có 10 mã dự phòng dùng một lần, lưu dạng băm, chỉ hiện một lần.
+- Khoá TOTP mã hoá AES-256-GCM bằng khoá trong biến môi trường.
+
+Chống đoán mật khẩu:
+
+- Giới hạn số lần đăng nhập và đặt lại theo email và theo IP, bằng bảng đếm trong PostgreSQL (không thêm thư viện).
+- Sai 5 lần thì chờ, thời gian chờ tăng gấp đôi mỗi lần.
+
+Quên mật khẩu (bản đầu, không cần gửi email):
+
+- Owner đặt lại mật khẩu cho nhân viên. Platform admin đặt lại cho owner.
+- Mật khẩu tạm, bắt đổi ở lần đăng nhập đầu.
+- Mọi lần đặt lại đều ghi lại và báo cho chủ tài khoản ở lần đăng nhập sau.
+- Đặt lại qua email để bản sau, vì cần thêm thư viện gửi email.
+
+Tạo tài khoản nhân viên:
+
+- Owner nhập tên và email. Hệ thống tạo mật khẩu ngẫu nhiên 16 ký tự, sinh bằng bộ sinh ngẫu nhiên an toàn, có loại bỏ thiên lệch.
+- Owner thấy mật khẩu một lần để trao cho nhân viên. Nhân viên phải đổi ở lần đầu.
+
+## 4. Credit
+
+### 4.1 Đơn vị và giá
+
+- 1 credit là một số tiền cố định, ví dụ 1.000 đ. Con số này cần chốt.
+- Mỗi việc AI có một giá credit trong bảng `credit_prices`:
+  - Bảng có phiên bản. Platform admin sửa được.
+  - Mỗi lần trừ credit ghi phiên bản giá đã dùng.
+
+Bảng giá khởi điểm để đo thử, chưa phải giá bán:
+
+| Việc | Credit |
+|---|---|
+| Brief | 1 |
+| Cắt nền 1 ảnh (fal.ai) | 2 |
+| Research | 2 |
+| Idea (3 phương án) | 3 |
+| Critic chấm 1 lần | 2 |
+| Text, Layout, Color, Retouch | 1 |
+| Image vẽ mới (fal.ai) | 5 |
+| Coach | 1 |
+| Phân tích chuẩn (Standards) | 3 |
+| Xuất file, PSD, hồ sơ | 0 |
+
+Với lần thử trong `docs/08`, một thumbnail dùng:
+
+- Brief 1
+- Cắt 2 ảnh: 4
+- Research 2
+- Idea 3
+- Critic 5 lần: 10
+- Image 5
+- Text 1
+- Retouch 1
+- Coach 1
+
+Tổng khoảng **28 credit**.
+
+Giá bán phải chốt sau khi đo chi phí thật (mục 4.4) ít nhất một tuần. Không đặt giá theo ước đoán.
+
+### 4.2 Sổ credit chỉ được thêm
+
+Bảng `credit_entries` có cùng tinh thần với lịch sử thiết kế: không sửa, không xoá, mỗi dòng giữ mã băm của dòng trước. Các loại dòng:
+
+- `grant`: admin cấp cho tổ chức, kèm số chứng từ chuyển khoản.
+- `allocate` và `reclaim`: owner chia credit cho nhân viên hoặc thu về.
+- `hold`: giữ chỗ khi agent bắt đầu chạy.
+- `spend`: chốt khi agent chạy xong.
+- `release`: trả lại phần giữ chỗ khi agent lỗi hoặc người dùng dừng.
+- `adjust`: admin điều chỉnh, bắt buộc ghi lý do.
+
+Số dư là tổng các dòng. Không có cột số dư nào để sửa tay. Có hai ví:
+
+- **Ví tổ chức**: credit đã mua.
+- **Hạn mức nhân viên**: owner đặt, có thể tự làm mới mỗi tháng.
+
+Một lần chạy agent trừ đồng thời ví tổ chức và hạn mức của người bấm.
+
+### 4.3 Khi chạy agent
+
+1. Máy chủ kiểm tra đủ credit, rồi giữ chỗ đúng giá. Không đủ thì từ chối với mã `CREDITS_EXHAUSTED` và câu tiếng Việt nói rõ còn bao nhiêu, cần bao nhiêu, nhờ ai cấp thêm.
+2. Agent chạy xong thì chốt `spend`. Lỗi, dừng hoặc máy chủ khởi động lại thì `release`.
+3. Không thu tiền trùng:
+   - Mỗi lần gọi có khoá chống trùng.
+   - Riêng Critic chỉ chấm một lần cho mỗi phiên bản thiết kế, sửa luôn lỗi #9 và #10 của `docs/08`.
+4. Nút AI ghi giá, đúng quy tắc "nút nói điều sẽ xảy ra": "Create with AI · 10 credit", "Score · 2 credit".
+
+### 4.4 Đo chi phí thật
+
+Hiện `providers/claude.ts` chưa đọc số token mô hình trả về. Bản thương mại sẽ:
+
+- Ghi vào mỗi `agent_runs`:
+  - `model`
+  - `input_tokens`, `output_tokens`, `cache_read_tokens`
+  - chi phí fal.ai nếu có
+  - `cost_usd` tính từ bảng giá mô hình do admin nhập
+- Cho admin thấy biên lợi nhuận: credit thu được so với chi phí thật, theo tổ chức và theo agent.
+
+Lưu ý: cổng MCP (Claude trả lời thay mô hình) chỉ dùng cho thử nghiệm nội bộ. Bản thương mại gọi API bằng khoá của DIGINOVATE (`ANTHROPIC_API_KEY`, `FAL_KEY`) trên máy chủ.
+
+### 4.5 Người dùng thấy gì
+
+- **Thanh trên cùng**: "128 credit" cho member, "Tổ chức 4.250 credit" cho owner. Có chấm trạng thái và chữ, chuyển cảnh báo khi còn dưới 10%.
+- **Màn Export**: "Thumbnail này dùng 28 credit (≈ 28.000 đ)", liệt kê theo agent.
+- **Trang Usage**:
+  - Member xem việc của mình: theo ngày, theo dự án, theo agent.
+  - Owner xem thêm theo nhân viên và theo kênh, đặt hạn mức, xuất CSV.
+- **Trang Admin**:
+  - Danh sách tổ chức, cấp credit, bảng giá.
+  - Chi phí thật so với doanh thu.
+  - Khoá tổ chức.
+
+## 5. Thanh toán
+
+Bản đầu: khách chuyển khoản, platform admin cấp credit và ghi số chứng từ. Không cần cổng thanh toán.
+
+Cổng tự động (VNPay, MoMo hoặc Stripe) để bản sau, vì cần thư viện và hợp đồng mới.
+
+## 6. Màn hình mới
+
+- Đăng nhập, đổi mật khẩu lần đầu, bật TOTP.
+- `Usage` cho mọi vai.
+- `Team` cho owner: nhân viên, hạn mức.
+- `Admin` cho platform admin: tổ chức, cấp credit, bảng giá, chi phí.
+- Thẻ credit ở thanh trên cùng và dòng chi phí ở màn Export.
+
+Bốn màn chính (Resources, Design, Evaluate, Export) không đổi cách làm.
+
+## 7. Thứ tự làm
+
+| Giai đoạn | Nội dung | Kiểm tra |
+|---|---|---|
+| 0 | Sửa các lỗi P0 và P1 của `docs/08`: deadlock khi tải ảnh, chấm trùng. Tiền chỉ nên thu khi kết quả ổn định. | Test hiện có, cộng test tải song song. |
+| 1 | Bảng `organizations` và `sessions`, cột tài khoản trong `users`, đăng nhập, đăng xuất, đổi mật khẩu, TOTP, giới hạn số lần đăng nhập. Dữ liệu hiện có chuyển vào tổ chức "DIGINOVATE", tài khoản Henry thành owner. | Checklist cấp 1 của chuẩn bảo mật (mục 9). |
+| 2 | `organization_id` trên mọi bảng, lọc ở lớp queries. | Test tách tổ chức A/B cho mọi đường API và file. |
+| 3 | Owner tạo, khoá, đặt lại nhân viên. Trang Team. | Test vai: member không vào được Team và Admin, kể cả gọi API trực tiếp. |
+| 4 | Sổ credit, bảng giá, giữ chỗ, chốt, trả lại, ghi token và chi phí. Giá hiện trên nút. | Test: hết credit thì không chạy; agent lỗi thì trả credit; không trừ hai lần. |
+| 5 | Trang Usage, trang Admin, chi phí trên Export, xuất CSV. | Đối chiếu tổng sổ với tổng `agent_runs`. |
+
+## 8. Cần Henry quyết định
+
+1. Duyệt mở rộng phạm vi: vai, tổ chức, trang Team, Usage, Admin. Ghi vào CLAUDE.md.
+2. Duyệt thư viện `@node-rs/argon2` để băm mật khẩu theo chuẩn cấp 1, hoặc chọn `scrypt` có sẵn trong Node (không có trong chuẩn DIGINOVATE).
+3. Giá trị 1 credit bằng bao nhiêu tiền, và giá bán từng việc sau tuần đo.
+4. Tổ chức có được dùng khoá API riêng không. Nếu có thì không trừ credit phần mô hình, chỉ tính phí phần mềm.
+5. Đặt lại mật khẩu qua email (cần dịch vụ gửi mail) ở bản đầu, hay để bản sau.
+
+## 9. Checklist bảo mật cấp 1 (dán vào mỗi PR giai đoạn 1 đến 3)
+
+- [ ] Mật khẩu băm Argon2id m = 64 MB, t = 3, kiểm trong review.
+- [ ] Không có mật khẩu dạng chữ thường trong log hay cơ sở dữ liệu (grep log và DB).
+- [ ] Mật khẩu tạm dùng một lần, bắt đổi ở lần đăng nhập đầu, mất hiệu lực khi đã đổi.
+- [ ] Test chiếm phiên qua (session fixation) đạt. Đăng xuất thu hồi phiên ở máy chủ.
+- [ ] Giới hạn số lần đăng nhập được chứng minh bằng script 100 lần thử.
+- [ ] TOTP: quét QR bằng Google Authenticator, đăng ký, xác nhận rồi đăng nhập được.
+- [ ] Tổ chức A không đọc được dự án, file hay credit của tổ chức B qua mọi đường API.

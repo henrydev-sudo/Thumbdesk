@@ -333,3 +333,75 @@ test('layer effects: an outline and a shadow are drawn around one layer at its o
   const half = await pixel(faded, 394, 300);
   assert.ok(Math.abs(half[0] - 192) <= 2, `the outline fades with the layer: ${half.join(',')}`);
 });
+
+const rect = (id: string, x: number, y: number, width: number, height: number, fill: string, extra: Record<string, unknown> = {}): Layer =>
+  ({ ...base, id, name: id, kind: 'shape', shape: 'rectangle', transform: { ...base.transform, x, y }, width, height, isFilled: true, fill, strokeColor: '#000000', strokeWidth: 0, ...extra }) as Layer;
+
+test('docs/11: blend modes, clipping and fades are laid on with the shared maths', async () => {
+  const ground = rect('ground', 0, 0, 1280, 720, '#C86432');
+  const png = await renderDocumentPng(
+    doc([
+      // Multiply darkens, screen lightens the ground under them.
+      rect('m', 0, 0, 100, 100, '#808080', { blendMode: 'multiply' }),
+      rect('s', 200, 0, 100, 100, '#808080', { blendMode: 'screen' }),
+      // A clipped square shows only inside the small base square under it.
+      rect('clipped', 400, 0, 200, 200, '#00FF00', { isClipped: true }),
+      rect('baseSquare', 450, 50, 50, 50, '#0000FF'),
+      // A white bar fading out towards its bottom.
+      rect('fade', 700, 0, 100, 400, '#FFFFFF', { fades: [{ kind: 'linear', x1: 0.5, y1: 0.5, x2: 0.5, y2: 1 }] }),
+      ground,
+    ]),
+    async () => Buffer.alloc(0),
+  );
+  assert.deepEqual(await pixel(png, 50, 50), [100, 50, 25]);
+  assert.deepEqual(await pixel(png, 250, 50), [228, 178, 153]);
+  assert.deepEqual(await pixel(png, 470, 70), [0, 255, 0]);
+  assert.deepEqual(await pixel(png, 420, 20), [200, 100, 50]);
+  assert.deepEqual(await pixel(png, 750, 100), [255, 255, 255]);
+  const lower = await pixel(png, 750, 330);
+  assert.ok(lower[2] > 50 && lower[2] < 250, `fading part ${lower.join(',')}`);
+  const bottom = await pixel(png, 750, 398);
+  assert.ok(Math.abs(bottom[0] - 200) < 3 && Math.abs(bottom[2] - 50) < 3, `faded out ${bottom}`);
+});
+
+test('docs/11: gradient fills, coloured words, a soft eraser and the new adjustments', async () => {
+  const gradient = rect('g', 0, 0, 200, 100, '#000000', { fillGradient: { from: '#000000', to: '#FFFFFF', angle: 0 } });
+  const text: Layer = {
+    ...base,
+    id: 't',
+    name: 't',
+    kind: 'text',
+    transform: { ...base.transform, x: 300, y: 20 },
+    text: 'AAA BBB',
+    fontFamily: 'Anton',
+    fontSize: 120,
+    fill: '#FFFFFF',
+    styles: [{ start: 4, end: 7, fill: '#FF0000' }],
+  };
+  const erased = rect('e', 0, 300, 400, 100, '#FFFFFF', { cuts: [{ type: 'stroke', points: [0, 0.5, 1, 0.5], width: 0.8, softness: 1 }] });
+  const png = await renderDocumentPng(doc([text, gradient, erased]), async () => Buffer.alloc(0));
+  const left = await pixel(png, 10, 50);
+  const right = await pixel(png, 190, 50);
+  assert.ok(left[0] < 30 && right[0] > 225, `gradient ${left} → ${right}`);
+  // Red letters on the right half of the text, white ones on the left.
+  const { data, info } = await sharp(png).extract({ left: 300, top: 20, width: 600, height: 140 }).raw().toBuffer({ resolveWithObject: true });
+  let red = 0;
+  let white = 0;
+  for (let i = 0; i < data.length; i += info.channels) {
+    if ((data[i] ?? 0) > 200 && (data[i + 1] ?? 0) < 60) red += 1;
+    if ((data[i] ?? 0) > 200 && (data[i + 1] ?? 0) > 200) white += 1;
+  }
+  assert.ok(red > 1000 && white > 1000, `red ${red}, white ${white}`);
+  // The soft eraser clears the middle of the bar and leaves a soft edge.
+  assert.deepEqual(await pixel(png, 200, 350), [0, 0, 0]);
+  const edge = await pixel(png, 200, 315);
+  assert.ok(edge[0] > 0 && edge[0] < 255, `soft edge ${edge}`);
+
+  const half = rect('half', 640, 0, 640, 720, '#FFFFFF');
+  const blurred = await renderDocumentPng(doc([{ ...base, id: 'a', name: 'a', kind: 'adjustment', brightness: 0, contrast: 0, saturation: 0, hue: 0, blur: 20, vignette: 80 } as Layer, half]), async () => Buffer.alloc(0));
+  const atEdge = await pixel(blurred, 640, 360);
+  assert.ok(atEdge[0] > 40 && atEdge[0] < 230, `blurred edge ${atEdge}`);
+  const corner = await pixel(blurred, 1270, 10);
+  const middle = await pixel(blurred, 1000, 360);
+  assert.ok(corner[0] < middle[0], `vignette ${corner} vs ${middle}`);
+});

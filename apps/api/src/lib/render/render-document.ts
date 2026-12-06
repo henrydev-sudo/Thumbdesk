@@ -1,7 +1,19 @@
 import sharp from 'sharp';
 import {
-  adjustPixels,
+  applyAdjustment,
+  applyFades,
   applyLayerEffects,
+  blendModeOf,
+  clipBases,
+  compositeSheet,
+  cutStrokePasses,
+  fadesOf,
+  gradientLine,
+  needsSheet,
+  styledLines,
+  type Gradient,
+  type PixelSheet,
+  type TextRun,
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
   cloneRuns,
@@ -10,11 +22,11 @@ import {
   DEFAULT_TEXT_LINE_HEIGHT,
   ITALIC_SLANT,
   pointsPath,
-  regionPixels,
   shapeGeometry,
   SMOOTH_PASSES,
   visibleEffects,
   type AdjustmentLayer,
+  type Cut,
   type DesignDocument,
   type ImageLayer,
   type Layer,
@@ -41,7 +53,14 @@ import { configureFonts, textAscent } from './fonts.js';
 
 export type LoadFile = (fileId: string) => Promise<Buffer>;
 
-type DrawItem = { layer: ImageLayer | TextLayer | ShapeLayer | AdjustmentLayer | PaintLayer; alpha: number };
+type DrawItem = {
+  layer: ImageLayer | TextLayer | ShapeLayer | AdjustmentLayer | PaintLayer;
+  alpha: number;
+  /** For a clipped layer, the layer it clips to (docs/11). */
+  base?: DrawItem;
+  /** Hidden: a clipped layer whose base is hidden. */
+  isHidden?: boolean;
+};
 
 /** Largest image side embedded in the SVG; bigger photos are downsampled (same box size). */
 const MAX_EMBED_SIDE = 2560;
@@ -57,13 +76,30 @@ function transformAttr(layer: Layer): string {
   return `translate(${num(t.x)} ${num(t.y)}) rotate(${num(t.rotation)}) scale(${num(t.scaleX)} ${num(t.scaleY)})`;
 }
 
-/** Bottom-to-top list of visible leaf layers, with group opacity folded in. */
+/**
+ * Bottom-to-top list of visible leaf layers, with group opacity folded in. A clipped layer
+ * carries the layer it clips to, found among the layers of its own level (clipBases).
+ */
 function flatten(layers: Layer[], alpha: number, out: DrawItem[]): DrawItem[] {
+  const bases = clipBases(layers);
+  const items = new Map<number, DrawItem>();
   for (let i = layers.length - 1; i >= 0; i -= 1) {
     const layer = layers[i];
     if (!layer || !layer.isVisible) continue;
-    if (layer.kind === 'group') flatten(layer.children, alpha * layer.opacity, out);
-    else out.push({ layer, alpha });
+    if (layer.kind === 'group') {
+      flatten(layer.children, alpha * layer.opacity, out);
+      continue;
+    }
+    const baseIndex = bases[i];
+    const item: DrawItem = { layer, alpha };
+    if (baseIndex !== null && baseIndex !== undefined) {
+      const base = layers[baseIndex];
+      // A clipped layer over a hidden layer is hidden too, as in Photoshop.
+      if (!base?.isVisible) item.isHidden = true;
+      else item.base = items.get(baseIndex);
+    }
+    items.set(i, item);
+    if (!item.isHidden) out.push(item);
   }
   return out;
 }
@@ -75,6 +111,13 @@ function svgSheet(width: number, height: number, body: string): Buffer {
 }
 
 const LINE = 'fill="none" stroke-linecap="round" stroke-linejoin="round"';
+
+/** An eraser line in black: one pass, or the narrowing passes of a soft eraser (cutStrokePasses). */
+function eraserLine(cut: Extract<Cut, { type: 'stroke' }>): string {
+  return cutStrokePasses(cut.width, cut.softness)
+    .map((pass) => `<path d="${pointsPath(cut.points, false)}" ${LINE} stroke="#000"${pass.alpha < 1 ? ` stroke-opacity="${num(pass.alpha)}"` : ''} stroke-width="${num(pass.width)}"/>`)
+    .join('');
+}
 
 /**
  * The user's hand edits on a photo, like handEdited in the web renderer: softened along
@@ -113,15 +156,7 @@ async function applyHandEdits(pixels: Buffer, width: number, height: number, lay
   // Every cut only hides more, so all erased lines and areas go in one pass (drawn over each
   // other they hide as much as one after another), and each kept area is a pass of its own.
   const cuts = layer.cuts ?? [];
-  const erased = cuts
-    .map((cut) =>
-      cut.type === 'stroke'
-        ? `<path d="${pointsPath(cut.points, false)}" ${LINE} stroke="#000" stroke-width="${num(cut.width)}"/>`
-        : cut.isKept
-          ? ''
-          : `<path d="${pointsPath(cut.points, true)}" fill="#000"/>`,
-    )
-    .join('');
+  const erased = cuts.map((cut) => (cut.type === 'stroke' ? eraserLine(cut) : cut.isKept ? '' : `<path d="${pointsPath(cut.points, true)}" fill="#000"/>`)).join('');
   const passes = [
     ...(erased ? [{ input: svgSheet(width, height, erased), blend: 'dest-out' as const }] : []),
     ...cuts.flatMap((cut) => (cut.type === 'area' && cut.isKept ? [{ input: svgSheet(width, height, `<path d="${pointsPath(cut.points, true)}" fill="#000"/>`), blend: 'dest-in' as const }] : [])),
@@ -142,15 +177,7 @@ function cutsMask(layer: TextLayer | ShapeLayer | PaintLayer, id: number): { def
   const k = cutScale(layer);
   const inLayer = (marks: string) => `<g transform="${transformAttr(layer)} scale(${num(k.x)} ${num(k.y)})">${marks}</g>`;
   const mask = (maskId: string, ground: string, marks: string) => `<mask id="${maskId}" maskUnits="userSpaceOnUse" ${area}><rect ${area} fill="${ground}"/>${inLayer(marks)}</mask>`;
-  const erased = layer.cuts
-    .map((cut) =>
-      cut.type === 'stroke'
-        ? `<path d="${pointsPath(cut.points, false)}" ${LINE} stroke="#000" stroke-width="${num(cut.width)}"/>`
-        : cut.isKept
-          ? ''
-          : `<path d="${pointsPath(cut.points, true)}" fill="#000"/>`,
-    )
-    .join('');
+  const erased = layer.cuts.map((cut) => (cut.type === 'stroke' ? eraserLine(cut) : cut.isKept ? '' : `<path d="${pointsPath(cut.points, true)}" fill="#000"/>`)).join('');
   const defs: string[] = [];
   const ids: string[] = [];
   if (erased) {
@@ -255,90 +282,138 @@ async function advances(fontFamily: string, texts: readonly string[]): Promise<n
   return texts.map((t) => (t === '' ? 0 : (advanceCache.get(key(t)) ?? 0)));
 }
 
-/** One line of a text layer: where it starts in the box, and with letter spacing where each letter sits. */
-type LineLayout = { start: number; letters: Array<{ text: string; x: number }> | null };
+/** A run of letters in one colour, placed from the start of its line (docs/11). */
+type PlacedRun = TextRun & { x: number; letters: Array<{ text: string; x: number }> | null };
+
+/** One line of a text layer: where it starts in the box, and its coloured runs. */
+type LineLayout = { start: number; runs: PlacedRun[] };
+
+/** The laid-out lines, and the widest line's width (the box without the outline). */
+type TextLayout = { lines: LineLayout[]; inner: number };
 
 /**
  * Lines placed like the web renderer's textLayout: widths are advance widths, a line with
  * letter spacing is measured and drawn letter by letter, and shorter lines move right by
- * part of what they lack (none, half or all of it for left, centre and right).
+ * part of what they lack (none, half or all of it for left, centre and right). Each run
+ * starts after the width of the letters before it, as the browser measures them.
  */
-async function layoutLines(layer: TextLayer): Promise<LineLayout[]> {
-  const lines = layer.text.split('\n');
+async function layoutLines(layer: TextLayer): Promise<TextLayout> {
+  const styled = styledLines(layer);
   const spacing = layer.letterSpacing ?? 0;
   const share = { left: 0, center: 0.5, right: 1 }[layer.align ?? 'left'];
   if (!spacing) {
-    if (share === 0 || lines.length < 2) return lines.map(() => ({ start: 0, letters: null }));
-    const widths = (await advances(layer.fontFamily, lines)).map((a) => a * layer.fontSize);
+    const prefixes = styled.flatMap(({ line, runs }) => runs.map((r) => line.slice(0, r.from)));
+    const [lineWidths, prefixWidths] = await Promise.all([advances(layer.fontFamily, styled.map((l) => l.line)), advances(layer.fontFamily, prefixes)]);
+    const widths = lineWidths.map((a) => a * layer.fontSize);
     const inner = Math.max(1, ...widths);
-    return widths.map((w) => ({ start: (inner - w) * share, letters: null }));
+    let n = 0;
+    const lines = styled.map(({ runs }, i) => ({
+      start: (inner - (widths[i] ?? 0)) * share,
+      runs: runs.map((r) => ({ ...r, x: (prefixWidths[n++] ?? 0) * layer.fontSize, letters: null })),
+    }));
+    return { lines, inner };
   }
-  const split = lines.map((line) => [...line]);
-  const distinct = [...new Set(split.flat())];
+  const distinct = [...new Set(styled.flatMap(({ line }) => [...line]))];
   const sizes = await advances(layer.fontFamily, distinct);
   const advance = new Map(distinct.map((letter, i) => [letter, (sizes[i] ?? 0) * layer.fontSize]));
-  const placed = split.map((letters) => {
+  const placed = styled.map(({ line, runs }) => {
     let at = 0;
-    const out = letters.map((letter) => {
-      const x = at;
+    let unit = 0;
+    const letters = [...line].map((letter) => {
+      const out = { text: letter, x: at, unit };
       at += (advance.get(letter) ?? 0) + spacing;
-      return { text: letter, x };
+      unit += letter.length;
+      return out;
     });
-    return { letters: out, width: letters.length > 0 ? at - spacing : 0 };
+    const width = letters.length > 0 ? at - spacing : 0;
+    return {
+      width,
+      runs: runs.map((r) => {
+        const own = letters.filter((l) => l.unit >= r.from && l.unit < r.from + r.text.length);
+        return { ...r, x: 0, letters: own.map((l) => ({ text: l.text, x: l.x })) };
+      }),
+    };
   });
   const inner = Math.max(1, ...placed.map((p) => p.width));
-  return placed.map((p) => ({ start: (inner - p.width) * share, letters: p.letters }));
+  return { lines: placed.map((p) => ({ start: (inner - p.width) * share, runs: p.runs })), inner };
 }
 
-function textLinesSvg(layer: TextLayer, paint: string, layout: LineLayout[]): string {
+/** The text layer's own box (the web renderer's layerBox): widest line, outline on both sides, and the italic lean. */
+function textBox(layer: TextLayer, layout: TextLayout): { width: number; height: number } {
+  const lean = layer.italic ? ITALIC_SLANT * layer.fontSize * 0.9 : 0;
+  const lineHeight = layer.fontSize * (layer.lineHeight ?? DEFAULT_TEXT_LINE_HEIGHT);
+  return { width: layout.inner + (layer.strokeWidth ?? 0) * 2 + lean, height: layout.lines.length * lineHeight };
+}
+
+/** An SVG gradient across a layer's own box, like the browser's createLinearGradient. */
+function gradientDef(id: string, g: Gradient, width: number, height: number): string {
+  const line = gradientLine(g, width, height);
+  return `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${num(line.x1)}" y1="${num(line.y1)}" x2="${num(line.x2)}" y2="${num(line.y2)}"><stop offset="0" stop-color="${g.from}"/><stop offset="1" stop-color="${g.to}"/></linearGradient>`;
+}
+
+/** The lines of a text layer, each run of letters painted by `paint`. */
+function textLinesSvg(layer: TextLayer, paint: (run: PlacedRun) => string, layout: TextLayout): string {
   const lineHeight = layer.fontSize * (layer.lineHeight ?? DEFAULT_TEXT_LINE_HEIGHT);
   const ascent = textAscent(layer.fontFamily, layer.fontSize, layer.lineHeight);
   const stroke = layer.strokeColor && layer.strokeWidth ? layer.strokeWidth : 0;
   const font = fontAttrs(layer.fontFamily, layer.fontSize);
-  return layer.text
-    .split('\n')
-    .map((line, i) => {
-      const at = layout[i];
-      const x = stroke + (at?.start ?? 0);
+  return layout.lines
+    .map((at, i) => {
+      const x = stroke + at.start;
       const baseline = i * lineHeight + ascent;
       const y = num(baseline);
-      const drawn = !at?.letters
-        ? `<text x="${num(x)}" y="${y}" ${font} ${paint}>${escapeXml(line)}</text>`
-        : at.letters
-            .filter((l) => l.text.trim() !== '')
-            .map((l) => `<text x="${num(x + l.x)}" y="${y}" ${font} ${paint}>${escapeXml(l.text)}</text>`)
-            .join('');
+      const drawn = at.runs
+        .map((run) =>
+          !run.letters
+            ? `<text x="${num(x + run.x)}" y="${y}" ${font} ${paint(run)}>${escapeXml(run.text)}</text>`
+            : run.letters
+                .filter((l) => l.text.trim() !== '')
+                .map((l) => `<text x="${num(x + l.x)}" y="${y}" ${font} ${paint(run)}>${escapeXml(l.text)}</text>`)
+                .join(''),
+        )
+        .join('');
       // Italic: the same slant around the baseline as the web renderer.
       return layer.italic ? `<g transform="matrix(1 0 ${num(-ITALIC_SLANT)} 1 ${num(ITALIC_SLANT * baseline)} 0)">${drawn}</g>` : drawn;
     })
     .join('');
 }
 
-function textSvg(layer: TextLayer, alpha: number, id: number, layout: LineLayout[]): { defs: string; body: string } {
+function textSvg(layer: TextLayer, alpha: number, id: number, layout: TextLayout): { defs: string; body: string } {
   const stroke = layer.strokeColor && layer.strokeWidth ? layer.strokeWidth : 0;
-  const strokePaint = stroke ? `stroke="${escapeXml(layer.strokeColor ?? '#000')}" stroke-width="${num(stroke * 2)}" stroke-linejoin="round"` : '';
+  const strokeOf = (run: PlacedRun) => `stroke="${escapeXml(run.strokeColor ?? layer.strokeColor ?? '#000')}" stroke-width="${num(stroke * 2)}" stroke-linejoin="round"`;
   const transform = transformAttr(layer);
-  let defs = '';
+  const defs: string[] = [];
+  let ownFill = escapeXml(layer.fill);
+  if (layer.fillGradient) {
+    const box = textBox(layer, layout);
+    defs.push(gradientDef(`fill${id}`, layer.fillGradient, box.width, box.height));
+    ownFill = `url(#fill${id})`;
+  }
+  const fillOf = (run: PlacedRun) => (run.fill ? escapeXml(run.fill) : ownFill);
   let shadow = '';
   if (layer.shadow) {
     // Canvas shadows are not rotated or scaled by the layer transform, except for the
     // device scale (|scaleY|), so the filter sits outside the transformed group.
     const s = Math.abs(layer.transform.scaleY);
     const filterId = `shadow${id}`;
-    defs = `<filter id="${filterId}" filterUnits="userSpaceOnUse" x="${-CANVAS_WIDTH}" y="${-CANVAS_HEIGHT}" width="${CANVAS_WIDTH * 3}" height="${CANVAS_HEIGHT * 3}" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="${num((layer.shadow.blur * s) / 2)}"/><feOffset dx="${num(layer.shadow.x * s)}" dy="${num(layer.shadow.y * s)}" result="offset"/><feFlood flood-color="${escapeXml(layer.shadow.color)}"/><feComposite in2="offset" operator="in"/></filter>`;
+    defs.push(`<filter id="${filterId}" filterUnits="userSpaceOnUse" x="${-CANVAS_WIDTH}" y="${-CANVAS_HEIGHT}" width="${CANVAS_WIDTH * 3}" height="${CANVAS_HEIGHT * 3}" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="${num((layer.shadow.blur * s) / 2)}"/><feOffset dx="${num(layer.shadow.x * s)}" dy="${num(layer.shadow.y * s)}" result="offset"/><feFlood flood-color="${escapeXml(layer.shadow.color)}"/><feComposite in2="offset" operator="in"/></filter>`);
     // The canvas draws the shadow from the stroke when there is one, else from the fill.
-    const shadowPaint = stroke ? `fill="none" ${strokePaint}` : `fill="${escapeXml(layer.fill)}"`;
+    const shadowPaint = stroke ? (run: PlacedRun) => `fill="none" ${strokeOf(run)}` : (run: PlacedRun) => `fill="${fillOf(run)}"`;
     shadow = `<g filter="url(#${filterId})"><g transform="${transform}">${textLinesSvg(layer, shadowPaint, layout)}</g></g>`;
   }
-  const paint = `fill="${escapeXml(layer.fill)}" ${strokePaint} paint-order="stroke"`;
-  const body = `<g opacity="${num(alpha * layer.opacity)}">${shadow}<g transform="${transform}">${textLinesSvg(layer, paint, layout)}</g></g>`;
-  return { defs, body };
+  // Every outline first, then every fill, as the browser paints them, so an outline never covers the letters next to it.
+  const outlines = stroke ? textLinesSvg(layer, (run) => `fill="none" ${strokeOf(run)}`, layout) : '';
+  const fills = textLinesSvg(layer, (run) => `fill="${fillOf(run)}"`, layout);
+  const body = `<g opacity="${num(alpha * layer.opacity)}">${shadow}<g transform="${transform}">${outlines}${fills}</g></g>`;
+  return { defs: defs.join(''), body };
 }
 
-function shapeSvg(layer: ShapeLayer, alpha: number): string {
+function shapeSvg(layer: ShapeLayer, alpha: number, id: number): { defs: string; body: string } {
   const { outline, stroke, join } = shapeGeometry(layer);
+  const defs = layer.isFilled && layer.fillGradient ? gradientDef(`shapefill${id}`, layer.fillGradient, layer.width, layer.height) : '';
+  const fill = !layer.isFilled ? 'none' : layer.fillGradient ? `url(#shapefill${id})` : escapeXml(layer.fill);
   const paint =
-    `fill="${layer.isFilled ? escapeXml(layer.fill) : 'none'}"` +
+    `fill="${fill}"` +
     (stroke > 0 ? ` stroke="${escapeXml(layer.strokeColor)}" stroke-width="${num(stroke)}" stroke-linejoin="${join}"` : '');
   const element =
     outline.type === 'rect'
@@ -346,7 +421,7 @@ function shapeSvg(layer: ShapeLayer, alpha: number): string {
       : outline.type === 'ellipse'
         ? `<ellipse cx="${num(outline.cx)}" cy="${num(outline.cy)}" rx="${num(outline.rx)}" ry="${num(outline.ry)}" ${paint}/>`
         : `<polygon points="${outline.points.map(([x, y]) => `${num(x)},${num(y)}`).join(' ')}" ${paint}/>`;
-  return `<g opacity="${num(alpha * layer.opacity)}"><g transform="${transformAttr(layer)}">${element}</g></g>`;
+  return { defs, body: `<g opacity="${num(alpha * layer.opacity)}"><g transform="${transformAttr(layer)}">${element}</g></g>` };
 }
 
 /**
@@ -396,7 +471,7 @@ export async function layerPicture(layer: TextLayer | ShapeLayer | PaintLayer): 
     solid.kind === 'text'
       ? textSvg(solid, 1, 0, await layoutLines(solid))
       : solid.kind === 'shape'
-        ? { defs: '', body: shapeSvg(solid, 1) }
+        ? shapeSvg(solid, 1, 0)
         : paintSvg(solid, 1, 0);
   const cuts = cutsMask(solid, 0);
   const viewWidth = CANVAS_WIDTH + PICTURE_MARGIN.x * 2;
@@ -436,7 +511,7 @@ async function drawRun(canvas: Buffer, items: DrawItem[], load: LoadFile, cache:
         item.layer.kind === 'text'
           ? textSvg(item.layer, item.alpha, i, await layoutLines(item.layer))
           : item.layer.kind === 'shape'
-            ? { defs: '', body: shapeSvg(item.layer, item.alpha) }
+            ? shapeSvg(item.layer, item.alpha, i)
             : paintSvg(item.layer, item.alpha, i);
       const cuts = cutsMask(item.layer, i);
       defs.push(svg.defs, cuts.defs);
@@ -452,15 +527,50 @@ async function drawRun(canvas: Buffer, items: DrawItem[], load: LoadFile, cache:
 
 const rawOptions = { raw: { width: CANVAS_WIDTH, height: CANVAS_HEIGHT, channels: 4 as const } };
 
-/** One layer with its outline, shadow, glow, rim light and light, laid on the canvas at its opacity. */
-async function drawWithEffects(canvas: Buffer, item: DrawItem, load: LoadFile, cache: Map<string, Promise<EmbeddedImage>>): Promise<Buffer> {
-  const effects = visibleEffects(item.layer);
-  const alone = await drawRun(Buffer.alloc(CANVAS_WIDTH * CANVAS_HEIGHT * 4), [{ layer: { ...item.layer, opacity: 1 }, alpha: 1 }], load, cache);
-  const pixels = new Uint8ClampedArray(alone.buffer, alone.byteOffset, alone.length);
-  applyLayerEffects(pixels, CANVAS_WIDTH, CANVAS_HEIGHT, effects, 1);
+/** The layer's own box before its transform, as the web renderer's layerBox: fades are shares of it. */
+async function ownBox(layer: DrawItem['layer'], load: LoadFile, cache: Map<string, Promise<EmbeddedImage>>): Promise<{ width: number; height: number }> {
+  if (layer.kind === 'image') return embedImage(layer, load, cache);
+  if (layer.kind === 'text') return textBox(layer, await layoutLines(layer));
+  if (layer.kind === 'shape' || layer.kind === 'paint') return { width: layer.width, height: layer.height };
+  return { width: CANVAS_WIDTH, height: CANVAS_HEIGHT };
+}
+
+/**
+ * The layer drawn alone at full opacity over the whole canvas, faded (docs/11), and with its
+ * effects (docs/10) unless it is only wanted as a clipping base. Same steps as the browser's
+ * layerSheet.
+ */
+async function aloneSheet(layer: DrawItem['layer'], withEffects: boolean, load: LoadFile, cache: Map<string, Promise<EmbeddedImage>>): Promise<PixelSheet & { data: Uint8ClampedArray }> {
+  const alone = await drawRun(Buffer.alloc(CANVAS_WIDTH * CANVAS_HEIGHT * 4), [{ layer: { ...layer, opacity: 1 }, alpha: 1 }], load, cache);
+  const data = new Uint8ClampedArray(alone.buffer, alone.byteOffset, alone.length);
+  const sheet = { left: 0, top: 0, width: CANVAS_WIDTH, height: CANVAS_HEIGHT, data };
+  const fades = fadesOf(layer);
+  if (fades.length > 0) applyFades(sheet, fades, layer.transform, await ownBox(layer, load, cache), 1);
+  if (withEffects) applyLayerEffects(data, CANVAS_WIDTH, CANVAS_HEIGHT, visibleEffects(layer), 1);
+  return sheet;
+}
+
+/**
+ * One layer with its fades, effects, blend mode and clipping, laid on the canvas at its
+ * opacity. A plain normal layer with effects keeps sharp's compositing, as before; a blend
+ * mode or a clipping base uses the shared compositing maths, as the browser does.
+ */
+async function drawAlone(canvas: Buffer, item: DrawItem, bases: Map<DrawItem, PixelSheet>, load: LoadFile, cache: Map<string, Promise<EmbeddedImage>>): Promise<Buffer> {
+  const sheet = await aloneSheet(item.layer, true, load, cache);
   const opacity = item.alpha * item.layer.opacity;
-  if (opacity < 1) for (let i = 3; i < pixels.length; i += 4) pixels[i] = (pixels[i] ?? 0) * opacity;
-  return sharp(canvas, rawOptions).composite([{ input: alone, ...rawOptions }]).raw().toBuffer();
+  const blendMode = blendModeOf(item.layer);
+  let clip: PixelSheet | null = null;
+  if (item.base) {
+    clip = bases.get(item.base) ?? (await aloneSheet(item.base.layer, false, load, cache));
+    bases.set(item.base, clip);
+  }
+  if (blendMode === 'normal' && !clip) {
+    const pixels: Uint8ClampedArray = sheet.data;
+    if (opacity < 1) for (let i = 3; i < pixels.length; i += 4) pixels[i] = (pixels[i] ?? 0) * opacity;
+    return sharp(canvas, rawOptions).composite([{ input: Buffer.from(pixels.buffer, pixels.byteOffset, pixels.length), ...rawOptions }]).raw().toBuffer();
+  }
+  compositeSheet(canvas, CANVAS_WIDTH, CANVAS_HEIGHT, sheet, { blendMode, opacity, clip });
+  return canvas;
 }
 
 /** The design as a 1280 × 720 PNG on black, like the browser's renderPng. */
@@ -470,20 +580,17 @@ export async function renderDocumentPng(doc: DesignDocument, load: LoadFile): Pr
   let canvas: Buffer = Buffer.alloc(CANVAS_WIDTH * CANVAS_HEIGHT * 4);
   for (let i = 3; i < canvas.length; i += 4) canvas[i] = 255;
   const cache = new Map<string, Promise<EmbeddedImage>>();
+  const bases = new Map<DrawItem, PixelSheet>();
   let run: DrawItem[] = [];
   for (const item of items) {
     if (item.layer.kind === 'adjustment') {
       if (run.length > 0) canvas = await drawRun(canvas, run, load, cache);
       run = [];
-      const region = item.layer.region;
-      const area = region ? regionPixels(region, 1, CANVAS_WIDTH, CANVAS_HEIGHT) : undefined;
-      // A region that is off the canvas changes nothing.
-      if (!region) adjustPixels(canvas, item.layer);
-      else if (area) adjustPixels(canvas, item.layer, { ...area, imageWidth: CANVAS_WIDTH });
-    } else if (visibleEffects(item.layer).length > 0) {
+      applyAdjustment(canvas, CANVAS_WIDTH, CANVAS_HEIGHT, item.layer, 1);
+    } else if (item.base || needsSheet(item.layer) || visibleEffects(item.layer).length > 0) {
       if (run.length > 0) canvas = await drawRun(canvas, run, load, cache);
       run = [];
-      canvas = await drawWithEffects(canvas, item, load, cache);
+      canvas = await drawAlone(canvas, item, bases, load, cache);
     } else run.push(item);
   }
   if (run.length > 0) canvas = await drawRun(canvas, run, load, cache);

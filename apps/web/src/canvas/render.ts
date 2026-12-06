@@ -1,6 +1,19 @@
 import {
   adjustPixels,
+  applyAdjustment,
+  applyFades,
   applyLayerEffects,
+  blendModeOf,
+  clipBases,
+  compositeSheet,
+  cutStrokePasses,
+  fadesOf,
+  gradientLine,
+  hasAreaFilters,
+  needsSheet,
+  styledLines,
+  type Gradient,
+  type PixelSheet,
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
   cloneRuns,
@@ -207,9 +220,14 @@ function cutAway(ctx: Ctx, cuts: readonly Cut[]): void {
   for (const cut of cuts) {
     if (cut.type === 'stroke') {
       ctx.globalCompositeOperation = 'destination-out';
-      ctx.lineWidth = cut.width;
-      tracePoints(ctx, cut.points, false);
-      ctx.stroke();
+      // A soft eraser line is several narrowing passes (cutStrokePasses), each hiding part of the layer.
+      for (const pass of cutStrokePasses(cut.width, cut.softness)) {
+        ctx.globalAlpha = pass.alpha;
+        ctx.lineWidth = pass.width;
+        tracePoints(ctx, cut.points, false);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
     } else {
       ctx.globalCompositeOperation = cut.isKept ? 'destination-in' : 'destination-out';
       tracePoints(ctx, cut.points, true);
@@ -401,8 +419,24 @@ function drawTextLayer(ctx: Ctx, layer: TextLayer, scale: number, effects = true
   drawWithCuts(ctx, layer, scale, (target) => drawText(target, layer, scale, effects));
 }
 
+/** A canvas gradient across a layer's own box (gradientLine), in the layer's own units. */
+function gradientPaint(ctx: Ctx, g: Gradient, width: number, height: number): CanvasGradient {
+  const line = gradientLine(g, width, height);
+  const paint = ctx.createLinearGradient(line.x1, line.y1, line.x2, line.y2);
+  paint.addColorStop(0, g.from);
+  paint.addColorStop(1, g.to);
+  return paint;
+}
+
+/** Where each letter run of a line starts, from the line's start: the width of the letters before it. */
+function runOffset(ctx: Ctx, line: string, from: number, spacing: number): number {
+  if (from === 0) return 0;
+  const before = line.slice(0, from);
+  return spacing ? lineWidth(ctx, before, spacing) + spacing : ctx.measureText(before).width;
+}
+
 function drawText(ctx: Ctx, layer: TextLayer, scale: number, effects: boolean): void {
-  const lines = textLines(layer);
+  const lines = styledLines(layer);
   const lineHeight = lineHeightOf(layer);
   const ascent = textAscent(layer);
   const stroke = layer.strokeColor && layer.strokeWidth ? layer.strokeWidth : 0;
@@ -416,9 +450,14 @@ function drawText(ctx: Ctx, layer: TextLayer, scale: number, effects: boolean): 
   ctx.textBaseline = 'alphabetic';
   ctx.lineJoin = 'round';
   ctx.miterLimit = 2;
-  lines.forEach((line, i) => {
+  const box = layer.fillGradient ? layerBox(layer, new Map()) : null;
+  const fillPaint = layer.fillGradient && box ? gradientPaint(ctx, layer.fillGradient, box.width, box.height) : layer.fill;
+  lines.forEach(({ line, runs }, i) => {
     const x = starts[i] ?? stroke;
     const y = i * lineHeight + ascent;
+    // Runs of letters in their own colours (docs/11): every outline first, then every fill, so
+    // an outline never covers the letters next to it.
+    const placed = runs.map((run) => ({ ...run, x: x + runOffset(ctx, line, run.from, spacing) }));
     ctx.save();
     // Italic: slant around this line's baseline (ITALIC_SLANT, the same in every renderer).
     if (layer.italic) ctx.transform(1, 0, -ITALIC_SLANT, 1, ITALIC_SLANT * y, 0);
@@ -428,23 +467,29 @@ function drawText(ctx: Ctx, layer: TextLayer, scale: number, effects: boolean): 
       ctx.shadowBlur = layer.shadow.blur * deviceScale;
       ctx.shadowOffsetX = layer.shadow.x * deviceScale;
       ctx.shadowOffsetY = layer.shadow.y * deviceScale;
-      if (stroke && layer.strokeColor) {
-        ctx.strokeStyle = layer.strokeColor;
-        ctx.lineWidth = stroke * 2;
-        paintLine(ctx, 'stroke', line, x, y, spacing);
-      } else {
-        ctx.fillStyle = layer.fill;
-        paintLine(ctx, 'fill', line, x, y, spacing);
+      for (const run of placed) {
+        if (stroke && layer.strokeColor) {
+          ctx.strokeStyle = run.strokeColor ?? layer.strokeColor;
+          ctx.lineWidth = stroke * 2;
+          paintLine(ctx, 'stroke', run.text, run.x, y, spacing);
+        } else {
+          ctx.fillStyle = run.fill ?? fillPaint;
+          paintLine(ctx, 'fill', run.text, run.x, y, spacing);
+        }
       }
       ctx.restore();
     }
     if (effects && stroke && layer.strokeColor) {
-      ctx.strokeStyle = layer.strokeColor;
       ctx.lineWidth = stroke * 2;
-      paintLine(ctx, 'stroke', line, x, y, spacing);
+      for (const run of placed) {
+        ctx.strokeStyle = run.strokeColor ?? layer.strokeColor;
+        paintLine(ctx, 'stroke', run.text, run.x, y, spacing);
+      }
     }
-    ctx.fillStyle = layer.fill;
-    paintLine(ctx, 'fill', line, x, y, spacing);
+    for (const run of placed) {
+      ctx.fillStyle = run.fill ?? fillPaint;
+      paintLine(ctx, 'fill', run.text, run.x, y, spacing);
+    }
     ctx.restore();
   });
   ctx.restore();
@@ -467,7 +512,7 @@ function drawShape(ctx: Ctx, layer: ShapeLayer, scale: number): void {
     ctx.closePath();
   }
   if (layer.isFilled) {
-    ctx.fillStyle = layer.fill;
+    ctx.fillStyle = layer.fillGradient ? gradientPaint(ctx, layer.fillGradient, layer.width, layer.height) : layer.fill;
     ctx.fill();
   }
   if (stroke > 0) {
@@ -482,14 +527,18 @@ function drawShape(ctx: Ctx, layer: ShapeLayer, scale: number): void {
 /** Pixel maths for the adjustment layer (shared with the server renderer). */
 export { adjustPixels };
 
-/** Changes the pixels already drawn: all of them, or only the layer's region. */
+/**
+ * Changes the pixels already drawn: all of them, or only the layer's region, with the shared
+ * maths (applyAdjustment) the server uses too.
+ */
 function drawAdjustment(ctx: Ctx, layer: AdjustmentLayer, scale: number): void {
   const { width, height } = ctx.canvas;
   if (width === 0 || height === 0) return;
   const area = layer.region ? regionPixels(layer.region, scale, width, height) : { left: 0, top: 0, width, height };
   if (!area) return;
   const pixels = ctx.getImageData(area.left, area.top, area.width, area.height);
-  adjustPixels(pixels.data, layer);
+  if (hasAreaFilters(layer)) applyAdjustment(pixels.data, area.width, area.height, { ...layer, region: undefined }, scale);
+  else adjustPixels(pixels.data, layer);
   ctx.putImageData(pixels, area.left, area.top);
 }
 
@@ -511,46 +560,75 @@ function drawPlainLayer(ctx: Ctx, layer: Layer, assets: Assets, opts: DrawOption
   else if (layer.kind === 'paint') drawPaintLayer(ctx, layer, opts.scale);
 }
 
-type EffectsSheet = { assets: Assets; scale: number; applyMasks: boolean; width: number; height: number; left: number; top: number; canvas: OffscreenCanvas | null };
-/** Effects are slow to compute; a layer object is immutable, so its finished sheet is kept with it. */
-const effectsCache = new WeakMap<Layer, EffectsSheet>();
+type CachedSheet = { assets: Assets; scale: number; applyMasks: boolean; width: number; height: number; withEffects: boolean; sheet: PixelSheet | null; canvas: OffscreenCanvas | null };
+/** Effects and fades are slow to compute; a layer object is immutable, so its finished sheet is kept with it. */
+const sheetCache = new WeakMap<Layer, CachedSheet>();
+const clipCache = new WeakMap<Layer, CachedSheet>();
 
 /**
- * A layer with effects (docs/10): drawn alone at full opacity on a sheet big enough for its
- * outline, shadow and glow, run through the shared effect maths, then laid on the canvas at
- * the layer's opacity. The server renderer does the same with the same maths.
+ * The layer drawn alone at full opacity on a sheet big enough for its outline, shadow and
+ * glow, then faded (docs/11) and run through the shared effect maths (docs/10). The server
+ * renderer makes the same sheet with the same maths. Without effects (a clipping base) the
+ * sheet only holds the layer's own pixels, faded.
  */
-function drawLayerWithEffects(ctx: Ctx, layer: Layer, effects: LayerEffect[], assets: Assets, opts: DrawOptions): void {
-  const { width, height } = ctx.canvas;
-  let sheet = effectsCache.get(layer);
-  if (!sheet || sheet.assets !== assets || sheet.scale !== opts.scale || sheet.applyMasks !== opts.applyMasks || sheet.width !== width || sheet.height !== height) {
-    const b = layerBounds(layer, assets);
-    const reach = effectsReach(effects, opts.scale) + Math.ceil(layerPad(layer) * opts.scale);
-    const left = Math.max(0, Math.floor(b.left * opts.scale) - reach);
-    const top = Math.max(0, Math.floor(b.top * opts.scale) - reach);
-    const right = Math.min(width, Math.ceil(b.right * opts.scale) + reach);
-    const bottom = Math.min(height, Math.ceil(b.bottom * opts.scale) + reach);
-    let canvas: OffscreenCanvas | null = null;
-    if (right > left && bottom > top) {
-      canvas = new OffscreenCanvas(right - left, bottom - top);
-      const sctx = canvas.getContext('2d', { willReadFrequently: true });
-      if (!sctx) throw new Error('Canvas 2D is not available');
-      sctx.imageSmoothingQuality = 'high';
-      sctx.translate(-left, -top);
-      drawPlainLayer(sctx, { ...layer, opacity: 1 } as Layer, assets, opts);
-      const px = sctx.getImageData(0, 0, canvas.width, canvas.height);
-      applyLayerEffects(px.data, canvas.width, canvas.height, effects, opts.scale);
-      sctx.putImageData(px, 0, 0);
-    }
-    sheet = { assets, scale: opts.scale, applyMasks: opts.applyMasks, width, height, left, top, canvas };
-    effectsCache.set(layer, sheet);
+function layerSheet(layer: Layer, assets: Assets, opts: DrawOptions, width: number, height: number, withEffects: boolean): CachedSheet {
+  const cache = withEffects ? sheetCache : clipCache;
+  const hit = cache.get(layer);
+  if (hit && hit.assets === assets && hit.scale === opts.scale && hit.applyMasks === opts.applyMasks && hit.width === width && hit.height === height) return hit;
+  const effects = withEffects ? visibleEffects(layer) : [];
+  const b = layerBounds(layer, assets);
+  const reach = (effects.length > 0 ? effectsReach(effects, opts.scale) : 2) + Math.ceil(layerPad(layer) * opts.scale);
+  const left = Math.max(0, Math.floor(b.left * opts.scale) - reach);
+  const top = Math.max(0, Math.floor(b.top * opts.scale) - reach);
+  const right = Math.min(width, Math.ceil(b.right * opts.scale) + reach);
+  const bottom = Math.min(height, Math.ceil(b.bottom * opts.scale) + reach);
+  let sheet: PixelSheet | null = null;
+  let canvas: OffscreenCanvas | null = null;
+  if (right > left && bottom > top) {
+    canvas = new OffscreenCanvas(right - left, bottom - top);
+    const sctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!sctx) throw new Error('Canvas 2D is not available');
+    sctx.imageSmoothingQuality = 'high';
+    sctx.translate(-left, -top);
+    drawPlainLayer(sctx, { ...layer, opacity: 1 } as Layer, assets, opts);
+    const px = sctx.getImageData(0, 0, canvas.width, canvas.height);
+    sheet = { left, top, width: canvas.width, height: canvas.height, data: px.data };
+    applyFades(sheet, fadesOf(layer), layer.transform, layerBox(layer, assets), opts.scale);
+    applyLayerEffects(px.data, canvas.width, canvas.height, effects, opts.scale);
+    sctx.putImageData(px, 0, 0);
   }
-  if (!sheet.canvas) return;
-  ctx.save();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.globalAlpha *= layer.opacity;
-  ctx.drawImage(sheet.canvas, sheet.left, sheet.top);
-  ctx.restore();
+  const out = { assets, scale: opts.scale, applyMasks: opts.applyMasks, width, height, withEffects, sheet, canvas };
+  cache.set(layer, out);
+  return out;
+}
+
+/**
+ * Lays a layer's sheet on the canvas. A normal, unclipped layer is drawn as a picture; a
+ * blend mode or a clipping base goes through the shared compositing maths (docs/11) on the
+ * pixels under it, as the server does.
+ */
+function drawSheet(ctx: Ctx, layer: Layer, sheet: CachedSheet, clip: PixelSheet | null): void {
+  if (!sheet.sheet || !sheet.canvas) return;
+  const blendMode = blendModeOf(layer);
+  const opacity = ctx.globalAlpha * layer.opacity;
+  if (blendMode === 'normal' && !clip) {
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = opacity;
+    ctx.drawImage(sheet.canvas, sheet.sheet.left, sheet.sheet.top);
+    ctx.restore();
+    return;
+  }
+  const s = sheet.sheet;
+  const left = Math.max(0, s.left);
+  const top = Math.max(0, s.top);
+  const width = Math.min(ctx.canvas.width, s.left + s.width) - left;
+  const height = Math.min(ctx.canvas.height, s.top + s.height) - top;
+  if (width <= 0 || height <= 0) return;
+  const under = ctx.getImageData(left, top, width, height);
+  const shift = (p: PixelSheet): PixelSheet => ({ ...p, left: p.left - left, top: p.top - top });
+  compositeSheet(under.data, width, height, shift(s), { blendMode, opacity, clip: clip ? shift(clip) : null });
+  ctx.putImageData(under, left, top);
 }
 
 /** Room a layer draws outside its box on its own: text stroke and shadow, shape stroke, brush ends. */
@@ -562,23 +640,35 @@ function layerPad(layer: Layer): number {
 }
 
 function drawLayers(ctx: Ctx, layers: Layer[], assets: Assets, opts: DrawOptions): void {
+  const bases = clipBases(layers);
   // layers[0] is the top layer, so paint from the end.
   for (let i = layers.length - 1; i >= 0; i -= 1) {
     const layer = layers[i];
     if (!layer || !layer.isVisible) continue;
-    const effects = visibleEffects(layer);
-    if (effects.length > 0) drawLayerWithEffects(ctx, layer, effects, assets, opts);
-    else if (layer.kind === 'image') drawImageLayer(ctx, layer, assets, opts.scale, { applyMask: opts.applyMasks });
-    else if (layer.kind === 'text') drawTextLayer(ctx, layer, opts.scale);
-    else if (layer.kind === 'shape') drawShapeLayer(ctx, layer, opts.scale);
-    else if (layer.kind === 'paint') drawPaintLayer(ctx, layer, opts.scale);
-    else if (layer.kind === 'adjustment') drawAdjustment(ctx, layer, opts.scale);
-    else {
-      ctx.save();
-      ctx.globalAlpha *= layer.opacity;
-      drawLayers(ctx, layer.children, assets, opts);
-      ctx.restore();
-    }
+    drawLayer(ctx, layers, i, bases[i] ?? null, assets, opts);
+  }
+}
+
+function drawLayer(ctx: Ctx, layers: Layer[], i: number, baseIndex: number | null, assets: Assets, opts: DrawOptions): void {
+  const layer = layers[i] as Layer;
+  const base = baseIndex === null ? null : (layers[baseIndex] as Layer);
+  // A clipped layer over a hidden layer is hidden too, as in Photoshop.
+  if (base && !base.isVisible) return;
+  const { width, height } = ctx.canvas;
+  if (base || needsSheet(layer) || visibleEffects(layer).length > 0) {
+    const clip = base ? layerSheet(base, assets, opts, width, height, false).sheet : null;
+    if (base && !clip) return;
+    drawSheet(ctx, layer, layerSheet(layer, assets, opts, width, height, true), clip);
+  } else if (layer.kind === 'image') drawImageLayer(ctx, layer, assets, opts.scale, { applyMask: opts.applyMasks });
+  else if (layer.kind === 'text') drawTextLayer(ctx, layer, opts.scale);
+  else if (layer.kind === 'shape') drawShapeLayer(ctx, layer, opts.scale);
+  else if (layer.kind === 'paint') drawPaintLayer(ctx, layer, opts.scale);
+  else if (layer.kind === 'adjustment') drawAdjustment(ctx, layer, opts.scale);
+  else {
+    ctx.save();
+    ctx.globalAlpha *= layer.opacity;
+    drawLayers(ctx, layer.children, assets, opts);
+    ctx.restore();
   }
 }
 

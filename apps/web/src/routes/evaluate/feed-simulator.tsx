@@ -8,8 +8,9 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Banner, EmptyState, ErrorState, Skeleton } from '@/components/ui/feedback';
 import { Input, Segmented } from '@/components/ui/field';
-import { compactViews, timeAgo } from './feed-format';
+import { compactViews, timeAgo, typicalMeta } from './feed-format';
 import { ToggleButton } from './toggle-button';
+import { useYoutubePicture } from './use-youtube-picture';
 import { useAddFeedVideos, useClearFeed, useFeedVideos, useRemoveFeedVideo } from './useFeedVideos';
 import type { FeedReference } from './youtube-placements';
 
@@ -59,11 +60,14 @@ function metaOf(v: FeedVideo): string {
   return [v.viewCount !== null ? compactViews(v.viewCount) : null, v.publishedAt ? timeAgo(v.publishedAt) : null].filter(Boolean).join(' · ');
 }
 
-function Picture({ item, doc, width, isMarked, onRemove }: { item: Item; doc: DesignDocument | null; width: number; isMarked: boolean; onRemove?: () => void }) {
+function Picture({ item, doc, picture, width, isMarked, onRemove }: { item: Item; doc: DesignDocument | null; picture: string | null; width: number; isMarked: boolean; onRemove?: () => void }) {
   const height = Math.round((width * 9) / 16);
   return (
     <div className={cn('group relative shrink-0 overflow-hidden', width >= 300 ? 'rounded-xl' : 'rounded-lg', isMarked && item.kind === 'yours' && 'ring-[3px] ring-accent')} style={{ width, height }}>
-      {item.kind === 'yours' ? (
+      {item.kind === 'yours' && picture ? (
+        // Shown like the others: a YouTube-quality JPG in an <img>, scaled by the browser.
+        <img src={picture} alt="" className="h-full w-full bg-[#272727] object-cover" />
+      ) : item.kind === 'yours' ? (
         <DocumentView document={doc} width={width} className="rounded-none" ariaLabel="Your thumbnail in the feed" />
       ) : (
         <img src={fileUrl(item.fileId ?? '')} alt="" className="h-full w-full bg-[#272727] object-cover" loading="lazy" />
@@ -98,9 +102,9 @@ function Lines({ item, theme, isSmall, isMarked }: { item: Item; theme: Theme; i
   );
 }
 
-function FeedItem({ item, view, theme, doc, isMarked, onRemove }: { item: Item; view: View; theme: Theme; doc: DesignDocument | null; isMarked: boolean; onRemove?: () => void }) {
+function FeedItem({ item, view, theme, doc, pictureUrl, isMarked, onRemove }: { item: Item; view: View; theme: Theme; doc: DesignDocument | null; pictureUrl: string | null; isMarked: boolean; onRemove?: () => void }) {
   const width = VIEWS[view].width;
-  const picture = <Picture item={item} doc={doc} width={width} isMarked={isMarked} onRemove={onRemove} />;
+  const picture = <Picture item={item} doc={doc} picture={pictureUrl} width={width} isMarked={isMarked} onRemove={onRemove} />;
   if (view === 'search' || view === 'next') {
     return (
       <div className="flex gap-3">
@@ -135,7 +139,9 @@ export function FeedSimulator({ projectId, document: doc, title, channel, refere
   const [theme, setTheme] = useState<Theme>('dark');
   const [hasReferences, setHasReferences] = useState(true);
   const [isMarked, setIsMarked] = useState(false);
-  const [seed, setSeed] = useState(1);
+  // A random place from the start: a fixed first place would give yours away.
+  const [seed, setSeed] = useState(() => Math.floor(Math.random() * 1e9) + 2);
+  const youtubePicture = useYoutubePicture(doc);
 
   const list = videos.data ?? [];
   const items = useMemo(() => {
@@ -150,10 +156,11 @@ export function FeedSimulator({ projectId, document: doc, title, channel, refere
     }
     const shown = others.slice(0, VIEWS[view].count - 1);
     // Yours lands somewhere in the first screen, not always in the same place.
-    const at = seed === 1 ? Math.min(1, shown.length) : Math.floor(rand() * Math.min(shown.length + 1, view === 'home' ? 6 : 3));
-    const yours: Item = { key: 'yours', kind: 'yours', title: title || 'Untitled video', channel, meta: 'New', duration: '12:48' };
+    const at = Math.floor(rand() * Math.min(shown.length + 1, view === 'home' ? 6 : 3));
+    // The same kind of line as the videos around it: their middle views and age, a believable length.
+    const yours: Item = { key: 'yours', kind: 'yours', title: title || 'Untitled video', channel, meta: typicalMeta(list), duration: durationOf(`yours-${projectId}`) };
     return { shown: [...shown.slice(0, at), yours, ...shown.slice(at)], total: others.length };
-  }, [list, references, hasReferences, seed, view, title, channel]);
+  }, [list, references, hasReferences, seed, view, title, channel, projectId]);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -220,7 +227,19 @@ export function FeedSimulator({ projectId, document: doc, title, channel, refere
           </Button>
         )}
       </div>
-      <p className="mt-1 text-[11px] text-text-3">{VIEWS[view].note} Thời lượng của video khác là số giả lập.</p>
+      <p className="mt-1 text-[11px] text-text-3">
+        {VIEWS[view].note} Ảnh của bạn đi qua nén JPG như YouTube; dòng lượt xem và thời gian của bạn lấy mức giữa của các video bên cạnh. Thời lượng video là số giả lập.
+      </p>
+      {!title && (
+        <Banner tone="warning" className="mt-2">
+          Chưa có Video title nên ảnh của bạn hiện là "Untitled video" và dễ bị nhận ra. Bạn nhập Video title ở bước Resources.
+        </Banner>
+      )}
+      {youtubePicture.error && (
+        <Banner tone="warning" className="mt-2">
+          Không dựng được ảnh chất lượng YouTube ({youtubePicture.error}). Feed đang hiện ảnh nét gốc.
+        </Banner>
+      )}
 
       <div className="mt-3">
         {videos.isLoading ? (
@@ -247,7 +266,7 @@ export function FeedSimulator({ projectId, document: doc, title, channel, refere
               style={view === 'home' ? { gridTemplateColumns: `repeat(auto-fill, ${VIEWS.home.width}px)` } : view === 'phone' ? { background: t.page } : undefined}
             >
               {items.shown.map((item) => (
-                <FeedItem key={item.key} item={item} view={view} theme={theme} doc={doc} isMarked={isMarked} onRemove={item.feedVideoId ? () => remove.mutate(item.feedVideoId as string) : undefined} />
+                <FeedItem key={item.key} item={item} view={view} theme={theme} doc={doc} pictureUrl={youtubePicture.url} isMarked={isMarked} onRemove={item.feedVideoId ? () => remove.mutate(item.feedVideoId as string) : undefined} />
               ))}
             </div>
           </div>

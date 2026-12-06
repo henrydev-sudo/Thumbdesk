@@ -18,6 +18,7 @@ import { LayerName } from './layer-name';
 import { stepPatch } from './layer-order';
 import { LayersPanel } from './layers-panel';
 import { buildPhotoLayer, buildTextLayer } from './new-layers';
+import { CompareOptions } from './compare-options';
 import { OptionsStrip } from './options-strip';
 import { pendingProposal } from '@/data/pending-proposal';
 import { PhotoPicker } from './photo-picker';
@@ -98,6 +99,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
   const names = useNameMaps(bundle);
   const [tool, setTool] = useState<ToolId>('move');
   const [zoomIndex, setZoomIndex] = useState(2);
+  const [isComparing, setIsComparing] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [live, setLive] = useState<Live[] | null>(null);
   const [crop, setCrop] = useState<CropRect | null>(null);
@@ -894,6 +896,18 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
               liveDocument={workingDoc}
               phoneDocument={previewDoc ?? workingDoc}
               isDisabled={select.isPending || agentState.isWorking || editor.pendingCount > 0}
+              onCompare={() => setIsComparing(true)}
+            />
+          )}
+          {workingDoc && isComparing && (
+            <CompareOptions
+              projectId={bundle.project.id}
+              options={bundle.options}
+              selectedId={optionId}
+              liveDocument={workingDoc}
+              isSelectDisabled={select.isPending || agentState.isWorking || editor.pendingCount > 0}
+              onSelect={(id) => id !== optionId && select.mutate(id)}
+              onClose={() => setIsComparing(false)}
             />
           )}
         </div>

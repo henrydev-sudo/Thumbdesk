@@ -14,3 +14,21 @@ export function timeAgo(iso: string, now = Date.now()): string {
   if (days < 365) return unit(Math.floor(days / 30), 'month');
   return unit(Math.floor(days / 365), 'year');
 }
+
+function median(values: number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? (sorted[mid] as number) : Math.round(((sorted[mid - 1] as number) + (sorted[mid] as number)) / 2);
+}
+
+/**
+ * The line under your thumbnail in the feed test: the middle view count and the middle age of
+ * the videos around it, so nothing in the text gives away which one is yours. Empty when the
+ * others show nothing either.
+ */
+export function typicalMeta(videos: ReadonlyArray<{ viewCount: number | null; publishedAt: string | null }>, now = Date.now()): string {
+  const views = median(videos.flatMap((v) => (v.viewCount !== null ? [v.viewCount] : [])));
+  const published = median(videos.flatMap((v) => (v.publishedAt ? [new Date(v.publishedAt).getTime()] : [])));
+  return [views !== null ? compactViews(views) : null, published !== null ? timeAgo(new Date(published).toISOString(), now) : null].filter(Boolean).join(' · ');
+}

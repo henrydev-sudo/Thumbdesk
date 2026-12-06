@@ -1,5 +1,7 @@
 import type { DesignDocument, DesignOption } from '@thumbdesk/shared';
+import { Columns3 } from 'lucide-react';
 import { cn } from '@/lib/cn';
+import { Button } from '@/components/ui/button';
 import { DocumentView } from '@/canvas/document-view';
 
 export function OptionsStrip({
@@ -10,6 +12,7 @@ export function OptionsStrip({
   liveDocument,
   phoneDocument,
   isDisabled,
+  onCompare,
 }: {
   options: DesignOption[];
   /** Options made in earlier rounds that are stored but not listed. */
@@ -21,13 +24,23 @@ export function OptionsStrip({
   /** Exactly what the canvas shows, preview included. */
   phoneDocument: DesignDocument;
   isDisabled: boolean;
+  /** Opens the options large and side by side. */
+  onCompare: () => void;
 }) {
   // More than one round of options: smaller pictures, and the row scrolls sideways when it is full.
   const thumbWidth = options.length > 3 ? 104 : 128;
   return (
     <div className="flex shrink-0 items-end gap-6 border-t border-border bg-canvas-panel px-6 py-3">
       <div className="min-w-0 flex-1">
-        <p className="mb-1.5 text-xs text-text-2">AI options · click one to work on it</p>
+        <div className="mb-1.5 flex items-center gap-3">
+          <p className="text-xs text-text-2">AI options · click one to work on it</p>
+          {options.length > 1 && (
+            <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={onCompare}>
+              <Columns3 className="h-3.5 w-3.5" aria-hidden />
+              Compare {options.length} options large
+            </Button>
+          )}
+        </div>
         <div className="scrollbar-thin flex gap-3 overflow-x-auto p-0.5" role="radiogroup" aria-label="AI options">
           {options.map((o) => {
             const isSelected = o.id === selectedId;

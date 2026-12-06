@@ -10,6 +10,7 @@ import { latestRun, useAgentState, useRunAgent, useRunTeam } from '@/data/use-ag
 import { selectedOption } from '@/data/use-project';
 import { AGENT_STATUS, agentStatus } from '@/components/agent-card';
 import { StopAgentsButton } from '@/components/stop-agents-button';
+import { OptionsSideBySide } from '@/components/options-side-by-side';
 import { ProposalCard } from '@/components/proposal-card';
 import { Button } from '@/components/ui/button';
 import { Banner, EmptyState } from '@/components/ui/feedback';
@@ -28,7 +29,7 @@ import { YoutubePlacements, type FeedReference } from './youtube-placements';
 
 const TEAM: AgentId[] = ['critic', 'text', 'color', 'research', 'test'];
 
-type Tab = 'criteria' | 'youtube' | 'feed' | 'compare';
+type Tab = 'criteria' | 'options' | 'youtube' | 'feed' | 'compare';
 
 export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
   const projectId = bundle.project.id;
@@ -130,6 +131,7 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
 
   const tabs: Array<{ id: Tab; label: string }> = [
     { id: 'criteria', label: total !== null ? `Criteria · ${total}` : 'Criteria' },
+    { id: 'options', label: bundle.options.length > 1 ? `${bundle.options.length} options side by side` : 'Options side by side' },
     { id: 'youtube', label: checks && issueCount > 0 ? `On YouTube · ${issueCount} to look at` : 'On YouTube' },
     { id: 'feed', label: 'Feed test' },
     { id: 'compare', label: 'References and A/B test' },
@@ -288,6 +290,19 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
                 fixingAgent={fixingAgent}
                 onFix={(agentId) => runAgent.mutate({ agentId, optionId: option.id, input: { mode: 'fix' } })}
                 onScore={() => score.mutate(option.id)}
+              />
+            )}
+            {tab === 'options' && (
+              <OptionsSideBySide
+                options={bundle.options}
+                evaluations={evaluations.data}
+                selectedId={option.id}
+                isSelectDisabled={!canAct}
+                onSelect={(id) => select.mutate(id)}
+                onScore={(id) => score.mutate(id)}
+                scoringId={isScoring ? (score.variables ?? (state?.runningAgentId === 'critic' ? option.id : null)) : null}
+                canScore={canAct}
+                showCriteria
               />
             )}
             {tab === 'youtube' && (

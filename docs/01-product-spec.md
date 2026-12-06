@@ -56,8 +56,15 @@ Bốn thẻ, xếp lưới 2 × 2, cột phải là đội agent của bước n
    - **Graphics** là thứ đã làm sẵn: logo kênh, sticker, biểu tượng, huy hiệu. Ảnh ở vùng
      này được dùng nguyên như tải lên, Cutout agent không cắt nền. AI không tự đặt chúng
      vào phương án; người dùng thêm ở màn Design bằng công cụ thêm ảnh.
-   - Thêm ảnh bằng ba cách: kéo thả, bấm chọn file, hoặc trỏ chuột vào một vùng rồi dán
-     ảnh đã copy (Cmd+V). Ảnh dán được đặt tên `pasted-<giờ>`.
+   - Thêm ảnh bằng bốn cách: kéo thả, bấm chọn file, trỏ chuột vào một vùng rồi dán ảnh
+     đã copy (Cmd+V), hoặc dán link ảnh. Ảnh dán được đặt tên `pasted-<giờ>`.
+   - **From a link** (dưới bốn vùng): dán link https của một ảnh (ảnh NextEp, CDN, ảnh chia
+     sẻ trên mạng), chọn vùng, bấm "Add". Trỏ vào một vùng rồi dán link (Cmd+V) cũng được.
+     Máy chủ tải ảnh về và lưu như ảnh tải lên: một lần, kèm sha256; link được ghi vào lịch
+     sử. Chỉ nhận https ở cổng mặc định, tới địa chỉ trên Internet (không nhận máy nội bộ,
+     kể cả sau chuyển hướng), tối đa 25 MB, và nội dung phải thật là JPG, PNG hoặc WebP.
+     Link tới một trang web (không phải ảnh) được báo kèm cách lấy link ảnh. Link cần đăng
+     nhập hoặc đã hết hạn thì tải ảnh về máy rồi thêm từ máy.
    - Ảnh thả nhầm vùng thì chuyển sang vùng khác bằng nút mũi tên trên ảnh. Chỉ nhãn vùng
      đổi; file gốc, sha256 và thời điểm tải giữ nguyên, và việc chuyển được ghi lịch sử.
    - Ảnh nhỏ hơn mức nên dùng có nhãn "Low resolution" (chấm vàng kèm chữ): ảnh nền dưới
@@ -250,7 +257,7 @@ Anh Henry duyệt thêm trang này ngoài phạm vi bốn màn của `CLAUDE.md`
 Bố cục từ trái sang phải:
 
 - **Thanh công cụ dọc (48 px):** Move, Select area, Lasso, Crop, Brush, Eraser, Retouch,
-  Pen, Shape, Text, Photo, Color picker, Zoom. Công cụ đang chọn có viền màu nhấn. Dải ngang phía
+  Pen, Shape, Text, Add image, Color picker, Zoom. Công cụ đang chọn có viền màu nhấn. Dải ngang phía
   trên hiện tên công cụ và một dòng hướng dẫn tiếng Việt, cùng các nút riêng của công cụ đó.
   Cả 13 công cụ đều dùng được (Lasso, Brush, Eraser, Retouch và Pen thêm 12/2026, Henry
   duyệt làm sớm hơn kế hoạch).
@@ -301,10 +308,32 @@ Bố cục từ trái sang phải:
     cỡ (viền giữ nguyên độ dày), đổi màu nền, màu và độ dày viền ở cột Layers.
   - **Text:** "Add text" thêm một layer chữ của người dùng (font Anton, vàng viền đen) ở
     giữa ảnh; sửa nội dung, cỡ, màu, viền, bóng ở cột Layers như mọi layer chữ.
-  - **Photo:** mở danh sách ảnh gốc của dự án (cùng dữ liệu với màn Resources, kể cả ảnh
-    tải lên sau khi đã có phương án). Bấm một ảnh để đặt nó thành layer mới, nằm gọn trong
-    khung. Layer trỏ tới ảnh gốc đã lưu, không sao chép hay sửa ảnh gốc; nguồn gốc ghi
-    "Your photo". Máy chủ chỉ nhận ảnh gốc của dự án và không nhận mask gửi kèm.
+  - **Add image:** khung thêm ảnh ngay ở màn Design, không cần quay lại Resources.
+    - Trên cùng: chọn vùng (Character, Background, Props, Graphics), bấm "Upload" hoặc kéo
+      thả file vào khung. Ảnh JPG, PNG, WebP được lưu thành ảnh gốc của vùng đó, y như ở
+      Resources (một lần, kèm sha256, cùng giới hạn cỡ và số ảnh mỗi vùng), rồi đặt ngay
+      lên thiết kế thành layer mới; khung vẫn mở để thêm ảnh tiếp. Mỗi file có thanh tiến
+      độ; file lỗi hiện lý do.
+    - "From a link": như ở Resources, ảnh tải về vào vùng đang chọn rồi đặt lên thiết kế.
+    - File PSD (chọn hoặc kéo thả) mở thành các layer, xem mục **Mở file PSD** dưới đây.
+    - Bên dưới: ảnh gốc của dự án theo vùng (cùng dữ liệu với màn Resources). Bấm một ảnh
+      để đặt nó thành layer mới, nằm gọn trong khung.
+    Layer trỏ tới ảnh gốc đã lưu, không sao chép hay sửa ảnh gốc; nguồn gốc ghi "Your
+    photo". Máy chủ chỉ nhận ảnh gốc của dự án và không nhận mask gửi kèm.
+  - **Mở file PSD:** trình duyệt đọc file (bằng `ag-psd`, trong Web Worker), tối đa 300 MB
+    và 200 layer. Nhóm được mở ra (nhóm ẩn thì layer bên trong ẩn); layer mask áp vào độ
+    trong suốt của layer. Mỗi layer ảnh thành một PNG và được lưu làm ảnh gốc: layer dưới
+    cùng phủ kín khung vào vùng Background, còn lại vào Graphics (không bị cắt nền), hết
+    chỗ thì sang Props rồi Character. Layer chữ thành layer chữ sửa được: nội dung, cỡ (gồm
+    cả tỉ lệ của chữ), màu, viền (từ hiệu ứng Stroke), căn dòng, nghiêng; font đổi sang font
+    gần nhất trong Anton, Inter, JetBrains Mono. File được đặt vừa khung 1280×720, giữ tỉ lệ,
+    căn giữa. Tất cả layer vào thiết kế bằng một lần sửa ("Opened x.psd as N layers"), đúng
+    thứ tự trong PSD, và được chọn sẵn để di chuyển cùng lúc. Không mang sang: layer điều
+    chỉnh, clipping mask, chế độ hoà trộn, hiệu ứng khác ngoài Stroke, smart object chỉ lấy
+    ảnh đã dựng; màn hình báo những phần bỏ qua. Dự án không đủ chỗ cho mọi layer ảnh thì
+    không thêm gì và nói còn chỗ cho bao nhiêu ảnh; lỗi giữa chừng thì ảnh đã lưu vẫn ở
+    Resources nhưng không layer nào được thêm. Nguồn gốc: ảnh là "Your photo", chữ là của
+    người dùng; ThumbDesk không biết ai làm file PSD.
   - **Color picker:** bấm vào ảnh để lấy màu của điểm đó. Màu vừa lấy hiện trên dải ngang;
     "Use as fill" (với chữ là "Use as text color") hoặc "Use as outline" áp màu cho layer
     chữ hoặc hình đang chọn, và màu đó cũng thành màu vẽ hình tiếp theo.
@@ -337,10 +366,17 @@ Bố cục từ trái sang phải:
   - Phím: mũi tên dịch 1 đơn vị, Shift + mũi tên dịch 10 (một loạt bấm liền nhau là một
     dòng lịch sử); `[` và `]` đổi thứ tự; Esc bỏ chọn; phím chọn công cụ V (Move), M (Select
     area), L (Lasso), C (Crop), B (Brush), E (Eraser), R (Retouch), N (Pen), U (Shape),
-    T (Text), P (Photo), I (Color picker), Z (Zoom).
+    T (Text), P (Add image), I (Color picker), Z (Zoom).
   - Layer chữ: chọn font (Anton, Inter, JetBrains Mono) và nút đổi nhanh chữ in hoa, chữ
-    thường; căn dòng trái, giữa, phải; "Letter spacing" (khoảng cách chữ) và "Line height"
-    (khoảng cách dòng). Căn dòng chỉ thấy khác khi chữ có từ hai dòng.
+    thường; căn dòng trái, giữa, phải; nút "Italic" (chữ nghiêng); "Letter spacing" (khoảng
+    cách chữ) và "Line height" (khoảng cách dòng). Căn dòng chỉ thấy khác khi chữ có từ hai
+    dòng. Font không có bản nghiêng riêng, nên chữ nghiêng là chữ thường nghiêng 12° quanh
+    đường chân chữ, giống nhau trên trình duyệt, ảnh máy chủ vẽ và PSD (Faux Italic).
+  - Dấu tiếng Việt chạm dòng trên: chữ hoa mang hai dấu chồng (Ấ, Ồ, Ẫ) cần khoảng cách
+    dòng lớn hơn, nhất là khi dòng trên có dấu nặng hay chữ có đuôi (g, y, p) và khi chữ có
+    viền. Khi có thể chạm, dưới "Line height" hiện thẻ "Accents may touch" (chấm vàng kèm
+    chữ) nói dòng nào và mức nên dùng, cùng nút "Set line height to 1.25" đặt luôn mức đó.
+    Đây là quy tắc ước lượng theo font có sẵn: chỉ cảnh báo, không chặn.
   - Nút đồng hồ cạnh thanh zoom bật nhãn thời lượng "12:34" ở góc dưới phải, đúng chỗ YouTube
     đè lên thumbnail, để bạn tránh đặt chữ vào đó. Nhãn chỉ hiện trong lúc sửa, không nằm
     trong thiết kế, ảnh xuất hay PSD.
@@ -430,6 +466,7 @@ Bên phải là bốn tab:
   - cỡ nhỏ nhất còn đọc được
   - số chữ (tối đa khoảng 5)
   - chữ lặp tiêu đề
+  - dấu tiếng Việt có thể chạm dòng trên (cùng quy tắc với cảnh báo ở màn Design)
   - mép ảnh lẫn vào nền tối hoặc sáng (tương phản dưới 1,6:1)
   - ảnh phẳng khi chuyển xám
   - chữ lẫn vào nền với người mù màu: so màu chữ (và viền chữ) với nền ngay sau chữ, sau

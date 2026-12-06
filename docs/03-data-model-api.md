@@ -50,6 +50,7 @@ type TextLayer = LayerBase & {
   align?: 'left' | 'center' | 'right'; // mặc định left
   letterSpacing?: number;              // -20..200, đơn vị thiết kế
   lineHeight?: number;                 // 0.6..3 lần cỡ chữ, mặc định 1.12
+  italic?: boolean;                    // nghiêng 12° quanh đường chân chữ (ITALIC_SLANT), mọi renderer như nhau
 };
 // Hình vẽ. Hình lấp đầy hộp width × height (đơn vị riêng của layer, trước transform); mũi tên
 // chỉ từ cạnh trái sang cạnh phải, hướng là rotation. Đổi cỡ là đổi width và height, không đổi scale.
@@ -135,6 +136,7 @@ qua Zod. Tiền tố `/api`.
 | POST | `/channels` | Thêm kênh: `{ name, identity }`, `identity: null` là không lưu nhận diện; trùng tên trả 409 |
 | PATCH | `/channels/:id` | Sửa tên, lưu, đổi hoặc bỏ (`null`) nhận diện |
 | POST | `/projects/:id/source-images` | Tải ảnh gốc (multipart), tham số `layerKind` |
+| POST | `/projects/:id/source-images/from-link` | `{ url, layerKind }`: máy chủ tải ảnh từ link https công khai (kiểm tra lại sau mỗi chuyển hướng, từ chối địa chỉ nội bộ, tối đa `MAX_IMAGE_BYTES`, phải là JPG/PNG/WebP thật) rồi lưu như ảnh tải lên; lịch sử ghi link. Vùng đầy trả 409 trước khi tải |
 | PATCH | `/source-images/:id` | `{ layerKind }`: chuyển ảnh sang vùng khác; file gốc không đổi, vùng đầy trả 409, ghi lịch sử `source_image_moved` |
 | DELETE | `/source-images/:id` | Gỡ ảnh khỏi dự án (xoá mềm, file gốc vẫn giữ) |
 | POST | `/projects/:id/idea-references` | Thêm mẫu ý tưởng: `{ fileId }` (ảnh đã tải lên) hoặc `{ url }` (link YouTube, máy chủ tự lấy thumbnail), `learnNote` không bắt buộc |

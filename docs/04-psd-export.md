@@ -118,7 +118,9 @@ Sửa tay (thêm 12/2026):
   hiện, đen là ẩn), vì Photoshop tự vẽ lại chữ. Khi tắt "Keep text editable", phần xoá áp
   thẳng vào ảnh chữ. Hình vẽ và layer Drawing có phần xoá thì áp thẳng vào ảnh.
 - Layer chữ sửa được ghi thêm căn dòng (`justification`), khoảng cách dòng (`leading` = cỡ
-  chữ × line height) và khoảng cách chữ (`tracking`, tính bằng phần nghìn cỡ chữ).
+  chữ × line height), khoảng cách chữ (`tracking`, tính bằng phần nghìn cỡ chữ) và chữ
+  nghiêng (`fauxItalic`).
+- Chiều ngược lại (mở PSD thành layer ở màn Design) mô tả ở docs/01 §4, mục "Mở file PSD".
 - Đã đọc lại file bằng `ag-psd`: đủ layer, đúng ba giá trị chữ ở trên. Chưa mở bằng
   Photoshop, nên chưa biết Photoshop có hiện chữ căn giữa và chữ đã lật đúng như trên phần
   mềm không.

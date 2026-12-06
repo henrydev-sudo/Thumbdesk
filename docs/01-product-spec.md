@@ -307,6 +307,37 @@ Bố cục từ trái sang phải:
     một bước lịch sử khi thả ("Set the outline size of Character to 12"). Hiệu ứng được vẽ
     lại từ điểm ảnh của layer mỗi lần hiển thị; ảnh gốc không đổi. Trình duyệt và máy chủ
     (Critic, xuất ảnh) dùng chung một hàm điểm ảnh nên ra cùng một hình.
+  - **Blend, clip, fade (thêm 12/2026, `docs/11-layers-gap-analysis.md`):** layer ảnh, chữ,
+    hình và Drawing có mục này ở cột Properties.
+    - Blend: 16 cách trộn như Photoshop (Multiply làm tối, Screen làm sáng, Overlay tăng tương
+      phản…). Cột Layers ghi tên cách trộn sau nguồn gốc layer.
+    - "Clip to layer below": layer chỉ hiện trong phần có hình của layer ảnh, chữ hoặc hình gần
+      nhất bên dưới (ví dụ ảnh nằm trong chữ). Layer bị kẹp có mũi tên nhỏ ở cột Layers. Menu
+      chuột phải có "Clip to layer below" / "Release clipping", phím Ctrl+Alt+G.
+    - Fade: Bottom, Top, Left, Right, Oval làm layer mờ dần về một phía; thanh Size đổi độ dài
+      vùng mờ; tối đa 4 vùng mờ mỗi layer, mỗi vùng có nút xoá. Vùng mờ đi theo layer khi dời
+      hay đổi cỡ; ảnh gốc không đổi.
+    - Eraser có thêm thanh Softness: 0 xoá cứng, càng cao mép nét xoá càng mờ.
+  - **Chữ (thêm 12/2026):** bôi đen vài chữ trong ô Text rồi chọn "Words color" hoặc "Words
+    outline" để tô riêng các chữ đó; "Reset selected words" và "Reset all word colours" bỏ
+    màu riêng. Sửa nội dung chữ thì màu riêng đi theo chữ của nó. "Gradient fill" (chữ và hình)
+    tô hai màu From, To theo góc Angle.
+  - **Layer chỉnh màu (thêm 12/2026):** ba nhóm thanh trượt: Light (Brightness, Contrast,
+    Exposure, Shadows, Highlights), Colour (Saturation, Vibrance, Temperature, Hue), Detail
+    (Blur, Sharpen, Vignette). Blur làm nhoè mọi thứ bên dưới, hợp để nền lùi ra sau nhân vật.
+  - **Nhóm (thêm 12/2026):** chọn từ hai layer rồi bấm Ctrl+G, nút Group ở mục "N layers
+    selected" hoặc "Group N layers" ở menu chuột phải. Các layer được dồn liền nhau dưới một
+    dòng tiêu đề nhóm (mũi tên gập mở, mắt, khoá, tên đổi bằng bấm đúp, menu Ungroup). Bấm dòng
+    nhóm hoặc bấm một layer của nhóm trên ảnh để chọn cả nhóm; giữ Ctrl (Cmd) khi bấm trên ảnh
+    để chọn riêng một layer. Kéo layer vào giữa nhóm thì vào nhóm, kéo ra xa thì ra khỏi nhóm;
+    kéo dòng nhóm dời cả nhóm. Ctrl+Shift+G bỏ nhóm. Xoá hết layer của nhóm thì nhóm tự mất.
+  - **Nhiều layer đang chọn (thêm 12/2026):** "Align to" chọn Each other (căn theo nhau, trong
+    khung bao quanh chúng) hoặc Canvas (dời cả khối vào mép hoặc giữa ảnh). "Distribute
+    horizontally / vertically" chia đều khoảng cách, cần từ 3 layer.
+  - **Copy style, Paste style (thêm 12/2026):** chép màu, viền, gradient, font, khoảng cách
+    chữ, bóng, hiệu ứng, cách trộn và độ mờ của một layer rồi dán sang layer khác (Ctrl+Alt+C,
+    Ctrl+Alt+V). Không chép nội dung, cỡ chữ, vị trí, vùng mờ hay phần sửa tay. Dán lên layer
+    khác loại chỉ đổi những gì loại đó có.
   - **Select area:** kéo để khoanh một vùng chữ nhật (khung nét đứt). "Adjust this area"
     thêm một layer chỉnh sáng và màu chỉ tác động trong vùng đó; chỉnh bằng bốn thanh trượt
     Brightness, Contrast, Saturation, Hue ở cột Layers. Layer này nằm trên cùng nên đổi mọi

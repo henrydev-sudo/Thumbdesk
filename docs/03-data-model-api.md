@@ -27,7 +27,24 @@ type LayerBase = {
   opacity: number;          // 0..1
   transform: { x: number; y: number; scaleX: number; scaleY: number; rotation: number };
   provenance: Provenance;
+  groupId?: string;         // nhóm do người dùng tạo (docs/11), trỏ vào DesignDocument.groups
 };
+
+// Thêm 12/2026 (docs/11) cho layer ảnh, chữ, hình và Drawing. Trình duyệt và máy chủ dùng
+// chung phép tính điểm ảnh trong packages/shared/src/lib/compositing.ts.
+type PixelLayerFields = {
+  blendMode?: 'normal' | 'multiply' | 'screen' | 'overlay' | 'softLight' | 'hardLight' | 'darken' | 'lighten'
+    | 'colorDodge' | 'colorBurn' | 'linearDodge' | 'difference' | 'hue' | 'saturation' | 'color' | 'luminosity';
+  isClipped?: boolean;      // chỉ hiện trong phần có hình của layer ảnh, chữ, hình gần nhất bên dưới
+  fades?: Fade[];           // tối đa 4, nhân với nhau
+};
+// Mờ dần theo hộp của layer (0 = mép trái hoặc trên, 1 = mép phải hoặc dưới), nên đi theo khi dời, đổi cỡ.
+type Fade =
+  | { kind: 'linear'; x1: number; y1: number; x2: number; y2: number } // hiện đủ ở (x1, y1), mất hẳn ở (x2, y2)
+  | { kind: 'radial'; cx: number; cy: number; rx: number; ry: number; inner: number };
+type Gradient = { from: string; to: string; angle: number }; // 0 trái sang phải, 90 trên xuống dưới
+// Vài chữ màu riêng. start, end đếm theo đơn vị UTF-16 của text (end không tính), gồm cả dấu xuống dòng.
+type TextStyle = { start: number; end: number; fill?: string; strokeColor?: string }; // tối đa 40
 
 // Sửa tay trên ảnh là dữ liệu của layer, tính theo đơn vị riêng của layer (điểm ảnh của file
 // gốc, trước transform); file ảnh không đổi. Thứ tự vẽ: mask cắt nền → smooths → clones → cuts.
@@ -36,14 +53,14 @@ type LayerBase = {
 // và trỏ editedFileId vào ảnh đã gộp (đã có mask và các nét cũ, nên không áp mask lại);
 // layer chữ, hình, nét vẽ thành layer ảnh cùng id, tên, vị trí trong danh sách và provenance.
 type Cut =
-  | { type: 'stroke'; points: number[]; width: number }      // một nét tẩy
+  | { type: 'stroke'; points: number[]; width: number; softness?: number } // một nét tẩy; softness 0..1 làm mép mờ dần
   | { type: 'area'; points: number[]; isKept: boolean };      // vùng khép kín: giữ phần trong, hoặc xoá phần trong
 type Smooth = { points: number[]; width: number; blur: number }; // một nét làm mịn
 // Một nét sao chép (Retouch, Clone): dọc nét, ảnh hiện phần ảnh cách đó dx, dy điểm ảnh (số nguyên).
 // Các nét liền nhau cùng dx, dy dùng chung một bản chụp của ảnh.
 type Clone = { points: number[]; width: number; dx: number; dy: number };
-type ImageLayer = LayerBase & { kind: 'image'; fileId: string; maskFileId?: string; editedFileId?: string; cuts?: Cut[]; smooths?: Smooth[]; clones?: Clone[] };
-type TextLayer = LayerBase & {
+type ImageLayer = LayerBase & PixelLayerFields & { kind: 'image'; fileId: string; maskFileId?: string; editedFileId?: string; cuts?: Cut[]; smooths?: Smooth[]; clones?: Clone[] };
+type TextLayer = LayerBase & PixelLayerFields & {
   kind: 'text'; text: string; fontFamily: string; fontSize: number; fill: string;
   strokeColor?: string; strokeWidth?: number; shadow?: { color: string; blur: number; x: number; y: number };
   cuts?: Cut[];                        // phần xoá tay, đơn vị là cỡ chữ (1 = fontSize), nên đi theo khi đổi cỡ
@@ -51,17 +68,20 @@ type TextLayer = LayerBase & {
   letterSpacing?: number;              // -20..200, đơn vị thiết kế
   lineHeight?: number;                 // 0.6..3 lần cỡ chữ, mặc định 1.12
   italic?: boolean;                    // nghiêng 12° quanh đường chân chữ (ITALIC_SLANT), mọi renderer như nhau
+  styles?: TextStyle[];                // chữ màu riêng; chữ còn lại theo fill và strokeColor
+  fillGradient?: Gradient;             // tô chữ bằng gradient thay cho fill; chữ màu riêng giữ màu riêng
 };
 // Hình vẽ. Hình lấp đầy hộp width × height (đơn vị riêng của layer, trước transform); mũi tên
 // chỉ từ cạnh trái sang cạnh phải, hướng là rotation. Đổi cỡ là đổi width và height, không đổi scale.
-type ShapeLayer = LayerBase & {
+type ShapeLayer = LayerBase & PixelLayerFields & {
   kind: 'shape'; shape: 'rectangle' | 'ellipse' | 'arrow' | 'polygon'; width: number; height: number;
   isFilled: boolean; fill: string; strokeColor: string; strokeWidth: number; // 0 = không viền
   points?: number[]; // chỉ với polygon: các đỉnh, mỗi toạ độ là phần của hộp (0..1)
   cuts?: Cut[];      // phần xoá tay, toạ độ là phần của hộp (x theo width, y theo height)
+  fillGradient?: Gradient;
 };
 // Nét cọ vẽ tay. Nét tẩy (isEraser) chỉ xoá các nét đứng trước nó trong cùng layer.
-type PaintLayer = LayerBase & {
+type PaintLayer = LayerBase & PixelLayerFields & {
   kind: 'paint'; width: number; height: number;
   strokes: { points: number[]; width: number; color: string; isEraser: boolean }[];
   cuts?: Cut[];      // vùng cắt bằng Lasso hoặc Pen; nét Eraser là strokes
@@ -69,15 +89,26 @@ type PaintLayer = LayerBase & {
 type AdjustmentLayer = LayerBase & {
   kind: 'adjustment'; brightness: number; contrast: number; saturation: number; hue: number;
   region?: { x: number; y: number; width: number; height: number }; // có: chỉ đổi vùng này; không: cả canvas
+  // Thêm 12/2026 (docs/11). Thứ tự: blur, sharpen, sáng và màu, vignette, rồi opacity.
+  exposure?: number; vibrance?: number; temperature?: number; shadows?: number; highlights?: number; // -100..100
+  vignette?: number; sharpen?: number; // 0..100
+  blur?: number;                       // 0..40, bán kính theo đơn vị thiết kế
 };
 type GroupLayer = LayerBase & { kind: 'group'; children: Layer[] };
 type Layer = ImageLayer | TextLayer | ShapeLayer | PaintLayer | AdjustmentLayer | GroupLayer;
 
-type DesignDocument = { width: 1280; height: 720; layers: Layer[] }; // layers[0] nằm trên cùng
+type DesignDocument = {
+  width: 1280; height: 720; layers: Layer[]; // layers[0] nằm trên cùng
+  groups?: { id: string; name: string }[];   // tối đa 50; các layer của một nhóm nằm liền nhau
+};
 ```
 
 `DocumentPatch` là danh sách thao tác nhỏ: `addLayer`, `removeLayer`, `updateLayer`,
-`reorderLayer`. Thao tác tay và đề xuất của agent dùng chung một kiểu patch.
+`reorderLayer`, và cho nhóm `addGroup`, `updateGroup` (đổi tên), `removeGroup`. Thao tác tay
+và đề xuất của agent dùng chung một kiểu patch. Trong `updateLayer`, `groupId: null` đưa layer
+ra khỏi nhóm và `fillGradient: null` bỏ gradient. Patch làm một layer trỏ vào nhóm không có,
+hoặc xoá một nhóm còn layer, bị từ chối. Hàm dựng patch cho nhóm và thứ tự layer nằm ở
+`packages/shared/src/lib/layer-groups.ts` và `layer-order.ts`, dùng chung cho editor và agent.
 
 Nhân bản: `addLayer` nhận thêm `copyOf` (id của layer gốc). Máy chủ so layer mới với layer
 gốc, chỉ cho khác `id`, `name`, `transform`, `isVisible`, `isLocked`; khác nội dung thì trả

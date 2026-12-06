@@ -118,6 +118,19 @@ Hiệu ứng của layer (thêm 12/2026, `docs/10-layer-effects.md`):
   Photoshop. Cách Photoshop vẽ bóng và phát sáng gần giống, không trùng từng điểm ảnh với
   ảnh xuất PNG.
 
+Layer (thêm 12/2026, `docs/11-layers-gap-analysis.md`):
+
+- Cách trộn và cờ clipping được ghi vào chính layer. Nhóm của người dùng thành thư mục cùng tên
+  (các layer liền nhau của một nhóm). Mở PSD trong ThumbDesk thì thư mục cấp đầu thành nhóm,
+  cách trộn và clipping được đọc lại.
+- Vùng mờ được ghi thành layer mask xám phủ cả ảnh, nhân với mask có sẵn của layer.
+- Chữ màu riêng được ghi thành style runs của layer chữ sửa được. Gradient trên chữ sửa được
+  thành Gradient Overlay. Chữ có viền màu riêng cho từng đoạn, hoặc vừa có gradient vừa có
+  chữ màu riêng, được ghi thành điểm ảnh, vì Photoshop không vẽ được giống hệt.
+- Layer chỉnh màu dùng thông số mới (exposure, blur, vignette…) không có layer chỉnh màu tương
+  ứng trong Photoshop: được ghi thành layer ảnh đã áp sẵn, tên có "Adjustment (baked)".
+- Đã đọc lại file bằng `ag-psd`; chưa mở thử bằng Photoshop.
+
 Sửa tay (thêm 12/2026):
 
 - Layer Drawing (nét cọ) và hình tạo từ Lasso hoặc Pen được ghi thành layer ảnh thường, như

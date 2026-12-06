@@ -1,8 +1,11 @@
 # 11 · Layers: so với các phần mềm khác, ThumbDesk còn thiếu gì (06/12/2026)
 
 Bản phân tích theo yêu cầu của Henry: "Layers, phân tích sâu xem thiếu tính năng nào so với các
-phần mềm khác". Chỉ là phân tích, chưa làm. Phần layer effects đã so ở `docs/10-layer-effects.md`
-và đã làm xong, nên ở đây không nhắc lại.
+phần mềm khác". Phần layer effects đã so ở `docs/10-layer-effects.md` và đã làm xong, nên ở
+đây không nhắc lại.
+
+Cập nhật 06/12/2026: đã làm toàn bộ mức 1 và mức 2, cho cả người dùng và agent. Xem mục 5. Mục 1
+và mục 2 bên dưới giữ nguyên như lúc phân tích.
 
 So với: Photoshop, Photopea, Canva, Figma, Pixlr. Nguồn:
 
@@ -149,3 +152,38 @@ Xếp theo việc người làm thumbnail cần hằng ngày, không theo số t
   phần agent làm thành người làm.
 - Ước lượng công: mỗi việc ở mức 1 khoảng 1 đến 2 ngày (gồm hai bộ vẽ, PSD, test). Chữ nhiều màu
   và mask mềm nặng nhất.
+
+## 5. Đã làm (06/12/2026)
+
+Cả 9 việc của mức 1 và mức 2 đã làm. Mỗi việc ra cùng một ảnh trên trình duyệt, ở ảnh máy chủ vẽ
+(chấm điểm, xuất file) và trong PSD. Đã so ảnh trình duyệt với ảnh máy chủ: lệch trung bình dưới
+1,3 trên 255.
+
+| Việc | Người dùng | Agent |
+|---|---|---|
+| 1. Chữ nhiều màu | Bôi đen chữ, chọn Words color, Words outline | Text agent tô từ khoá (`highlights`) |
+| 2. Blend mode | Mục Blend, 16 cách trộn | Color agent đặt cách trộn cho layer ánh sáng |
+| 3. Mask mềm | Fade Bottom, Top, Left, Right, Oval; Eraser có Softness | Layout agent làm ảnh mờ dần (`fades`) |
+| 4. Nhóm | Ctrl+G, nút Group, menu nhóm ở cột Layers | Layout agent gom nhóm (`groups`) |
+| 5. Clipping | "Clip to layer below", Ctrl+Alt+G | Layout agent kẹp layer (`clips`) |
+| 6. Thêm chỉnh màu | Exposure, Vibrance, Temperature, Shadows, Highlights, Blur, Sharpen, Vignette | Color agent dùng các thông số mới; làm mờ riêng ảnh nền |
+| 7. Căn, chia đều | Align to Each other hoặc Canvas; Distribute | Không cần: layout agent đặt vị trí trực tiếp |
+| 8. Copy, paste style | Ctrl+Alt+C, Ctrl+Alt+V, nút trong Properties | Không cần |
+| 9. Gradient | Gradient fill cho chữ và hình | Text agent tô gradient (`gradient`) |
+
+Khác với gợi ý ở mục 3:
+
+- Vùng mờ (fade) lưu thành thông số trên layer (hướng, độ dài), không lưu thành file mask riêng.
+  Ảnh gốc vẫn không đổi; vùng mờ đi theo layer khi dời hay đổi cỡ; PSD ghi thành layer mask.
+- Chữ màu riêng chỉ có màu và viền cho từng đoạn, chưa có cỡ chữ riêng cho từng đoạn.
+- Chưa làm Curves.
+- Nhóm chỉ một cấp: nhóm không chứa nhóm. Nhóm là nhãn trên từng layer, các layer của một nhóm luôn
+  nằm liền nhau.
+- Clipping không đi qua layer chỉnh màu: layer kẹp tìm layer ảnh, chữ hoặc hình gần nhất bên dưới.
+
+Còn hạn chế:
+
+- Layer Sharpen hoặc Vignette nằm trên cùng làm mỗi lần vẽ lại mất khoảng 0,4 giây trên máy thử.
+  Blur và các layer bên dưới đã được nhớ đệm nên nhanh hơn.
+- PSD mới được đọc lại bằng `ag-psd`, chưa mở thử bằng Photoshop.
+- Test agent chạy bằng câu trả lời giả lập, chưa chạy với model thật.

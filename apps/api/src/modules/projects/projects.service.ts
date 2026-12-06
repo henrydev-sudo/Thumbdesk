@@ -1,6 +1,8 @@
 import { briefStateOf } from '../../lib/brief-request.js';
 import {
+  DEFAULT_PROJECT_NAME,
   isSameChannelName,
+  nameAfterTitleChange,
   visibleOptions,
   uuidv7,
   type Benchmark,
@@ -148,7 +150,7 @@ export async function createProject(userId: string, fileName: string | undefined
       id: uuidv7(),
       channelId: channel.id,
       standardId: standard?.id ?? null,
-      fileName: fileName ?? 'New thumbnail',
+      fileName: fileName ?? DEFAULT_PROJECT_NAME,
       createdBy: userId,
       updatedBy: userId,
     });
@@ -177,7 +179,10 @@ export async function updateProject(
   changes: z.infer<typeof updateProjectRequestSchema>,
 ): Promise<Project> {
   const project = await requireProject(db, projectId);
-  const { standardId: askedStandardId, channelName, channelId, templateId, ...fields } = changes;
+  const { standardId: askedStandardId, channelName, channelId, templateId, ...asked } = changes;
+  // A project still on its default name, or on a name taken from the old title, follows the video title (docs/08 #16).
+  const followed = asked.videoTitle !== undefined && asked.fileName === undefined ? nameAfterTitleChange(project.fileName, project.videoTitle, asked.videoTitle) : project.fileName;
+  const fields = followed !== project.fileName ? { ...asked, fileName: followed } : asked;
   if (askedStandardId === undefined && channelName === undefined && channelId === undefined && templateId === undefined) {
     const row = await updateProjectRow(db, projectId, { ...fields, updatedBy: userId });
     return toProjectDto(row);

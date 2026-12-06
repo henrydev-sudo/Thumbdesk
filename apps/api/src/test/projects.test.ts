@@ -225,3 +225,19 @@ test('an idea reference is removed from the project; the stored picture stays', 
   const actions = (await eventsOf(project.id)).map((e) => e.action);
   assert.deepEqual(actions, ['idea_reference_added', 'idea_reference_added', 'idea_reference_removed']);
 });
+
+test('a project takes its name from the video title until the person names it (docs/08 #16)', async () => {
+  const project = await newProject();
+  assert.equal(project.fileName, 'New thumbnail');
+  const titled = await call<Project>('PATCH', `/projects/${project.id}`, { videoTitle: '  Tỷ phú   bị từ chối thẻ ' });
+  assert.equal(titled.json.data.fileName, 'Tỷ phú bị từ chối thẻ');
+  const retitled = await call<Project>('PATCH', `/projects/${project.id}`, { videoTitle: 'Tỷ phú giả nghèo' });
+  assert.equal(retitled.json.data.fileName, 'Tỷ phú giả nghèo', 'a name taken from the old title follows the new one');
+  assert.equal((await call<Project>('PATCH', `/projects/${project.id}`, { videoTitle: '' })).json.data.fileName, 'Tỷ phú giả nghèo', 'an empty title keeps the name');
+
+  await call('PATCH', `/projects/${project.id}`, { fileName: 'Barn find ep 3' });
+  const typed = await call<Project>('PATCH', `/projects/${project.id}`, { videoTitle: 'Another title' });
+  assert.equal(typed.json.data.fileName, 'Barn find ep 3', 'a name the person typed is kept');
+  const both = await call<Project>('PATCH', `/projects/${project.id}`, { videoTitle: 'Title three', fileName: 'Chosen name' });
+  assert.equal(both.json.data.fileName, 'Chosen name');
+});

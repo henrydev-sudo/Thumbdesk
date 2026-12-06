@@ -23,7 +23,7 @@ export const TOOLS: Tool[] = [
   { id: 'pen', label: 'Pen', hint: 'Bấm từng điểm để vẽ đoạn thẳng, bấm rồi kéo để vẽ đường cong qua điểm đó. Bấm lại điểm đầu hoặc nhấn Enter để khép, Backspace để bỏ điểm cuối. Dùng để cắt layer đang chọn hoặc tạo hình.', icon: PenTool, isReady: true, shortcut: 'n' },
   { id: 'shape', label: 'Shape', hint: 'Chọn kiểu hình và màu, rồi kéo trên ảnh để vẽ. Giữ Shift để vẽ hình vuông, tròn đều hoặc mũi tên thẳng góc.', icon: Shapes, isReady: true, shortcut: 'u' },
   { id: 'text', label: 'Text', hint: 'Bấm Add text để thêm chữ mới, hoặc bấm vào chữ trên ảnh để sửa. Sửa nội dung, cỡ, màu, viền và bóng ở cột Layers.', icon: Type, isReady: true, shortcut: 't' },
-  { id: 'photo', label: 'Photo', hint: 'Chọn một ảnh gốc của dự án để đặt lên thiết kế thành layer mới. Ảnh gốc được giữ nguyên.', icon: ImagePlus, isReady: true, shortcut: 'p' },
+  { id: 'photo', label: 'Add image', hint: 'Tải ảnh, mở PSD, dán link, hoặc chọn một ảnh gốc của dự án để đặt lên thiết kế thành layer mới. Ảnh gốc được giữ nguyên.', icon: ImagePlus, isReady: true, shortcut: 'p' },
   { id: 'picker', label: 'Color picker', hint: 'Bấm vào ảnh để lấy màu. Chọn một layer chữ hoặc hình ở cột Layers để áp màu đó.', icon: Pipette, isReady: true, shortcut: 'i' },
   { id: 'zoom', label: 'Zoom', hint: 'Bấm để phóng to, giữ Alt và bấm để thu nhỏ.', icon: ZoomIn, isReady: true, shortcut: 'z' },
 ];

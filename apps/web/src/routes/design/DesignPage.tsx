@@ -21,6 +21,7 @@ import { buildPhotoLayer, buildTextLayer } from './new-layers';
 import { OptionsStrip } from './options-strip';
 import { pendingProposal } from '@/data/pending-proposal';
 import { PhotoPicker } from './photo-picker';
+import { useOpenPsd } from './use-open-psd';
 import { PropertiesPanel } from './properties-panel';
 import { SaveAsTemplate } from './save-as-template';
 import { canDuplicate, duplicatePatch, MultiSelectionActions, SelectionActions } from './selection-actions';
@@ -386,12 +387,23 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
     }, 0);
   };
 
-  const addPhoto = (source: SourceImage) => {
+  /** Places an original as a new layer. A picture just uploaded keeps the panel open for the next one. */
+  const addPhoto = (source: SourceImage, isKeepingPanel = false) => {
     const layer = buildPhotoLayer(source);
     edit([{ op: 'addLayer', layer, index: 0 }], `Placed photo ${source.originalFileName} as a new layer`);
     setSelectedId(layer.id);
-    setTool('move');
+    if (!isKeepingPanel) setTool('move');
   };
+
+  const psd = useOpenPsd({
+    bundle,
+    edit,
+    onOpened: ({ layerIds, skipped }) => {
+      setSelectedIds(layerIds);
+      setTool('move');
+      setNotice(skipped.length > 0 ? `Đã mở PSD. Một số phần không mang sang được: ${skipped.slice(0, 6).join('; ')}${skipped.length > 6 ? `; và ${skipped.length - 6} phần khác` : ''}. Hiệu ứng, chế độ hoà trộn và font riêng không giữ được; chữ dùng font gần nhất.` : 'Đã mở PSD. Hiệu ứng, chế độ hoà trộn và font riêng không giữ được; chữ dùng font gần nhất. Bạn so lại với file gốc.');
+    },
+  });
 
   const moveAdjustmentToArea = () => {
     if (!area || selected?.kind !== 'adjustment' || !selected.region) return;
@@ -784,6 +796,16 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
           {notice}
         </Banner>
       )}
+      {psd.progress && (
+        <Banner tone="info" className="rounded-none border-x-0 border-t-0">
+          {psd.progress.step === 'reading' ? `Đang đọc ${psd.progress.fileName}…` : `Đang lưu layer ảnh ${psd.progress.done + 1} / ${psd.progress.total} của ${psd.progress.fileName}…`}
+        </Banner>
+      )}
+      {psd.error && (
+        <Banner tone="danger" className="rounded-none border-x-0 border-t-0" action={<Button size="sm" variant="ghost" onClick={psd.clearError}>Dismiss</Button>}>
+          {psd.error}
+        </Banner>
+      )}
       {editor.error && (
         <Banner tone="danger" className="rounded-none border-x-0 border-t-0" action={<Button size="sm" variant="ghost" onClick={editor.clearError}>Dismiss</Button>}>
           {editor.error}
@@ -795,11 +817,12 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
         <div className="relative flex min-w-0 flex-1 flex-col">
           {tool === 'photo' && (
             <PhotoPicker
-              sourceImages={bundle.sourceImages}
-              isDisabled={isReadOnly || !doc}
-              onPick={addPhoto}
+              bundle={bundle}
+              isDisabled={isReadOnly || !doc || Boolean(psd.progress)}
+              onPick={(source) => addPhoto(source)}
+              onUploaded={(source) => addPhoto(source, true)}
+              onOpenPsd={(file) => void psd.open(file)}
               onClose={() => setTool('move')}
-              onOpenResources={() => navigate(screenPath(projectId, 'resources'))}
             />
           )}
           {editor.option.isError ? (

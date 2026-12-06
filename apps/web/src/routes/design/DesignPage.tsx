@@ -13,7 +13,9 @@ import { errorMessage } from '@/lib/api';
 import { AiTeamPanel } from './ai-team-panel';
 import { defaultCrop, EditorCanvas, isMovable, type CropRect, type LayerMove, type StrokeLook } from './editor-canvas';
 import { brushStroke, cloneStroke, eraserStroke, lassoOutline, outlineCut, outlineShape, RETOUCH_STRENGTHS, retouchStroke, type HandResult, type RetouchStrength } from './hand-tools';
-import { HISTORY_OPEN_KEY, HistoryPanel } from './history-panel';
+import { HistoryPanel } from './history-panel';
+import { useSidePanels } from './use-side-panels';
+import { AiTeamRail } from './ai-team-rail';
 import { LayerName } from './layer-name';
 import { stepPatch } from './layer-order';
 import { LayersPanel } from './layers-panel';
@@ -129,7 +131,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
   /** What a hand tool needs before it can work, e.g. a selected photo layer. */
   const [notice, setNotice] = useState<string | null>(null);
   const [showDurationLabel, setShowDurationLabel] = useState(() => window.localStorage.getItem(DURATION_LABEL_KEY) === '1');
-  const [showHistory, setShowHistory] = useState(() => window.localStorage.getItem(HISTORY_OPEN_KEY) !== '0');
+  const panels = useSidePanels();
   const textInput = useRef<HTMLTextAreaElement>(null);
   /** Arrow-key moves in progress: shown live, saved as one change when the keys rest. */
   const nudge = useRef<{ key: string; dx: number; dy: number; timer: number } | null>(null);
@@ -173,7 +175,12 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
     setNotice(null);
   }, [tool]);
   useEffect(() => window.localStorage.setItem(DURATION_LABEL_KEY, showDurationLabel ? '1' : '0'), [showDurationLabel]);
-  useEffect(() => window.localStorage.setItem(HISTORY_OPEN_KEY, showHistory ? '1' : '0'), [showHistory]);
+  // A proposal waiting for a decision opens the AI team, where it is kept or discarded.
+  const pendingRunId = pending?.id ?? null;
+  const { showAiTeam } = panels;
+  useEffect(() => {
+    if (pendingRunId) showAiTeam(true);
+  }, [pendingRunId, showAiTeam]);
 
   const edit = useCallback(
     (patch: DocumentPatch, summary: string) => {
@@ -759,10 +766,10 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
           size="icon-sm"
           variant="ghost"
           aria-label="Show the history panel"
-          aria-pressed={showHistory}
-          title="Bật hoặc tắt khung History bên cạnh canvas."
-          className={showHistory ? 'text-accent' : undefined}
-          onClick={() => setShowHistory((on) => !on)}
+          aria-pressed={panels.isHistoryOpen}
+          title={panels.isNarrow ? 'Bật hoặc tắt khung History. Ở màn hẹp, mở History sẽ thu gọn AI team để canvas đủ rộng.' : 'Bật hoặc tắt khung History bên cạnh canvas.'}
+          className={panels.isHistoryOpen ? 'text-accent' : undefined}
+          onClick={() => panels.showHistory(!panels.isHistoryOpen)}
         >
           <History className="h-3.5 w-3.5" aria-hidden />
         </Button>
@@ -914,7 +921,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
           )}
         </div>
 
-        <aside className="scrollbar-thin flex w-[300px] shrink-0 flex-col overflow-y-auto border-l border-border bg-surface" aria-label="Layers">
+        <aside className="scrollbar-thin flex w-[300px] shrink-0 flex-col overflow-y-auto border-l border-border bg-surface max-[1439px]:w-[264px]" aria-label="Layers">
           <section className="border-b border-border p-3">
             <h2 className="text-sm font-semibold">Layers</h2>
             <p className="mb-2 text-xs text-text-2">Bấm con mắt để ẩn hoặc hiện một layer. Giữ Shift và bấm để chọn nhiều layer.</p>
@@ -979,7 +986,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
           )}
         </aside>
 
-        {showHistory && (
+        {panels.isHistoryOpen && (
           <HistoryPanel
             events={optionEvents}
             isLoading={events.isLoading}
@@ -987,14 +994,16 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
             onRetry={() => void events.refetch()}
             meId={bundle.me.id}
             users={bundle.users}
-            onClose={() => setShowHistory(false)}
+            onClose={() => panels.showHistory(false)}
           />
         )}
 
-        {doc && editor.version !== null ? (
-          <AiTeamPanel projectId={projectId} optionId={option.id} document={doc} version={editor.version} state={agentState.data} isWorking={agentState.isWorking} hasUnsavedEdits={editor.pendingCount > 0} selected={selected} />
+        {!panels.isAiTeamOpen ? (
+          <AiTeamRail isWorking={agentState.isWorking} hasProposal={Boolean(pending)} onOpen={() => panels.showAiTeam(true)} />
+        ) : doc && editor.version !== null ? (
+          <AiTeamPanel projectId={projectId} optionId={option.id} document={doc} version={editor.version} state={agentState.data} isWorking={agentState.isWorking} hasUnsavedEdits={editor.pendingCount > 0} selected={selected} onCollapse={() => panels.showAiTeam(false)} />
         ) : (
-          <aside className="w-[348px] shrink-0 border-l border-border bg-surface p-4">
+          <aside className="w-[348px] shrink-0 border-l border-border bg-surface p-4 max-[1439px]:w-[316px]">
             <Skeleton className="h-64" />
           </aside>
         )}

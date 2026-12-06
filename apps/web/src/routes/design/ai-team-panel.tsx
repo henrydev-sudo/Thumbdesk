@@ -1,5 +1,5 @@
 import { AGENT_META, PROPOSAL_AGENT_IDS, type AgentState, type DesignDocument, type Layer, type ProposalAgentId } from '@thumbdesk/shared';
-import { ImagePlus, Loader2, Play, Send, Users, X } from 'lucide-react';
+import { ChevronsRight, ImagePlus, Loader2, Play, Send, Users, X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { errorMessage } from '@/lib/api';
 import { cn } from '@/lib/cn';
@@ -95,6 +95,7 @@ export function AiTeamPanel({
   isWorking,
   hasUnsavedEdits,
   selected,
+  onCollapse,
 }: {
   projectId: string;
   optionId: string;
@@ -105,6 +106,8 @@ export function AiTeamPanel({
   hasUnsavedEdits: boolean;
   /** The layer selected on the canvas: quick requests and chat messages are about it. */
   selected: Layer | undefined;
+  /** Folds the column to a thin rail so the canvas gets the width. */
+  onCollapse: () => void;
 }) {
   const runAgent = useRunAgent(projectId);
   const runTeam = useRunTeam(projectId);
@@ -140,9 +143,14 @@ export function AiTeamPanel({
   const startError = runAgent.error ?? runTeam.error ?? chat.error;
 
   return (
-    <aside className="scrollbar-thin flex w-[348px] shrink-0 flex-col gap-3 overflow-y-auto border-l border-border bg-surface p-4" aria-label="AI team">
+    <aside className="scrollbar-thin flex w-[348px] shrink-0 flex-col gap-3 overflow-y-auto border-l border-border bg-surface p-4 max-[1439px]:w-[316px]" aria-label="AI team">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold">AI team</h2>
+        <div className="flex items-center gap-1">
+          <Button size="icon-sm" variant="ghost" aria-label="Collapse the AI team" title="Thu gọn cột AI team để canvas rộng hơn. Đề xuất mới sẽ tự mở lại cột này." onClick={onCollapse}>
+            <ChevronsRight className="h-4 w-4" aria-hidden />
+          </Button>
+          <h2 className="text-lg font-semibold">AI team</h2>
+        </div>
         <Button size="sm" variant="outline" onClick={() => runTeam.mutate({ team: 'design', optionId })} disabled={!canStart} title={blockReason ?? undefined}>
           {team?.status === 'running' && team.team === 'design' ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Users className="h-3.5 w-3.5" aria-hidden />}
           Run the whole team

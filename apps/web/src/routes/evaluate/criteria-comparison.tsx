@@ -119,6 +119,7 @@ export function CriteriaComparison({
   fixingAgent,
   onFix,
   onScore,
+  documentVersion,
 }: {
   label: OptionLabel;
   standard: Standard | null;
@@ -138,6 +139,8 @@ export function CriteriaComparison({
   fixingAgent: string | null;
   onFix: (agentId: FixAgentId) => void;
   onScore: () => void;
+  /** The open design's version: a score on this version that is out of date was made on another brief. */
+  documentVersion: number;
 }) {
   const total = evaluation?.total ?? 0;
   const isPass = total >= APPROVAL_THRESHOLD;
@@ -183,7 +186,9 @@ export function CriteriaComparison({
         >
           {(evaluation.standardVersionId ?? null) !== (standard?.versionId ?? null)
             ? 'Điểm này chấm theo chủ đề hoặc bộ tiêu chí khác. Bạn chấm lại theo chủ đề hiện tại.'
-            : 'Điểm này của bản trước. Thiết kế đã đổi, bạn chấm lại.'}
+            : evaluation.documentVersion === documentVersion
+              ? 'Brief đã đổi sau lần chấm này, thiết kế giữ nguyên. Bạn chấm lại theo brief hiện tại trước khi duyệt.'
+              : 'Điểm này của bản trước. Thiết kế đã đổi, bạn chấm lại.'}
         </Banner>
       )}
       {isLoading || (isScoring && !evaluation) ? (

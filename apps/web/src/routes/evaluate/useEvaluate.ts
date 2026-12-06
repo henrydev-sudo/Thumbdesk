@@ -1,4 +1,4 @@
-import type { AbTest, AgentRun, DesignOption, Project } from '@thumbdesk/shared';
+import type { AbTest, AgentRun, ApproveRequest, DesignOption, Project } from '@thumbdesk/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, uploadBinary } from '@/lib/api';
 import { loadDocumentAssets } from '@/canvas/assets';
@@ -18,7 +18,7 @@ export function useScore(projectId: string) {
 export function useApprove(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => api.post<Project>(`/projects/${projectId}/approve`),
+    mutationFn: (body: ApproveRequest = {}) => api.post<Project>(`/projects/${projectId}/approve`, body),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.projectAll(projectId) }),
   });
 }

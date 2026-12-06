@@ -166,6 +166,33 @@ export function OptionsSideBySide({
                         </tr>
                       );
                     })}
+                    {options.some((o) => (current(o.id)?.mustHaves?.length ?? 0) > 0) && (
+                      <tr className="border-b border-border/60">
+                        <td className="py-2 pr-3 text-text-2">Must-haves seen</td>
+                        {options.map((o) => {
+                          const list = current(o.id)?.mustHaves;
+                          if (!list) {
+                            return (
+                              <td key={o.id} className="px-3 py-2 text-right text-text-3">
+                                —
+                              </td>
+                            );
+                          }
+                          const missing = list.filter((m) => !m.isShown);
+                          return (
+                            <td key={o.id} className="px-3 py-2 text-right" title={missing.length > 0 ? `Thiếu: ${missing.map((m) => m.item).join(', ')}` : 'Đủ mọi điều brief yêu cầu'}>
+                              <span className="inline-flex items-center justify-end gap-1.5">
+                                <Dot tone={missing.length === 0 ? 'success' : 'danger'} />
+                                <span className="num">
+                                  {list.length - missing.length}/{list.length}
+                                </span>
+                                <span className="w-8 text-left text-[11px] text-text-2">{missing.length === 0 ? 'All' : 'Gap'}</span>
+                              </span>
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    )}
                     <tr>
                       <td className="py-2 pr-3 font-medium">Total</td>
                       {options.map((o) => {

@@ -1,4 +1,4 @@
-import { AGENT_META, APPROVAL_THRESHOLD, isCriterionGood, TEAMS, type AgentId, type ProjectBundle } from '@thumbdesk/shared';
+import { AGENT_META, APPROVAL_THRESHOLD, isCriterionGood, missingMustHaves, TEAMS, type AgentId, type ProjectBundle } from '@thumbdesk/shared';
 import { ArrowLeft, ArrowRight, CheckCircle2, RotateCcw, Wand2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { errorMessage } from '@/lib/api';
@@ -14,6 +14,7 @@ import { OptionsSideBySide } from '@/components/options-side-by-side';
 import { ProposalCard } from '@/components/proposal-card';
 import { Button } from '@/components/ui/button';
 import { Banner, EmptyState } from '@/components/ui/feedback';
+import { Checkbox } from '@/components/ui/field';
 import { StatusDot } from '@/components/ui/status';
 import { useSelectOption } from '@/data/use-project-actions';
 import { AbTestCard } from './ab-test-card';
@@ -21,6 +22,7 @@ import { BriefInUse } from './brief-in-use';
 import { BenchmarkTable } from './benchmark-table';
 import { CriteriaComparison } from './criteria-comparison';
 import { FeedSimulator } from './feed-simulator';
+import { MustHaveCheck } from './must-have-check';
 import { runChecks, ThumbnailChecks } from './thumbnail-checks';
 import { useApprove, useScore } from './useEvaluate';
 import { useEvaluations } from '@/data/use-evaluations';
@@ -43,6 +45,8 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
   const select = useSelectOption(projectId);
   const autoScored = useRef(new Set<string>());
   const [tab, setTab] = useState<Tab>('criteria');
+  /** The user saw the missing must-haves and approves anyway; reset when the score changes. */
+  const [acceptsMissing, setAcceptsMissing] = useState(false);
 
   const state = agentState.data;
   const pending = pendingProposal(state, option?.id);
@@ -69,6 +73,10 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
   // A simulated score is shown but never opens the gate; the API refuses it too.
   const isSimulated = Boolean(isCurrent && evaluation?.isSimulated);
   const isPass = total !== null && total >= APPROVAL_THRESHOLD && !isSimulated;
+  // A real score kept for this version: scoring again waits for a change to the design, brief or criteria.
+  const isKept = Boolean(current?.isKept);
+  const missing = isCurrent && evaluation ? missingMustHaves(evaluation) : [];
+  useEffect(() => setAcceptsMissing(false), [evaluation?.id]);
   const isApproved = Boolean(option && bundle.project.approvedOptionId === option.id && bundle.project.approvedDocumentVersion === option.documentVersion && bundle.project.approvedAt);
   const fixable = evaluation && isCurrent ? evaluation.criteria.filter((c) => c.fixAgent && !isCriterionGood(c)) : [];
 
@@ -120,9 +128,17 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
     <Button
       variant="primary"
       size="lg"
-      disabled={!isPass || !canAct || approve.isPending}
-      onClick={() => approve.mutate(undefined, { onSuccess: () => navigate(screenPath(projectId, 'export')) })}
-      title={isSimulated ? 'Điểm giả lập không dùng để duyệt. Cần điểm thật.' : !isPass ? `Cần từ ${APPROVAL_THRESHOLD} điểm` : undefined}
+      disabled={!isPass || !canAct || approve.isPending || (missing.length > 0 && !acceptsMissing)}
+      onClick={() => approve.mutate(missing.length > 0 ? { acceptMissingMustHaves: true } : {}, { onSuccess: () => navigate(screenPath(projectId, 'export')) })}
+      title={
+        isSimulated
+          ? 'Điểm giả lập không dùng để duyệt. Cần điểm thật.'
+          : !isPass
+            ? `Cần từ ${APPROVAL_THRESHOLD} điểm`
+            : missing.length > 0 && !acceptsMissing
+              ? 'Thiết kế còn thiếu điều brief yêu cầu. Bạn thêm vào, hoặc đánh dấu duyệt khi thiếu ở cột trái.'
+              : undefined
+      }
     >
       {isPass ? 'Approve and export' : isSimulated ? 'Approve · needs a real score' : `Approve · needs ${APPROVAL_THRESHOLD}`}
       {isPass && <ArrowRight className="h-4 w-4" aria-hidden />}
@@ -195,11 +211,32 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
                 )}
               </div>
             </div>
-            <Button size="sm" variant="outline" onClick={() => score.mutate(option.id)} disabled={!canAct}>
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden />
-              {evaluation ? 'Score again' : 'Score'}
-            </Button>
+            {isKept ? (
+              <span title="Điểm thật của bản này được giữ, không chấm lại để tránh điểm dao động và tốn thêm lượt gọi AI. Sửa thiết kế, brief hoặc tiêu chí thì chấm lại được.">
+                <StatusDot tone="muted" label="Score kept" className="text-[11px] text-text-2" />
+              </span>
+            ) : (
+              <Button size="sm" variant="outline" onClick={() => score.mutate(option.id)} disabled={!canAct}>
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden />
+                {evaluation ? 'Score again' : 'Score'}
+              </Button>
+            )}
           </div>
+          {isCurrent && evaluation?.change && (
+            <p className="text-[11px] text-text-2">
+              Điểm đổi từ <span className="num">{evaluation.change.previousTotal}</span> vì {evaluation.change.cause === 'brief' ? 'brief' : 'bộ tiêu chí'} đổi; thiết kế giữ nguyên.
+            </p>
+          )}
+          <MustHaveCheck brief={bundle.project.brief} evaluation={evaluation} isCurrent={isCurrent} />
+          {isPass && missing.length > 0 && !isApproved && (
+            <Checkbox
+              checked={acceptsMissing}
+              onChange={setAcceptsMissing}
+              disabled={!canAct}
+              label={`Approve without ${missing.map((m) => m.item).join(', ')}`}
+              description="Lịch sử sẽ ghi bạn duyệt khi thiếu điều này."
+            />
+          )}
           <div className="space-y-1.5" role="radiogroup" aria-label="Options">
             {bundle.options.map((o) => {
               const s = currentScore(o.id);
@@ -284,6 +321,7 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
                 onScoreSample={() => unscoredSamples[0] && runAgent.mutate({ agentId: 'research', input: { mode: 'idea_reference', ideaReferenceId: unscoredSamples[0].id } })}
                 evaluation={evaluation}
                 isCurrent={isCurrent}
+                documentVersion={option.documentVersion}
                 isLoading={evaluations.isLoading}
                 isScoring={isScoring}
                 canAct={canAct}

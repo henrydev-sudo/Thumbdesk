@@ -7,6 +7,7 @@ import {
   clampRegion,
   designDocumentSchema,
   invertPatch,
+  PatchError,
   stampProvenance,
   type DesignDocument,
   type DocumentPatch,
@@ -122,4 +123,53 @@ test('an area adjustment changes only the pixels of its area', () => {
   adjustPixels(data, { brightness: 50, contrast: 0, saturation: 0, hue: 0, opacity: 1 }, { left: 1, top: 1, width: 2, height: 1, imageWidth: 4 });
   const reds = Array.from({ length: 8 }, (_, i) => data[i * 4]);
   assert.deepEqual(reds, [100, 100, 100, 100, 100, 164, 164, 100]);
+});
+
+test('layers join a group, the group is renamed, and undo puts everything back', () => {
+  const before = doc();
+  const [first, second] = before.layers;
+  assert.ok(first && second);
+  const patch: DocumentPatch = [
+    { op: 'addGroup', group: { id: 'g1', name: 'Title' } },
+    { op: 'updateLayer', layerId: first.id, changes: { groupId: 'g1' } },
+    { op: 'updateLayer', layerId: second.id, changes: { groupId: 'g1' } },
+    { op: 'updateGroup', groupId: 'g1', name: 'Headline' },
+  ];
+  const after = applyPatch(before, patch);
+  assert.deepEqual(after.groups, [{ id: 'g1', name: 'Headline' }]);
+  assert.equal(after.layers[0]?.groupId, 'g1');
+  assert.deepEqual(applyPatch(after, invertPatch(before, patch)), before);
+  // Ungroup: leave the group, then remove it.
+  const ungroup: DocumentPatch = [
+    { op: 'updateLayer', layerId: first.id, changes: { groupId: null } },
+    { op: 'updateLayer', layerId: second.id, changes: { groupId: null } },
+    { op: 'removeGroup', groupId: 'g1' },
+  ];
+  const ungrouped = applyPatch(after, ungroup);
+  assert.equal(ungrouped.groups, undefined);
+  assert.equal('groupId' in (ungrouped.layers[0] ?? {}), false);
+  assert.deepEqual(applyPatch(ungrouped, invertPatch(after, ungroup)), after);
+});
+
+test('a layer cannot be in a group that does not exist', () => {
+  const d = doc();
+  const id = d.layers[0]?.id ?? '';
+  assert.throws(() => applyPatch(d, [{ op: 'updateLayer', layerId: id, changes: { groupId: 'nope' } }]), PatchError);
+  const grouped = applyPatch(d, [{ op: 'addGroup', group: { id: 'g', name: 'G' } }, { op: 'updateLayer', layerId: id, changes: { groupId: 'g' } }]);
+  assert.throws(() => applyPatch(grouped, [{ op: 'removeGroup', groupId: 'g' }]), PatchError);
+});
+
+test('a gradient fill is set and removed again, and undo brings it back', () => {
+  const d = doc();
+  const text = d.layers.find((l) => l.kind === 'text');
+  assert.ok(text);
+  const set = applyPatch(d, [{ op: 'updateLayer', layerId: text.id, changes: { fillGradient: { from: '#FFD23F', to: '#FF7A00', angle: 90 }, blendMode: 'screen', fades: [{ kind: 'linear', x1: 0.5, y1: 0.6, x2: 0.5, y2: 1 }] } }]);
+  const removal: DocumentPatch = [{ op: 'updateLayer', layerId: text.id, changes: { fillGradient: null } }];
+  const removed = applyPatch(set, removal);
+  assert.equal('fillGradient' in (removed.layers.find((l) => l.id === text.id) ?? {}), false);
+  assert.deepEqual(applyPatch(removed, invertPatch(set, removal)), set);
+  const adjustment: Layer = { id: 'a1', kind: 'adjustment', name: 'Adjustment', isVisible: true, isLocked: false, opacity: 1, transform: T, provenance: { origin: 'user' }, brightness: 0, contrast: 0, saturation: 0, hue: 0 };
+  const withAdjustment = applyPatch(d, [{ op: 'addLayer', layer: adjustment, index: 0 }]);
+  assert.throws(() => applyPatch(withAdjustment, [{ op: 'updateLayer', layerId: 'a1', changes: { blendMode: 'screen' } }]), PatchError);
+  assert.equal(applyPatch(withAdjustment, [{ op: 'updateLayer', layerId: 'a1', changes: { blur: 6, vignette: 40 } }]).layers[0]?.kind, 'adjustment');
 });

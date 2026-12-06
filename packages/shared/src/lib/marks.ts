@@ -255,3 +255,18 @@ export function cloneRuns(clones: readonly Clone[]): Array<{ dx: number; dy: num
 export function hasPhotoEdits(layer: { cuts?: readonly unknown[]; smooths?: readonly unknown[]; clones?: readonly unknown[] }): boolean {
   return Boolean(layer.cuts?.length || layer.smooths?.length || layer.clones?.length);
 }
+
+/** Rings a soft eraser line is drawn with (docs/11). */
+export const SOFT_CUT_RINGS = 6;
+
+/**
+ * The passes an eraser line is drawn with, widest first. A hard line is one pass. A soft one
+ * (softness 0 to 1) is SOFT_CUT_RINGS narrowing passes whose alphas make each ring hide
+ * (k + 1) / rings of the layer, so the middle is gone and the edge fades. Every renderer erases
+ * each pass by multiplying the layer's alpha by 1 − alpha, so they all agree.
+ */
+export function cutStrokePasses(width: number, softness?: number): Array<{ width: number; alpha: number }> {
+  if (!softness) return [{ width, alpha: 1 }];
+  const n = SOFT_CUT_RINGS;
+  return Array.from({ length: n }, (_, k) => ({ width: width * (1 - (softness * k) / n), alpha: 1 / (n - k) }));
+}

@@ -41,7 +41,90 @@ const layerBaseShape = {
   opacity: z.number().min(0).max(1),
   transform: transformSchema,
   provenance: provenanceSchema,
+  /** The user's group (docs/11) this layer belongs to: one of the document's `groups`. Absent: none. */
+  groupId: z.string().min(1).max(60).optional(),
 };
+
+/**
+ * How a layer's colours mix with what is under it (docs/11), the W3C compositing modes that
+ * Photoshop also has. Both renderers use the same pixel maths (lib/compositing.ts).
+ */
+export const BLEND_MODES = [
+  'normal',
+  'multiply',
+  'screen',
+  'overlay',
+  'softLight',
+  'hardLight',
+  'darken',
+  'lighten',
+  'colorDodge',
+  'colorBurn',
+  'linearDodge',
+  'difference',
+  'hue',
+  'saturation',
+  'color',
+  'luminosity',
+] as const;
+export type BlendMode = (typeof BLEND_MODES)[number];
+
+/** A share of the layer's own box: 0 is its left (or top) edge, 1 its right (or bottom) edge. */
+const boxShare = z.number().min(-1).max(2);
+
+/** Most fades one layer may carry. */
+export const MAX_FADES_PER_LAYER = 4;
+
+/**
+ * A soft edge on a layer (a gradient layer mask in Photoshop, docs/11): the layer fades out
+ * so it melts into what is under it. Positions are shares of the layer's own box, so a fade
+ * follows the layer when it moves or is resized. Fades multiply each other.
+ * `linear`: fully shown at (x1, y1), gone at (x2, y2), a smooth ramp between.
+ * `radial`: fully shown inside `inner` × the ellipse (cx, cy, rx, ry), gone at its rim.
+ */
+export const fadeSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('linear'), x1: boxShare, y1: boxShare, x2: boxShare, y2: boxShare }),
+  z.object({ kind: z.literal('radial'), cx: boxShare, cy: boxShare, rx: z.number().min(0.01).max(3), ry: z.number().min(0.01).max(3), inner: z.number().min(0).max(0.99) }),
+]);
+export type Fade = z.infer<typeof fadeSchema>;
+const fadesSchema = z.array(fadeSchema).max(MAX_FADES_PER_LAYER);
+
+/** Fields every drawn layer (photo, text, shape, brush drawing) has besides the base. */
+const pixelLayerShape = {
+  /** Absent: normal. */
+  blendMode: z.enum(BLEND_MODES).optional(),
+  /** Shown only where the nearest unclipped layer under it has pixels (a clipping mask). Absent: false. */
+  isClipped: z.boolean().optional(),
+  fades: fadesSchema.optional(),
+};
+
+/** A two-colour linear gradient across a layer's own box. Angle in degrees: 0 runs left to right, 90 top to bottom. */
+export const gradientSchema = z.object({
+  from: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  to: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  angle: z.number().min(-360).max(360),
+});
+export type Gradient = z.infer<typeof gradientSchema>;
+
+/** Most coloured runs one text layer may carry. */
+export const MAX_TEXT_STYLES = 40;
+
+/**
+ * Some letters of a text layer in other colours (docs/11), e.g. one key word in red.
+ * `start` and `end` count UTF-16 units of `text` (end not included), line breaks included.
+ */
+export const textStyleSchema = z.object({
+  start: z.number().int().min(0).max(200),
+  end: z.number().int().min(1).max(200),
+  fill: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  strokeColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+});
+export type TextStyle = z.infer<typeof textStyleSchema>;
+const textStylesSchema = z.array(textStyleSchema).max(MAX_TEXT_STYLES);
+
+/** A named group of layers the user made (docs/11). Its layers are listed together and move, hide and lock together. */
+export const layerGroupSchema = z.object({ id: z.string().min(1).max(60), name: z.string().min(1).max(120) });
+export type LayerGroup = z.infer<typeof layerGroupSchema>;
 
 export const shadowSchema = z.object({
   color: z.string(),
@@ -72,7 +155,8 @@ const pointListSchema = (minPoints: number) =>
  * removes what is inside it or keeps only what is inside it.
  */
 export const cutSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('stroke'), points: pointListSchema(2), width: z.number().min(0.001).max(4000) }),
+  /** `softness` 0 to 1: how much of the line's width fades out towards its edge (soft eraser). Absent: a hard edge. */
+  z.object({ type: z.literal('stroke'), points: pointListSchema(2), width: z.number().min(0.001).max(4000), softness: z.number().min(0).max(1).optional() }),
   z.object({ type: z.literal('area'), points: pointListSchema(3), isKept: z.boolean() }),
 ]);
 export type Cut = z.infer<typeof cutSchema>;
@@ -132,6 +216,7 @@ const effectsSchema = z.array(layerEffectSchema).max(MAX_EFFECTS_PER_LAYER);
 
 export const imageLayerSchema = z.object({
   ...layerBaseShape,
+  ...pixelLayerShape,
   kind: z.literal('image'),
   fileId: z.string().min(1),
   maskFileId: z.string().min(1).optional(),
@@ -162,6 +247,7 @@ export const ITALIC_SLANT = Math.tan((12 * Math.PI) / 180);
 
 export const textLayerSchema = z.object({
   ...layerBaseShape,
+  ...pixelLayerShape,
   kind: z.literal('text'),
   text: z.string().max(200),
   fontFamily: z.string().min(1),
@@ -181,6 +267,10 @@ export const textLayerSchema = z.object({
   /** Slanted letters, drawn as a 12° skew of the font (every renderer and the PSD use the same slant). Absent: upright. */
   italic: z.boolean().optional(),
   effects: effectsSchema.optional(),
+  /** Letters in other colours than the layer's own. Absent: all letters alike. */
+  styles: textStylesSchema.optional(),
+  /** Letters filled with a gradient instead of `fill`. Coloured runs keep their own colour. */
+  fillGradient: gradientSchema.optional(),
 });
 
 export const SHAPE_KINDS = ['rectangle', 'ellipse', 'arrow', 'polygon'] as const;
@@ -193,6 +283,7 @@ export type ShapeKind = (typeof SHAPE_KINDS)[number];
  */
 export const shapeLayerSchema = z.object({
   ...layerBaseShape,
+  ...pixelLayerShape,
   kind: z.literal('shape'),
   shape: z.enum(SHAPE_KINDS),
   width: z.number().min(1).max(4000),
@@ -208,6 +299,8 @@ export const shapeLayerSchema = z.object({
   /** Parts removed by hand, as fractions of the box (see cutScale), so they follow a resize. */
   cuts: z.array(cutSchema).max(MAX_MARKS_PER_LAYER).optional(),
   effects: effectsSchema.optional(),
+  /** Filled with a gradient instead of `fill`. */
+  fillGradient: gradientSchema.optional(),
 });
 
 /** One brush line. An eraser line removes what earlier lines of the same layer painted. */
@@ -221,6 +314,7 @@ export type PaintStroke = z.infer<typeof paintStrokeSchema>;
  */
 export const paintLayerSchema = z.object({
   ...layerBaseShape,
+  ...pixelLayerShape,
   kind: z.literal('paint'),
   width: z.number().min(1).max(4000),
   height: z.number().min(1).max(4000),
@@ -249,6 +343,33 @@ export function clampRegion(r: Region): Region {
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
+const signed100 = z.number().min(-100).max(100);
+
+/**
+ * More of what an adjustment layer can do (docs/11). All optional; absent is 0, no change.
+ * Tone and colour work pixel by pixel; blur, sharpen and vignette look at the whole area.
+ */
+const adjustmentExtraShape = {
+  /** Light in photographic stops: 50 is one stop brighter. */
+  exposure: signed100.optional(),
+  /** Saturation that spares colours already strong and skin tones. */
+  vibrance: signed100.optional(),
+  /** Warm (positive, orange) or cool (negative, blue). */
+  temperature: signed100.optional(),
+  /** Lifts (positive) or deepens (negative) the dark parts only. */
+  shadows: signed100.optional(),
+  /** Brightens (positive) or holds back (negative) the light parts only. */
+  highlights: signed100.optional(),
+  /** Darkens the edges of the area, 0 to 100. */
+  vignette: z.number().min(0).max(100).optional(),
+  /** Gaussian blur radius in design units, 0 to 40: a soft, out-of-focus background. */
+  blur: z.number().min(0).max(40).optional(),
+  /** Crisper edges, 0 to 100. */
+  sharpen: z.number().min(0).max(100).optional(),
+};
+export const ADJUSTMENT_EXTRA_KEYS = ['exposure', 'vibrance', 'temperature', 'shadows', 'highlights', 'vignette', 'blur', 'sharpen'] as const;
+export type AdjustmentExtraKey = (typeof ADJUSTMENT_EXTRA_KEYS)[number];
+
 export const adjustmentLayerSchema = z.object({
   ...layerBaseShape,
   kind: z.literal('adjustment'),
@@ -262,6 +383,7 @@ export const adjustmentLayerSchema = z.object({
   saturation: z.number().min(-100).max(100),
   /** -180..180 degrees */
   hue: z.number().min(-180).max(180),
+  ...adjustmentExtraShape,
 });
 
 export type ImageLayer = z.infer<typeof imageLayerSchema>;
@@ -283,11 +405,15 @@ export const layerSchema: z.ZodType<Layer> = z.lazy(() =>
   ]),
 );
 
+export const MAX_LAYER_GROUPS = 50;
+
 export const designDocumentSchema = z.object({
   width: z.literal(CANVAS_WIDTH),
   height: z.literal(CANVAS_HEIGHT),
   /** layers[0] is the top layer. */
   layers: z.array(layerSchema),
+  /** The user's layer groups (docs/11). A layer joins one with its groupId. Absent: none. */
+  groups: z.array(layerGroupSchema).max(MAX_LAYER_GROUPS).optional(),
 });
 
 export type DesignDocument = z.infer<typeof designDocumentSchema>;
@@ -328,9 +454,28 @@ export const layerChangesSchema = z
     points: pointListSchema(3),
     strokes: z.array(paintStrokeSchema).min(1).max(MAX_MARKS_PER_LAYER),
     effects: effectsSchema,
+    /** Null leaves the group. */
+    groupId: z.string().min(1).max(60).nullable(),
+    blendMode: z.enum(BLEND_MODES),
+    isClipped: z.boolean(),
+    fades: fadesSchema,
+    styles: textStylesSchema,
+    /** Null goes back to the plain fill. */
+    fillGradient: gradientSchema.nullable(),
+    exposure: signed100,
+    vibrance: signed100,
+    temperature: signed100,
+    shadows: signed100,
+    highlights: signed100,
+    vignette: z.number().min(0).max(100),
+    blur: z.number().min(0).max(40),
+    sharpen: z.number().min(0).max(100),
   })
   .partial()
   .strict();
+
+/** Changes whose null value removes the field. */
+const NULLABLE_KEYS = ['groupId', 'fillGradient'] as const;
 
 export type LayerChanges = z.infer<typeof layerChangesSchema>;
 
@@ -345,7 +490,26 @@ export const patchOpSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('removeLayer'), layerId: z.string() }),
   z.object({ op: z.literal('updateLayer'), layerId: z.string(), changes: layerChangesSchema }),
   z.object({ op: z.literal('reorderLayer'), layerId: z.string(), toIndex: z.number().int().min(0) }),
+  /** A new, empty layer group; layers join it with updateLayer { groupId }. */
+  z.object({ op: z.literal('addGroup'), group: layerGroupSchema }),
+  z.object({ op: z.literal('updateGroup'), groupId: z.string().min(1), name: z.string().min(1).max(120) }),
+  /** Removes a group no layer is in any more. */
+  z.object({ op: z.literal('removeGroup'), groupId: z.string().min(1) }),
 ]);
+
+/** The layer an op acts on, or null for the group ops. */
+export function opLayerId(op: PatchOp): string | null {
+  if (op.op === 'addLayer') return op.layer.id;
+  if (op.op === 'removeLayer' || op.op === 'updateLayer' || op.op === 'reorderLayer') return op.layerId;
+  return null;
+}
+
+type LayerOp = Extract<PatchOp, { op: 'addLayer' | 'removeLayer' | 'updateLayer' | 'reorderLayer' }>;
+type GroupOp = Extract<PatchOp, { op: 'addGroup' | 'updateGroup' | 'removeGroup' }>;
+
+function isGroupOp(op: PatchOp): op is GroupOp {
+  return op.op === 'addGroup' || op.op === 'updateGroup' || op.op === 'removeGroup';
+}
 
 export type PatchOp = z.infer<typeof patchOpSchema>;
 
@@ -363,7 +527,7 @@ function indexOf(layers: Layer[], layerId: string): number {
   return index;
 }
 
-function applyOp(layers: Layer[], op: PatchOp): Layer[] {
+function applyOp(layers: Layer[], op: LayerOp): Layer[] {
   const next = [...layers];
   switch (op.op) {
     case 'addLayer': {
@@ -384,6 +548,7 @@ function applyOp(layers: Layer[], op: PatchOp): Layer[] {
         }
       }
       const updated = { ...current, ...op.changes } as Layer;
+      for (const key of NULLABLE_KEYS) if ((op.changes as Record<string, unknown>)[key] === null) delete (updated as Record<string, unknown>)[key];
       // A merged picture belongs to the photo it was made from: another photo drops it.
       if (updated.kind === 'image' && current.kind === 'image' && updated.fileId !== current.fileId && op.changes.editedFileId === undefined) {
         delete updated.editedFileId;
@@ -400,30 +565,74 @@ function applyOp(layers: Layer[], op: PatchOp): Layer[] {
   }
 }
 
+const PIXEL_KEYS = ['groupId', 'blendMode', 'isClipped', 'fades'];
 const OPTIONAL_KEYS: Record<Layer['kind'], string[]> = {
-  image: ['maskFileId', 'editedFileId', 'cuts', 'smooths', 'clones', 'effects'],
-  text: ['strokeColor', 'strokeWidth', 'shadow', 'align', 'letterSpacing', 'lineHeight', 'italic', 'cuts', 'effects'],
-  shape: ['points', 'cuts', 'effects'],
-  adjustment: ['region'],
-  paint: ['cuts', 'effects'],
-  group: [],
+  image: ['maskFileId', 'editedFileId', 'cuts', 'smooths', 'clones', 'effects', ...PIXEL_KEYS],
+  text: ['strokeColor', 'strokeWidth', 'shadow', 'align', 'letterSpacing', 'lineHeight', 'italic', 'cuts', 'effects', 'styles', 'fillGradient', ...PIXEL_KEYS],
+  shape: ['points', 'cuts', 'effects', 'fillGradient', ...PIXEL_KEYS],
+  adjustment: ['region', 'groupId', ...ADJUSTMENT_EXTRA_KEYS],
+  paint: ['cuts', 'effects', ...PIXEL_KEYS],
+  group: ['groupId'],
 };
 
 function isOptionalKeyFor(layer: Layer, key: string): boolean {
   return OPTIONAL_KEYS[layer.kind].includes(key);
 }
 
+function applyGroupOp(groups: LayerGroup[], op: GroupOp): LayerGroup[] {
+  const i = groups.findIndex((g) => g.id === (op.op === 'addGroup' ? op.group.id : op.groupId));
+  if (op.op === 'addGroup') {
+    if (i >= 0) throw new PatchError(`Group ${op.group.id} already exists`);
+    if (groups.length >= MAX_LAYER_GROUPS) throw new PatchError(`A design has at most ${MAX_LAYER_GROUPS} groups`);
+    return [...groups, op.group];
+  }
+  if (i < 0) throw new PatchError(`Group ${op.groupId} not found`);
+  const next = [...groups];
+  if (op.op === 'updateGroup') next[i] = { id: op.groupId, name: op.name };
+  else next.splice(i, 1);
+  return next;
+}
+
+function withGroups(doc: DesignDocument, layers: Layer[], groups: LayerGroup[]): DesignDocument {
+  const { groups: _old, ...rest } = doc;
+  return groups.length > 0 ? { ...rest, layers, groups } : { ...rest, layers };
+}
+
+/** Every layer's group exists, and a removed group has no layers left. */
+function checkGroups(layers: Layer[], groups: LayerGroup[]): void {
+  const ids = new Set(groups.map((g) => g.id));
+  for (const layer of layers) {
+    if (layer.groupId !== undefined && !ids.has(layer.groupId)) throw new PatchError(`Layer ${layer.id} is in group ${layer.groupId}, which does not exist`);
+  }
+}
+
 export function applyPatch(doc: DesignDocument, patch: DocumentPatch): DesignDocument {
   let layers = doc.layers;
-  for (const op of patch) layers = applyOp(layers, op);
-  return { ...doc, layers };
+  let groups = doc.groups ?? [];
+  for (const op of patch) {
+    if (isGroupOp(op)) groups = applyGroupOp(groups, op);
+    else layers = applyOp(layers, op);
+  }
+  checkGroups(layers, groups);
+  return withGroups(doc, layers, groups);
 }
 
 /** Builds the patch that undoes `patch` when applied to applyPatch(doc, patch). */
 export function invertPatch(doc: DesignDocument, patch: DocumentPatch): DocumentPatch {
   const inverse: PatchOp[] = [];
   let layers = doc.layers;
+  let groups = doc.groups ?? [];
   for (const op of patch) {
+    if (isGroupOp(op)) {
+      if (op.op === 'addGroup') inverse.unshift({ op: 'removeGroup', groupId: op.group.id });
+      else {
+        const old = groups.find((g) => g.id === op.groupId);
+        if (!old) throw new PatchError(`Group ${op.groupId} not found`);
+        inverse.unshift(op.op === 'updateGroup' ? { op: 'updateGroup', groupId: old.id, name: old.name } : { op: 'addGroup', group: old });
+      }
+      groups = applyGroupOp(groups, op);
+      continue;
+    }
     switch (op.op) {
       case 'addLayer':
         inverse.unshift({ op: 'removeLayer', layerId: op.layer.id });
@@ -436,7 +645,7 @@ export function invertPatch(doc: DesignDocument, patch: DocumentPatch): Document
       case 'updateLayer': {
         const current = layers[indexOf(layers, op.layerId)] as Record<string, unknown>;
         const previous: Record<string, unknown> = {};
-        for (const key of Object.keys(op.changes)) previous[key] = current[key];
+        for (const key of Object.keys(op.changes)) previous[key] = current[key] === undefined && (NULLABLE_KEYS as readonly string[]).includes(key) ? null : current[key];
         const restorable = Object.fromEntries(Object.entries(previous).filter(([, v]) => v !== undefined));
         inverse.unshift({ op: 'updateLayer', layerId: op.layerId, changes: restorable as LayerChanges });
         // Keys that were absent before cannot be "unset" by updateLayer; restore the whole layer instead.
@@ -465,10 +674,13 @@ export function findLayer(doc: DesignDocument, layerId: string): Layer | undefin
 
 /** Ids of top-level layers a patch touches, with what happened to each. */
 export function touchedLayers(patch: DocumentPatch): Array<{ layerId: string; how: 'added' | 'removed' | 'updated' | 'moved' }> {
-  return patch.map((op) =>
+  type Touched = { layerId: string; how: 'added' | 'removed' | 'updated' | 'moved' };
+  return patch.flatMap((op): Touched[] =>
     op.op === 'addLayer'
-      ? { layerId: op.layer.id, how: 'added' as const }
-      : { layerId: op.layerId, how: op.op === 'removeLayer' ? ('removed' as const) : op.op === 'updateLayer' ? ('updated' as const) : ('moved' as const) },
+      ? [{ layerId: op.layer.id, how: 'added' as const }]
+      : op.op === 'removeLayer' || op.op === 'updateLayer' || op.op === 'reorderLayer'
+        ? [{ layerId: op.layerId, how: op.op === 'removeLayer' ? ('removed' as const) : op.op === 'updateLayer' ? ('updated' as const) : ('moved' as const) }]
+        : [],
   );
 }
 
@@ -489,7 +701,7 @@ function sameValue(a: unknown, b: unknown): boolean {
  */
 export function isLayerCopy(copy: Layer, source: Layer): boolean {
   if (copy.kind === 'group' || source.kind === 'group' || copy.id === source.id) return false;
-  const content = (layer: Layer) => ({ ...layer, id: '', name: '', transform: null, provenance: null, isVisible: true, isLocked: false });
+  const content = (layer: Layer) => ({ ...layer, id: '', name: '', transform: null, provenance: null, isVisible: true, isLocked: false, groupId: undefined });
   return sameValue(content(copy), content(source));
 }
 
@@ -512,7 +724,7 @@ export function stampProvenance(
 ): DesignDocument {
   const editor = actor.type === 'user' ? 'user' : actor.agentId;
   const layers = after.layers.map((layer) => {
-    const touched = patch.filter((op) => (op.op === 'addLayer' ? op.layer.id : op.layerId) === layer.id);
+    const touched = patch.filter((op) => opLayerId(op) === layer.id);
     if (touched.length === 0) return layer;
     const existed = before.layers.find((l) => l.id === layer.id);
     if (existed && touched.every((op) => op.op === 'reorderLayer')) {

@@ -15,3 +15,5 @@ export * from './lib/marks.js';
 export * from './lib/youtube.js';
 export * from './lib/templates.js';
 export * from './lib/diacritics.js';
+export * from './lib/compositing.js';
+export * from './lib/text-styles.js';

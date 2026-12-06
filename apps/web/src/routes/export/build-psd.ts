@@ -6,6 +6,8 @@ import {
   regionPixels,
   type AdjustmentLayer,
   type DesignDocument,
+  type Layer,
+  type LayerEffect,
   type OptionLabel,
   type PsdPlanEntry,
   type Region,
@@ -59,6 +61,46 @@ function textEffects(layer: TextLayer): LayerEffectsInfo | undefined {
   return effects.stroke || effects.dropShadow ? effects : undefined;
 }
 
+const px = (value: number) => ({ units: 'Pixels' as const, value });
+
+/**
+ * The layer's outline, shadow, glow and rim light as Photoshop Layer Style, hidden ones
+ * switched off, so Photoshop draws them and they stay editable. Photoshop has one outer and
+ * one inner glow per layer: the first visible one is kept. Effect sizes are canvas pixels.
+ */
+function styleEffects(layer: Layer): LayerEffectsInfo | undefined {
+  const all: LayerEffect[] = 'effects' in layer ? (layer.effects ?? []) : [];
+  const out: LayerEffectsInfo = {};
+  const firstOf = <K extends LayerEffect['kind']>(kind: K) => {
+    const list = all.filter((e): e is Extract<LayerEffect, { kind: K }> => e.kind === kind);
+    return list.find((e) => e.isVisible) ?? list[0];
+  };
+  for (const e of all) {
+    if (e.kind === 'stroke') {
+      (out.stroke ??= []).push({ enabled: e.isVisible, position: 'outside', fillType: 'color', size: px(e.size), color: parseColor(e.color).rgb, opacity: e.opacity });
+    } else if (e.kind === 'shadow') {
+      // Photoshop's angle points at the light, opposite the way the shadow falls.
+      const angle = ((((180 - e.angle) % 360) + 540) % 360) - 180;
+      (out.dropShadow ??= []).push({ enabled: e.isVisible, color: parseColor(e.color).rgb, opacity: e.opacity, angle, distance: px(e.distance), size: px(e.blur), useGlobalLight: false, blendMode: 'multiply' });
+    }
+  }
+  const glow = firstOf('glow');
+  if (glow) out.outerGlow = { enabled: glow.isVisible, color: parseColor(glow.color).rgb, opacity: glow.opacity, size: px(glow.size), blendMode: 'screen' };
+  const rim = firstOf('rimLight');
+  if (rim) out.innerGlow = { enabled: rim.isVisible, color: parseColor(rim.color).rgb, opacity: rim.opacity, size: px(rim.size), source: 'edge', blendMode: 'screen' };
+  return out.stroke || out.dropShadow || out.outerGlow || out.innerGlow ? out : undefined;
+}
+
+/** Text effects first (the text's own outline and shadow), then the layer's effects after them. */
+function mergeEffects(a: LayerEffectsInfo | undefined, b: LayerEffectsInfo | undefined): LayerEffectsInfo | undefined {
+  if (!a || !b) return a ?? b;
+  return {
+    ...b,
+    ...(a.stroke || b.stroke ? { stroke: [...(a.stroke ?? []), ...(b.stroke ?? [])] } : {}),
+    ...(a.dropShadow || b.dropShadow ? { dropShadow: [...(a.dropShadow ?? []), ...(b.dropShadow ?? [])] } : {}),
+  };
+}
+
 function pixelLayer(px: LayerPixels | null): Pick<PsdLayer, 'left' | 'top' | 'imageData'> {
   if (!px) return {};
   return { left: px.left, top: px.top, imageData: { width: px.width, height: px.height, data: px.data } };
@@ -95,7 +137,7 @@ function textData(layer: TextLayer): NonNullable<PsdLayer['text']> {
   };
 }
 
-function adjustmentData(layer: AdjustmentLayer, which: 'brightness/contrast' | 'hue/saturation'): NonNullable<PsdLayer['adjustment']> {
+function adjustmentData(layer: Pick<AdjustmentLayer, 'brightness' | 'contrast' | 'saturation' | 'hue'>, which: 'brightness/contrast' | 'hue/saturation'): NonNullable<PsdLayer['adjustment']> {
   if (which === 'brightness/contrast') return { type: 'brightness/contrast', brightness: layer.brightness, contrast: layer.contrast, useLegacy: false };
   return { type: 'hue/saturation', master: { hue: layer.hue, saturation: layer.saturation, lightness: 0 } };
 }
@@ -144,7 +186,18 @@ function toPsdLayer(entry: PsdPlanEntry, src: PsdSources): PsdLayer {
   if (r.type === 'adjustment' && layer.kind === 'adjustment') {
     return { ...base, opacity, adjustment: adjustmentData(layer, r.adjustment), ...(layer.region ? { mask: regionMask(layer.region) } : {}) };
   }
+  if (r.type === 'clippedAdjustment') {
+    const light = 'effects' in layer ? layer.effects?.find((e) => e.id === r.effectId) : undefined;
+    return light?.kind === 'light' ? { ...base, clipping: true, adjustment: adjustmentData(light, r.adjustment) } : base;
+  }
   if (r.type !== 'layer') return base;
+  const out = layerEntry(base, layer, r, src);
+  const effects = mergeEffects(out.effects, styleEffects(layer));
+  return effects ? { ...out, effects } : out;
+}
+
+function layerEntry(base: PsdLayer, layer: Layer, r: Extract<PsdPlanEntry['render'], { type: 'layer' }>, src: PsdSources): PsdLayer {
+  const opacity = layer.opacity;
   if (layer.kind === 'text') {
     if (r.asText) {
       const effects = textEffects(layer);

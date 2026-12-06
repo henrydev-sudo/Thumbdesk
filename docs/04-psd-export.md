@@ -104,6 +104,20 @@ vector: trong Photoshop di chuyển và đổi cỡ được, không sửa lại
 theo vùng được ghi kèm layer mask: trắng trong vùng đã khoanh, đen ở ngoài. Đã đọc lại file
 bằng `ag-psd` và thấy đủ mask; chưa mở thử bằng Photoshop.
 
+Hiệu ứng của layer (thêm 12/2026, `docs/10-layer-effects.md`):
+
+- Outline, Drop shadow, Outer glow và Rim light được ghi thành Layer Style của chính layer đó
+  (Stroke outside, Drop Shadow, Outer Glow, Inner Glow nguồn Edge); hiệu ứng đang ẩn được ghi
+  ở trạng thái tắt, nên vẫn bật lại được trong Photoshop. Photoshop chỉ có một Outer Glow và
+  một Inner Glow mỗi layer: phần mềm ghi cái đầu tiên đang bật.
+- Light and colour được ghi thành layer chỉnh màu (Brightness/Contrast, Hue/Saturation) kẹp
+  vào layer bên dưới (clipping mask), tên `<layer> · Light`, nằm ngay trên layer đó.
+- Điểm ảnh của layer được ghi không kèm hiệu ứng, để Photoshop không vẽ hai lần. Chữ sửa được
+  giữ viền và bóng riêng của chữ, hiệu ứng của layer đi sau.
+- Đã đọc lại file bằng `ag-psd` và thấy đủ Layer Style và cờ clipping; chưa mở thử bằng
+  Photoshop. Cách Photoshop vẽ bóng và phát sáng gần giống, không trùng từng điểm ảnh với
+  ảnh xuất PNG.
+
 Sửa tay (thêm 12/2026):
 
 - Layer Drawing (nét cọ) và hình tạo từ Lasso hoặc Pen được ghi thành layer ảnh thường, như

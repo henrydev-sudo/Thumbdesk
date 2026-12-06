@@ -1,5 +1,5 @@
 import type { OptionLabel, PsdOptions, SourceImage } from '../schemas/api.js';
-import type { DesignDocument, Layer, Provenance } from '../schemas/design-document.js';
+import type { DesignDocument, Layer, LayerEffect, Provenance } from '../schemas/design-document.js';
 import { provenanceLabel, provenanceTone, type ProvenanceContext, type ProvenanceTone } from './provenance.js';
 
 export type PsdPlanEntry = {
@@ -15,6 +15,8 @@ export type PsdPlanEntry = {
   render:
     | { type: 'layer'; layerId: string; asText: boolean; separateMask: boolean }
     | { type: 'adjustment'; layerId: string; adjustment: 'brightness/contrast' | 'hue/saturation' }
+    /** A layer's own "Light and colour" effect: an adjustment clipped to the layer below it. */
+    | { type: 'clippedAdjustment'; layerId: string; effectId: string; adjustment: 'brightness/contrast' | 'hue/saturation' }
     | { type: 'option'; label: OptionLabel }
     | { type: 'original'; sourceImageId: string }
     | { type: 'group' };
@@ -38,7 +40,51 @@ function baseName(fileName: string): string {
   return fileName.replace(/\.[^.]+$/, '');
 }
 
+/** Vietnamese names of the effects Photoshop draws itself as Layer Style. */
+const STYLE_NAMES: Record<Exclude<LayerEffect['kind'], 'light'>, string> = { stroke: 'viền', shadow: 'đổ bóng', glow: 'phát sáng ngoài', rimLight: 'sáng viền trong' };
+
 function entryFor(layer: Layer, input: PsdPlanInput): PsdPlanEntry[] {
+  const entries = entryForLayer(layer, input);
+  const effects = 'effects' in layer ? (layer.effects ?? []) : [];
+  const main = entries[0];
+  if (effects.length === 0 || !main) return entries;
+  const styles = [...new Set(effects.flatMap((e) => (e.kind === 'light' ? [] : [STYLE_NAMES[e.kind]])))];
+  if (styles.length > 0) main.note += ` · Layer Style: ${styles.join(', ')}, tắt bật được`;
+  const psdLabel = provenanceLabel(layer.provenance, { ...input.names });
+  const lights: PsdPlanEntry[] = [];
+  // The first light in the list acts first, so it sits lowest in the clipped stack.
+  for (const e of effects) {
+    if (e.kind !== 'light') continue;
+    const hasHueSat = e.hue !== 0 || e.saturation !== 0;
+    const hasBc = e.brightness !== 0 || e.contrast !== 0 || !hasHueSat;
+    const stack: PsdPlanEntry[] = [];
+    const shared = { byLabel: main.byLabel, tone: main.tone, isHidden: main.isHidden || !e.isVisible, children: [] as PsdPlanEntry[] };
+    if (hasBc) {
+      stack.push({
+        ...shared,
+        key: `${layer.id}:${e.id}:bc`,
+        psdName: `${layer.name} · Light [${psdLabel}]`,
+        title: `${layer.name} · Light`,
+        note: 'Chỉnh sáng và tương phản chỉ cho layer bên dưới (clipping mask), tắt bật được',
+        render: { type: 'clippedAdjustment', layerId: layer.id, effectId: e.id, adjustment: 'brightness/contrast' },
+      });
+    }
+    if (hasHueSat) {
+      stack.push({
+        ...shared,
+        key: `${layer.id}:${e.id}:hs`,
+        psdName: `${layer.name} · Light (hue) [${psdLabel}]`,
+        title: `${layer.name} · Light (hue)`,
+        note: 'Chỉnh tông màu và độ bão hoà chỉ cho layer bên dưới (clipping mask), tắt bật được',
+        render: { type: 'clippedAdjustment', layerId: layer.id, effectId: e.id, adjustment: 'hue/saturation' },
+      });
+    }
+    lights.unshift(...stack);
+  }
+  return [...lights, ...entries];
+}
+
+function entryForLayer(layer: Layer, input: PsdPlanInput): PsdPlanEntry[] {
   const psdCtx: ProvenanceContext = { ...input.names };
   const viewCtx: ProvenanceContext = { ...input.names, viewerUserId: input.viewerUserId };
   const prov: Provenance = layer.provenance;

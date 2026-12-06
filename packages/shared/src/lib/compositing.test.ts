@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Layer } from '../schemas/design-document.js';
 import { applyAdjustment } from './adjust.js';
-import { applyFades, blendColor, clipBases, compositeSheet, fadePreset, fadeShare, gradientLine } from './compositing.js';
+import { applyFades, blendColor, clipBases, compositeSheet, FADE_PRESETS, fadePreset, fadePresetOf, fadeShare, gradientLine } from './compositing.js';
 import { cutStrokePasses } from './marks.js';
 
 const px = (...rgba: number[]) => new Uint8ClampedArray(rgba);
@@ -106,4 +106,11 @@ test('exposure and warmth change colours, zero changes nothing', () => {
   const same = px(100, 100, 100, 255);
   applyAdjustment(same, 1, 1, adjustmentLayer({}), 1);
   assert.deepEqual([...same], [100, 100, 100, 255]);
+});
+
+test('fadePresetOf reads back every preset', () => {
+  for (const preset of FADE_PRESETS) {
+    assert.deepEqual(fadePresetOf(fadePreset(preset, 0.4)), { preset, size: 0.4 });
+  }
+  assert.equal(fadePresetOf({ kind: 'linear', x1: 0.2, y1: 0.1, x2: 0.9, y2: 0.8 }), null);
 });

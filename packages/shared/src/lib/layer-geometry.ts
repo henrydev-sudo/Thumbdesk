@@ -46,6 +46,48 @@ export function alignGroupShift(items: ReadonlyArray<{ transform: Transform; siz
   return { dx: round1(dx), dy: round1(dy) };
 }
 
+type Placed = { transform: Transform; size: LocalSize };
+
+/**
+ * How far to move each layer so its box lines up with the same edge (or centre line) of the
+ * box around all of them: align between the selected layers, not to the canvas.
+ */
+export function alignEachShift(items: readonly Placed[], edge: AlignEdge): Array<{ dx: number; dy: number }> {
+  const boxes = items.map((i) => layerBounds(i.transform, i.size));
+  if (boxes.length === 0) return [];
+  const all = { left: Math.min(...boxes.map((x) => x.left)), top: Math.min(...boxes.map((x) => x.top)), right: Math.max(...boxes.map((x) => x.right)), bottom: Math.max(...boxes.map((x) => x.bottom)) };
+  return boxes.map((b) => {
+    const dx = edge === 'left' ? all.left - b.left : edge === 'right' ? all.right - b.right : edge === 'center' ? (all.left + all.right) / 2 - (b.left + b.right) / 2 : 0;
+    const dy = edge === 'top' ? all.top - b.top : edge === 'bottom' ? all.bottom - b.bottom : edge === 'middle' ? (all.top + all.bottom) / 2 - (b.top + b.bottom) / 2 : 0;
+    return { dx: round1(dx), dy: round1(dy) };
+  });
+}
+
+/**
+ * How far to move each layer so the gaps between them are equal along one axis. The first and
+ * last layers (by position) stay; at least three layers are needed, otherwise nothing moves.
+ */
+export function distributeShift(items: readonly Placed[], axis: 'horizontal' | 'vertical'): Array<{ dx: number; dy: number }> {
+  const boxes = items.map((i) => layerBounds(i.transform, i.size));
+  const none = boxes.map(() => ({ dx: 0, dy: 0 }));
+  if (boxes.length < 3) return none;
+  const start = (b: Bounds) => (axis === 'horizontal' ? b.left : b.top);
+  const length = (b: Bounds) => (axis === 'horizontal' ? b.right - b.left : b.bottom - b.top);
+  const order = boxes.map((b, i) => ({ b, i })).sort((p, q) => start(p.b) - start(q.b) || p.i - q.i);
+  const first = order[0] as { b: Bounds; i: number };
+  const last = order[order.length - 1] as { b: Bounds; i: number };
+  const span = start(last.b) + length(last.b) - start(first.b);
+  const gap = (span - order.reduce((sum, o) => sum + length(o.b), 0)) / (order.length - 1);
+  let at = start(first.b);
+  const out = [...none];
+  for (const o of order) {
+    const d = round1(at - start(o.b));
+    out[o.i] = axis === 'horizontal' ? { dx: d, dy: 0 } : { dx: 0, dy: d };
+    at += length(o.b) + gap;
+  }
+  return out;
+}
+
 /**
  * The transform that makes the layer cover the whole canvas ('fill', parts may fall outside)
  * or sit whole inside it ('fit'), centred and upright. A mirrored layer stays mirrored.

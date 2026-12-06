@@ -90,7 +90,8 @@ export function EditorCanvas({
   zoom: number;
   selectedIds: string[];
   /** `isAdditive`: Shift was held, so the layer joins or leaves the selection. */
-  onSelect: (layerId: string | null, isAdditive: boolean) => void;
+  /** `isDirect`: Ctrl or Cmd was held, so a layer in a group is picked alone. */
+  onSelect: (layerId: string | null, isAdditive: boolean, isDirect?: boolean) => void;
   /** Layers moving under the pointer right now (all the selected ones move together), not saved yet. */
   onLive: (moves: LayerMove[] | null) => void;
   onCommit: (moves: LayerMove[], kind: 'move' | 'transform') => void;
@@ -383,8 +384,10 @@ export function EditorCanvas({
                     onMouseDown={(e) => {
                       // A click on a layer that is already one of several selected keeps them all, so they can be dragged together.
                       grabbed.current = layer.id;
+                      // Ctrl or Cmd picks one layer out of its group; a plain click picks the whole group.
+                      const isDirect = e.evt.ctrlKey || e.evt.metaKey;
                       if (e.evt.shiftKey) onSelect(layer.id, true);
-                      else if (!selectedIds.includes(layer.id)) onSelect(layer.id, false);
+                      else if (!selectedIds.includes(layer.id) || (isDirect && selectedIds.length > 1)) onSelect(layer.id, false, isDirect);
                     }}
                     onDblClick={() => layer.kind === 'text' && onEditText(layer.id)}
                     // With several layers in the transform box, Konva drags the others along; only the grabbed one reports.

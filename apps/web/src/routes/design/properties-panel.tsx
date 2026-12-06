@@ -1,10 +1,11 @@
-import { DEFAULT_TEXT_LINE_HEIGHT, diacriticClashes, MAX_MARKS_PER_LAYER, TEXT_FONTS, type AdjustmentLayer, type DocumentPatch, type ImageLayer, type Layer, type LayerChanges, type PaintLayer, type ShapeLayer, type TextAlign, type TextLayer } from '@thumbdesk/shared';
+import { DEFAULT_TEXT_LINE_HEIGHT, diacriticClashes, MAX_MARKS_PER_LAYER, shiftTextStyles, styleRange, TEXT_FONTS, type AdjustmentLayer, type DocumentPatch, type ImageLayer, type Layer, type LayerChanges, type PaintLayer, type ShapeLayer, type TextAlign, type TextLayer } from '@thumbdesk/shared';
 import { AlignCenter, AlignLeft, AlignRight, Italic, type LucideIcon } from 'lucide-react';
 import { forwardRef, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Checkbox, Label } from '@/components/ui/field';
 import { Dot } from '@/components/ui/status';
 import { cn } from '@/lib/cn';
+import { BlendSection, GradientFields } from './blend-section';
 import { EffectsSection } from './effects-section';
 import { textLayerName } from './new-layers';
 import { ColorField, NumberField, SliderField } from './property-fields';
@@ -24,11 +25,34 @@ type Props = {
   onOpenEffect: (id: string | null) => void;
 };
 
-const ADJUSTMENT_SLIDERS = [
-  { key: 'brightness', label: 'Brightness', min: -100, max: 100 },
-  { key: 'contrast', label: 'Contrast', min: -100, max: 100 },
-  { key: 'saturation', label: 'Saturation', min: -100, max: 100 },
-  { key: 'hue', label: 'Hue', min: -180, max: 180 },
+const ADJUSTMENT_GROUPS = [
+  {
+    title: 'Light',
+    sliders: [
+      { key: 'brightness', label: 'Brightness', min: -100, max: 100 },
+      { key: 'contrast', label: 'Contrast', min: -100, max: 100 },
+      { key: 'exposure', label: 'Exposure', min: -100, max: 100 },
+      { key: 'shadows', label: 'Shadows', min: -100, max: 100 },
+      { key: 'highlights', label: 'Highlights', min: -100, max: 100 },
+    ],
+  },
+  {
+    title: 'Colour',
+    sliders: [
+      { key: 'saturation', label: 'Saturation', min: -100, max: 100 },
+      { key: 'vibrance', label: 'Vibrance', min: -100, max: 100 },
+      { key: 'temperature', label: 'Temperature', min: -100, max: 100 },
+      { key: 'hue', label: 'Hue', min: -180, max: 180 },
+    ],
+  },
+  {
+    title: 'Detail',
+    sliders: [
+      { key: 'blur', label: 'Blur', min: 0, max: 40 },
+      { key: 'sharpen', label: 'Sharpen', min: 0, max: 100 },
+      { key: 'vignette', label: 'Vignette', min: 0, max: 100 },
+    ],
+  },
 ] as const;
 
 function AdjustmentFields({ layer, onEdit, onLive, isReadOnly }: { layer: AdjustmentLayer } & Omit<Props, 'layer' | 'onMerge' | 'isMerging' | 'openEffectId' | 'onOpenEffect'>) {
@@ -39,19 +63,25 @@ function AdjustmentFields({ layer, onEdit, onLive, isReadOnly }: { layer: Adjust
           ? `Chỉ đổi vùng ${Math.round(layer.region.width)} × ${Math.round(layer.region.height)} đang có khung nét đứt. Các layer nằm trên layer này không bị đổi.`
           : 'Đổi sáng và màu của mọi layer nằm dưới layer này.'}
       </p>
-      {ADJUSTMENT_SLIDERS.map((s) => (
-        <SliderField
-          key={s.key}
-          id={`adjust-${s.key}`}
-          label={s.label}
-          value={layer[s.key]}
-          min={s.min}
-          max={s.max}
-          disabled={isReadOnly}
-          onLive={(v) => onLive(v === null ? null : { [s.key]: v })}
-          onCommit={(v) => onEdit([{ op: 'updateLayer', layerId: layer.id, changes: { [s.key]: v } }], `Set ${s.label.toLowerCase()} of ${layer.name} to ${v}`)}
-        />
+      {ADJUSTMENT_GROUPS.map((g) => (
+        <div key={g.title} className="space-y-1.5">
+          <p className="pt-1 text-xs font-medium text-text-2">{g.title}</p>
+          {g.sliders.map((s) => (
+            <SliderField
+              key={s.key}
+              id={`adjust-${s.key}`}
+              label={s.label}
+              value={layer[s.key] ?? 0}
+              min={s.min}
+              max={s.max}
+              disabled={isReadOnly}
+              onLive={(v) => onLive(v === null ? null : { [s.key]: v })}
+              onCommit={(v) => onEdit([{ op: 'updateLayer', layerId: layer.id, changes: { [s.key]: v } }], `Set ${s.label.toLowerCase()} of ${layer.name} to ${v}`)}
+            />
+          ))}
+        </div>
       ))}
+      {(layer.blur ?? 0) > 0 && <p className="text-xs text-text-2">Blur làm nhoè mọi thứ bên dưới, hợp để nền lùi ra sau nhân vật. Bạn đặt layer này ngay dưới nhân vật.</p>}
     </div>
   );
 }
@@ -82,6 +112,7 @@ function ShapeFields({ layer, onEdit, isReadOnly }: { layer: ShapeLayer } & Omit
         // An unfilled shape with no outline would be invisible, so it gets one.
         onChange={(on) => change(on ? { isFilled: true } : { isFilled: false, strokeWidth: layer.strokeWidth || 8 }, on ? `Filled ${layer.name}` : `Removed the fill of ${layer.name}`)}
       />
+      {layer.isFilled && <GradientFields layer={layer} onEdit={onEdit} isReadOnly={isReadOnly} />}
     </div>
   );
 }
@@ -163,6 +194,8 @@ function CutFields({ layer, onEdit, onMerge, isMerging, isReadOnly }: { layer: T
 const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<Props, 'layer' | 'onLive' | 'onMerge' | 'isMerging' | 'openEffectId' | 'onOpenEffect'>>(function TextFields({ layer, onEdit, isReadOnly }, ref) {
   const [text, setText] = useState(layer.text);
   useEffect(() => setText(layer.text), [layer.text]);
+  // The letters picked in the Text box, for colouring some words only.
+  const [picked, setPicked] = useState<{ start: number; end: number }>({ start: 0, end: 0 });
   const change = (changes: LayerChanges, summary: string) => onEdit([{ op: 'updateLayer', layerId: layer.id, changes }], summary);
   const clashes = diacriticClashes(layer);
   const isUpper = layer.text === layer.text.toUpperCase() && layer.text !== layer.text.toLowerCase();
@@ -170,8 +203,23 @@ const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<P
     const next = text.trim() === '' ? layer.text : text;
     // A layer still named after its words is renamed with them, so the Layers list stays readable.
     const rename = layer.name === textLayerName(layer.text) ? { name: textLayerName(next) } : {};
-    if (next !== layer.text) change({ text: next, ...rename }, `Changed text to "${next.replace(/\n/g, ' ')}"`);
+    // Coloured words keep their colours where the letters around them did not change.
+    const styles = layer.styles?.length ? { styles: shiftTextStyles(layer.text, next, layer.styles) } : {};
+    if (next !== layer.text) change({ text: next, ...rename, ...styles }, `Changed text to "${next.replace(/\n/g, ' ')}"`);
     else setText(layer.text);
+  };
+  const pickedText = text === layer.text ? layer.text.slice(picked.start, picked.end) : '';
+  const hasPick = pickedText.trim().length > 0;
+  const pickedLook = (() => {
+    if (!hasPick) return { fill: layer.fill, strokeColor: layer.strokeColor ?? '#000000' };
+    const s = [...(layer.styles ?? [])].reverse();
+    const fill = s.find((x) => x.fill && x.start <= picked.start && x.end > picked.start)?.fill;
+    const strokeColor = s.find((x) => x.strokeColor && x.start <= picked.start && x.end > picked.start)?.strokeColor;
+    return { fill: fill ?? layer.fill, strokeColor: strokeColor ?? layer.strokeColor ?? '#000000' };
+  })();
+  const colourPicked = (look: { fill?: string | null; strokeColor?: string | null }, summary: string) => {
+    if (!hasPick) return;
+    change({ styles: styleRange(layer.text, layer.styles, picked.start, picked.end, look) }, summary);
   };
   return (
     <div className="space-y-2">
@@ -185,6 +233,7 @@ const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<P
           value={text}
           disabled={isReadOnly}
           onChange={(e) => setText(e.target.value)}
+          onSelect={(e) => setPicked({ start: e.currentTarget.selectionStart, end: e.currentTarget.selectionEnd })}
           onBlur={commitText}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
@@ -312,6 +361,27 @@ const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<P
         <ColorField id="stroke-color" label="Outline" value={layer.strokeColor ?? '#000000'} disabled={isReadOnly} onCommit={(v) => change({ strokeColor: v, strokeWidth: layer.strokeWidth || 6 }, `Set outline color to ${v}`)} />
         <NumberField id="stroke-width" label="Outline width" value={layer.strokeWidth ?? 0} min={0} max={80} disabled={isReadOnly} onCommit={(v) => change({ strokeWidth: v, strokeColor: layer.strokeColor ?? '#000000' }, `Set outline width to ${v}`)} />
       </div>
+      <div className="space-y-1.5 rounded border border-border px-2 py-1.5">
+        <p className="text-xs font-medium text-text-2">Selected words</p>
+        <p className="text-xs text-text-2">
+          {hasPick ? `Đang chọn "${pickedText.replace(/\n/g, ' ')}". Bạn chọn màu để tô riêng phần này.` : 'Bạn bôi đen vài chữ trong ô Text rồi chọn màu để tô riêng các chữ đó, ví dụ một từ khoá màu vàng.'}
+        </p>
+        <div className="grid grid-cols-2 gap-2">
+          <ColorField id="words-fill" label="Words color" value={pickedLook.fill} disabled={isReadOnly || !hasPick} onCommit={(v) => colourPicked({ fill: v }, `Coloured "${pickedText.trim()}" ${v}`)} />
+          <ColorField id="words-stroke" label="Words outline" value={pickedLook.strokeColor} disabled={isReadOnly || !hasPick} onCommit={(v) => colourPicked({ strokeColor: v }, `Gave "${pickedText.trim()}" a ${v} outline`)} />
+        </div>
+        {(layer.styles?.length ?? 0) > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            <Button size="sm" variant="outline" disabled={isReadOnly || !hasPick} onClick={() => colourPicked({ fill: null, strokeColor: null }, `Gave "${pickedText.trim()}" the layer's colours again`)}>
+              Reset selected words
+            </Button>
+            <Button size="sm" variant="ghost" disabled={isReadOnly} onClick={() => change({ styles: [] }, `Removed the word colours of ${layer.name}`)}>
+              Reset all word colours
+            </Button>
+          </div>
+        )}
+      </div>
+      <GradientFields layer={layer} onEdit={onEdit} isReadOnly={isReadOnly} />
       <Checkbox
         label="Shadow"
         checked={Boolean(layer.shadow && layer.shadow.color !== 'rgba(0,0,0,0)')}
@@ -343,6 +413,7 @@ export const PropertiesPanel = forwardRef<HTMLTextAreaElement, Props>(function P
       {layer.kind === 'paint' && <p className="text-xs text-text-2">Layer nét vẽ tay, {layer.strokes.length} nét. Bạn dùng Brush để vẽ thêm và Eraser để xoá bớt.</p>}
       {(layer.kind === 'text' || layer.kind === 'shape' || layer.kind === 'paint') && <CutFields layer={layer} onEdit={onEdit} onMerge={onMerge} isMerging={isMerging} isReadOnly={disabled} />}
       {layer.kind === 'adjustment' && <AdjustmentFields layer={layer} onEdit={onEdit} onLive={onLive} isReadOnly={disabled} />}
+      <BlendSection layer={layer} onEdit={onEdit} onLive={onLive} isReadOnly={disabled} />
       {layer.kind !== 'adjustment' && layer.kind !== 'group' && <EffectsSection layer={layer} onEdit={onEdit} onLive={onLive} isReadOnly={disabled} openEffectId={openEffectId} onOpenEffect={onOpenEffect} />}
       {layer.kind !== 'adjustment' && (
         <div className="grid grid-cols-3 gap-2">

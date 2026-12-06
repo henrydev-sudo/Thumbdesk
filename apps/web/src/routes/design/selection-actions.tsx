@@ -1,9 +1,15 @@
-import { alignGroupShift, alignToCanvas, applyPatch, fitToCanvas, flipHorizontally, scaleAboutCentre, uuidv7, type AlignEdge, type DesignDocument, type DocumentPatch, type Layer, type LocalSize } from '@thumbdesk/shared';
+import { alignEachShift, alignGroupShift, alignToCanvas, distributeShift, applyPatch, fitToCanvas, flipHorizontally, scaleAboutCentre, uuidv7, type AlignEdge, type DesignDocument, type DocumentPatch, type Layer, type LocalSize } from '@thumbdesk/shared';
+import { useState } from 'react';
 import {
   AlignCenterHorizontal,
   AlignCenterVertical,
   AlignEndHorizontal,
   AlignEndVertical,
+  AlignHorizontalSpaceBetween,
+  AlignVerticalSpaceBetween,
+  ClipboardPaste,
+  FolderPlus,
+  Paintbrush,
   AlignStartHorizontal,
   AlignStartVertical,
   BringToFront,
@@ -83,6 +89,9 @@ export function SelectionActions({
   size,
   onEdit,
   onDuplicate,
+  onCopyStyle,
+  onPasteStyle,
+  copiedStyleFrom,
   isReadOnly,
 }: {
   document: DesignDocument;
@@ -91,6 +100,12 @@ export function SelectionActions({
   size: LocalSize | null;
   onEdit: (patch: DocumentPatch, summary: string) => void;
   onDuplicate: () => void;
+  /** Null when this layer has no style to copy (an adjustment). */
+  onCopyStyle: (() => void) | null;
+  /** Null when no style is copied or this layer cannot take it. */
+  onPasteStyle: (() => void) | null;
+  /** The name of the layer the copied style came from. */
+  copiedStyleFrom: string | null;
   isReadOnly: boolean;
 }) {
   const disabled = isReadOnly || layer.isLocked;
@@ -148,6 +163,16 @@ export function SelectionActions({
           onClick={() => onEdit([{ op: 'reorderLayer', layerId: layer.id, toIndex: doc.layers.length - 1 }], `Sent ${layer.name} to the back`)}
         />
         {canDuplicate(layer) && <IconButton label="Duplicate" title="Duplicate · Ctrl+D" icon={Copy} disabled={disabled} onClick={onDuplicate} />}
+        {onCopyStyle && <IconButton label="Copy style" title="Copy style · Ctrl+Alt+C · chép màu, viền, font, hiệu ứng, blend để dán sang layer khác" icon={Paintbrush} disabled={false} onClick={onCopyStyle} />}
+        {onCopyStyle && (
+          <IconButton
+            label="Paste style"
+            title={copiedStyleFrom ? `Paste style · Ctrl+Alt+V · dán kiểu của ${copiedStyleFrom}` : 'Paste style · bạn bấm Copy style ở một layer khác trước'}
+            icon={ClipboardPaste}
+            disabled={disabled || !onPasteStyle}
+            onClick={() => onPasteStyle?.()}
+          />
+        )}
       </div>
     </div>
   );
@@ -164,6 +189,9 @@ export function MultiSelectionActions({
   onDuplicate,
   onDelete,
   canDelete,
+  onGroup,
+  onPasteStyle,
+  copiedStyleFrom,
   isReadOnly,
 }: {
   layers: Layer[];
@@ -173,30 +201,67 @@ export function MultiSelectionActions({
   onDuplicate: () => void;
   onDelete: () => void;
   canDelete: boolean;
+  /** Null when the layers cannot be grouped (already exactly one group). */
+  onGroup: (() => void) | null;
+  onPasteStyle: (() => void) | null;
+  copiedStyleFrom: string | null;
   isReadOnly: boolean;
 }) {
   const count = layers.length;
+  const [alignTo, setAlignTo] = useState<'canvas' | 'selection'>('selection');
   const placed = layers.flatMap((l) => {
     const size = sizes.get(l.id);
     return size && l.kind !== 'adjustment' && l.kind !== 'group' && !l.isLocked ? [{ layer: l, transform: l.transform, size }] : [];
   });
+  /** Moves each placed layer by its own shift, as one saved change. */
+  const shiftEach = (shifts: Array<{ dx: number; dy: number }>, summary: string) => {
+    const patch = placed.flatMap((p, i) => {
+      const { dx, dy } = shifts[i] ?? { dx: 0, dy: 0 };
+      return dx === 0 && dy === 0 ? [] : [{ op: 'updateLayer' as const, layerId: p.layer.id, changes: { transform: { ...p.transform, x: Math.round((p.transform.x + dx) * 10) / 10, y: Math.round((p.transform.y + dy) * 10) / 10 } } }];
+    });
+    if (patch.length > 0) onEdit(patch, summary);
+  };
   const align = (edge: AlignEdge, summary: string) => {
+    if (alignTo === 'selection') return shiftEach(alignEachShift(placed, edge), `Aligned ${placed.length} layers ${summary.replace('to the', 'to their')}`);
     const { dx, dy } = alignGroupShift(placed, edge);
-    if (dx === 0 && dy === 0) return;
-    onEdit(
-      placed.map((p) => ({ op: 'updateLayer' as const, layerId: p.layer.id, changes: { transform: { ...p.transform, x: Math.round((p.transform.x + dx) * 10) / 10, y: Math.round((p.transform.y + dy) * 10) / 10 } } })),
-      `Aligned ${placed.length} layers ${summary}`,
-    );
+    shiftEach(placed.map(() => ({ dx, dy })), `Aligned ${placed.length} layers ${summary}`);
   };
   const setAll = (changes: { isVisible: boolean } | { isLocked: boolean }, summary: string) => onEdit(layers.map((l) => ({ op: 'updateLayer' as const, layerId: l.id, changes })), summary);
   const allHidden = layers.every((l) => !l.isVisible);
   const allLocked = layers.every((l) => l.isLocked);
   return (
     <div className="space-y-1.5" role="group" aria-label="Actions for the selected layers">
+      <div className="flex items-center gap-1" role="group" aria-label="Align to">
+        <span className="text-xs text-text-2">Align to</span>
+        {(['selection', 'canvas'] as const).map((to) => (
+          <button
+            key={to}
+            type="button"
+            aria-pressed={alignTo === to}
+            onClick={() => setAlignTo(to)}
+            title={to === 'selection' ? 'Căn các layer theo nhau, trong khung bao quanh chúng.' : 'Dời cả nhóm vào mép hoặc giữa khung ảnh, giữ nguyên vị trí giữa các layer.'}
+            className={alignTo === to ? 'h-6 rounded border border-accent bg-accent-soft px-1.5 text-xs text-accent' : 'h-6 rounded border border-border-strong px-1.5 text-xs text-text-2 hover:bg-surface-2 hover:text-text'}
+          >
+            {to === 'selection' ? 'Each other' : 'Canvas'}
+          </button>
+        ))}
+      </div>
       <div className="flex gap-1">
         {ALIGN.map((a) => (
-          <IconButton key={a.edge} label={a.label} title={`${a.label} · cả nhóm`} icon={a.icon} disabled={isReadOnly || placed.length === 0} onClick={() => align(a.edge, a.summary)} />
+          <IconButton key={a.edge} label={a.label} title={alignTo === 'selection' ? `${a.label} · theo nhau` : `${a.label} · cả nhóm theo khung`} icon={a.icon} disabled={isReadOnly || placed.length < (alignTo === 'selection' ? 2 : 1)} onClick={() => align(a.edge, a.summary)} />
         ))}
+      </div>
+      <div className="flex gap-1">
+        <IconButton label="Distribute horizontally" title="Distribute horizontally · chia đều khoảng cách ngang, cần từ 3 layer" icon={AlignHorizontalSpaceBetween} disabled={isReadOnly || placed.length < 3} onClick={() => shiftEach(distributeShift(placed, 'horizontal'), `Spaced ${placed.length} layers evenly across`)} />
+        <IconButton label="Distribute vertically" title="Distribute vertically · chia đều khoảng cách dọc, cần từ 3 layer" icon={AlignVerticalSpaceBetween} disabled={isReadOnly || placed.length < 3} onClick={() => shiftEach(distributeShift(placed, 'vertical'), `Spaced ${placed.length} layers evenly down`)} />
+        <IconButton label="Group" title="Group · Ctrl+G · gom thành một nhóm trong cột Layers" icon={FolderPlus} disabled={isReadOnly || !onGroup} onClick={() => onGroup?.()} />
+        <IconButton
+          label="Paste style"
+          title={copiedStyleFrom ? `Paste style · Ctrl+Alt+V · dán kiểu của ${copiedStyleFrom} lên ${count} layer` : 'Paste style · bạn bấm Copy style ở một layer trước'}
+          icon={ClipboardPaste}
+          disabled={isReadOnly || !onPasteStyle}
+          onClick={() => onPasteStyle?.()}
+        />
       </div>
       <div className="flex gap-1">
         <IconButton label="Duplicate" title="Duplicate · Ctrl+D" icon={Copy} disabled={isReadOnly} onClick={onDuplicate} />

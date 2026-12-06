@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { alignToCanvas, fitToCanvas, flipHorizontally, layerBounds, newPhotoTransform, scaleAboutCentre, snapToCanvas } from './layer-geometry.js';
+import { alignEachShift, alignToCanvas, distributeShift, fitToCanvas, flipHorizontally, layerBounds, newPhotoTransform, scaleAboutCentre, snapToCanvas } from './layer-geometry.js';
 
 const T = (x: number, y: number, scaleX = 1, scaleY = 1, rotation = 0) => ({ x, y, scaleX, scaleY, rotation });
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 0.11, `${a} is not ${b}`);
@@ -83,4 +83,27 @@ test('a photo added by hand fits a part of the frame; a background covers it', (
   assert.equal(newPhotoTransform({ width: 200, height: 100 }, false).scaleX, 1);
   const bg = newPhotoTransform({ width: 1000, height: 1000 }, true);
   near(1000 * bg.scaleX, 1280);
+});
+
+test('align between the selected layers uses the box around them', () => {
+  const t = (x: number, y: number) => ({ x, y, scaleX: 1, scaleY: 1, rotation: 0 });
+  const items = [
+    { transform: t(10, 0), size: { width: 20, height: 10 } },
+    { transform: t(100, 50), size: { width: 40, height: 10 } },
+  ];
+  assert.deepEqual(alignEachShift(items, 'left'), [{ dx: 0, dy: 0 }, { dx: -90, dy: 0 }]);
+  assert.deepEqual(alignEachShift(items, 'right'), [{ dx: 110, dy: 0 }, { dx: 0, dy: 0 }]);
+  assert.deepEqual(alignEachShift(items, 'middle'), [{ dx: 0, dy: 25 }, { dx: 0, dy: -25 }]);
+});
+
+test('distribute makes the gaps equal and keeps the ends', () => {
+  const t = (x: number) => ({ x, y: 0, scaleX: 1, scaleY: 1, rotation: 0 });
+  const items = [
+    { transform: t(0), size: { width: 10, height: 10 } },
+    { transform: t(100), size: { width: 10, height: 10 } },
+    { transform: t(20), size: { width: 30, height: 10 } },
+  ];
+  // Span 0..110, widths 50, two gaps of 30: 0, 40, 100.
+  assert.deepEqual(distributeShift(items, 'horizontal'), [{ dx: 0, dy: 0 }, { dx: 0, dy: 0 }, { dx: 20, dy: 0 }]);
+  assert.deepEqual(distributeShift(items.slice(0, 2), 'horizontal'), [{ dx: 0, dy: 0 }, { dx: 0, dy: 0 }]);
 });

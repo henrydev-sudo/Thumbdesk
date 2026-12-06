@@ -1,4 +1,4 @@
-import { applyPatch, clampRegion, penLine, provenanceLabel, simplifyPoints, uuidv7, type PenAnchor, type DesignDocument, type DocumentPatch, type Layer, type PatchOp, type LayerChanges, type ProjectBundle, type Region, type SourceImage, type Transform } from '@thumbdesk/shared';
+import { applyPatch, clampRegion, isPixelLayer, penLine, provenanceLabel, simplifyPoints, uuidv7, type PenAnchor, type DesignDocument, type DocumentPatch, type Layer, type PatchOp, type LayerChanges, type ProjectBundle, type Region, type SourceImage, type Transform } from '@thumbdesk/shared';
 import { ArrowRight, Clock, History, Minus, Plus, Redo2, Trash2, Type, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { navigate, screenPath } from '@/lib/router';
@@ -12,6 +12,8 @@ import { StatusDot } from '@/components/ui/status';
 import { errorMessage } from '@/lib/api';
 import { AiTeamPanel } from './ai-team-panel';
 import { defaultCrop, EditorCanvas, isMovable, type CropRect, type LayerMove, type StrokeLook } from './editor-canvas';
+import { copyStyle, pasteStyleChanges, type LayerStyle } from './layer-style';
+import { groupPatch, leaveGroupPatch, selectionFor, ungroupPatch, wholeGroupOf, withEmptyGroupsRemoved } from './layer-groups';
 import { brushStroke, cloneStroke, eraserStroke, lassoOutline, outlineCut, outlineShape, RETOUCH_STRENGTHS, retouchStroke, type HandResult, type RetouchStrength } from './hand-tools';
 import { HistoryPanel } from './history-panel';
 import { useSidePanels } from './use-side-panels';
@@ -115,6 +117,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
   const [hoverColor, setHoverColor] = useState<string | null>(null);
   const [brushSize, setBrushSize] = useState(24);
   const [eraserSize, setEraserSize] = useState(48);
+  const [eraserSoftness, setEraserSoftness] = useState(0);
   const [retouchSize, setRetouchSize] = useState(64);
   const [retouchStrength, setRetouchStrength] = useState<RetouchStrength>('medium');
   /** Retouch: soften, or paint over with another part of the photo. */
@@ -160,6 +163,16 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
   const selectLayer = useCallback((id: string | null, isAdditive: boolean) => {
     setSelectedIds((now) => (id === null ? [] : isAdditive ? (now.includes(id) ? now.filter((x) => x !== id) : [...now, id]) : [id]));
   }, []);
+
+  /** A plain click on the canvas picks a grouped layer's whole group; Ctrl or Cmd picks the layer alone. */
+  const selectFromCanvas = useCallback(
+    (id: string | null, isAdditive: boolean, isDirect = false) => {
+      const layer = id && doc ? doc.layers.find((l) => l.id === id) : undefined;
+      if (!layer || !doc || isAdditive || isDirect || !layer.groupId) return selectLayer(id, isAdditive);
+      setSelectedIds(selectionFor(doc, layer));
+    },
+    [doc, selectLayer],
+  );
 
   useEffect(() => setSelectedIds([]), [optionId]);
   useEffect(() => {
@@ -287,7 +300,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
     if (isReadOnly || points.length < 2) return;
     if (tool === 'lasso') setOutline(lassoOutline(points));
     else if (tool === 'brush') applyHand(brushStroke(selected, points, shapeColor, brushSize));
-    else if (tool === 'eraser') runHand((layer) => eraserStroke(layer, points, eraserSize));
+    else if (tool === 'eraser') runHand((layer) => eraserStroke(layer, points, eraserSize, eraserSoftness / 100));
     else if (tool === 'retouch' && retouchMode === 'clone') {
       if (!cloneSource) {
         setNotice('Bạn giữ Alt (Option trên Mac) rồi bấm vào chỗ ảnh đẹp để lấy mẫu, hoặc bấm Pick source rồi bấm vào ảnh. Sau đó kéo qua chỗ cần che.');
@@ -454,6 +467,33 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
   );
   const duplicateSelected = useCallback(() => duplicateLayers(selectedLayers), [duplicateLayers, selectedLayers]);
 
+  // Copy style / Paste style (docs/11): kept in the page while it is open.
+  const [copiedStyle, setCopiedStyle] = useState<LayerStyle | null>(null);
+  const copySelectedStyle = useCallback(() => {
+    const style = selected ? copyStyle(selected) : null;
+    if (style) {
+      setCopiedStyle(style);
+      setNotice(`Đã chép kiểu của ${style.fromName}. Bạn chọn layer khác rồi bấm Paste style (Ctrl+Alt+V).`);
+    }
+  }, [selected]);
+  const pasteStyleTo = useCallback(
+    (layers: Layer[]) => {
+      if (!copiedStyle || isReadOnly) return;
+      const patch = layers.flatMap((l): PatchOp[] => {
+        const changes = l.isLocked ? null : pasteStyleChanges(copiedStyle, l);
+        return changes ? [{ op: 'updateLayer', layerId: l.id, changes }] : [];
+      });
+      if (patch.length > 0) edit(patch, `Pasted the style of ${copiedStyle.fromName} on ${patch.length === 1 ? layers.find((l) => l.id === (patch[0] as { layerId: string }).layerId)?.name : `${patch.length} layers`}`);
+    },
+    [copiedStyle, isReadOnly, edit],
+  );
+  const canPasteOn = (layers: Layer[]) => Boolean(copiedStyle) && layers.some((l) => !l.isLocked && copiedStyle !== null && pasteStyleChanges(copiedStyle, l) !== null);
+  const groupSelected = useCallback(() => {
+    if (!doc || isReadOnly) return;
+    const patch = groupPatch(doc, selectedLayers.map((l) => l.id));
+    if (patch) edit(patch, `Grouped ${selectedLayers.length} layers`);
+  }, [doc, isReadOnly, selectedLayers, edit]);
+
   /** Arrow keys: 1 unit a press, 10 with Shift. The presses of one burst are one history row. */
   const nudgeSelected = useCallback(
     (dx: number, dy: number) => {
@@ -481,10 +521,11 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
     (from: Layer[]) => {
       const layers = from.filter((l) => isDeletable(l) && !l.isLocked);
       if (layers.length === 0 || isReadOnly) return;
-      edit(layers.map((l) => ({ op: 'removeLayer' as const, layerId: l.id })), layers.length === 1 ? `Deleted ${layers[0]?.name}` : `Deleted ${layers.length} layers`);
+      if (!doc) return;
+      edit(withEmptyGroupsRemoved(doc, layers.map((l) => ({ op: 'removeLayer' as const, layerId: l.id }))), layers.length === 1 ? `Deleted ${layers[0]?.name}` : `Deleted ${layers.length} layers`);
       setSelectedIds((now) => now.filter((id) => !layers.some((l) => l.id === id)));
     },
-    [isReadOnly, edit],
+    [doc, isReadOnly, edit],
   );
   const deleteSelected = useCallback(() => deleteLayers(deletable), [deleteLayers, deletable]);
 
@@ -546,6 +587,37 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
         duplicateSelected();
         return;
       }
+      if (e.altKey && key === 'c') {
+        e.preventDefault();
+        copySelectedStyle();
+        return;
+      }
+      if (e.altKey && key === 'v') {
+        e.preventDefault();
+        pasteStyleTo(selectedLayers);
+        return;
+      }
+      if (key === 'g' && doc && !isReadOnly && selectedLayers.length > 0) {
+        e.preventDefault();
+        const ids = selectedLayers.map((l) => l.id);
+        const one = selectedLayers[0];
+        if (e.altKey) {
+          // Ctrl+Alt+G clips the layer to the one below, or releases it.
+          if (selectedLayers.length === 1 && one && isPixelLayer(one) && !one.isLocked) {
+            const on = !('isClipped' in one && one.isClipped);
+            edit([{ op: 'updateLayer', layerId: one.id, changes: { isClipped: on } }], on ? `Clipped ${one.name} to the layer below` : `Released ${one.name} from the layer below`);
+          }
+          return;
+        }
+        if (e.shiftKey) {
+          const whole = wholeGroupOf(doc, ids);
+          const patch = whole ? ungroupPatch(doc, whole) : leaveGroupPatch(doc, ids);
+          if (patch) edit(patch, whole ? `Ungrouped ${doc.groups?.find((g) => g.id === whole)?.name ?? 'the group'}` : `Took ${selectedLayers.length} layers out of their group`);
+          return;
+        }
+        groupSelected();
+        return;
+      }
       if (key === 'a' && doc) {
         e.preventDefault();
         setSelectedIds(doc.layers.filter(isMovable).map((l) => l.id));
@@ -561,7 +633,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [editor, isReadOnly, selected, selectedLayers, deleteSelected, duplicateSelected, nudgeSelected, doc, edit, tool, penAnchors, outline, closePen]);
+  }, [editor, isReadOnly, selected, selectedLayers, deleteSelected, duplicateSelected, nudgeSelected, doc, edit, tool, penAnchors, outline, closePen, copySelectedStyle, pasteStyleTo, groupSelected]);
 
   const viewerNames = useMemo(() => ({ ...names, viewerUserId: bundle.me.id }), [names, bundle.me.id]);
   const current = toolById(tool);
@@ -662,7 +734,12 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
             <SizeField id="brush-size" label="Size" value={brushSize} min={2} max={160} onChange={setBrushSize} />
           </div>
         )}
-        {tool === 'eraser' && !isReadOnly && <SizeField id="eraser-size" label="Size" value={eraserSize} min={4} max={300} onChange={setEraserSize} />}
+        {tool === 'eraser' && !isReadOnly && (
+          <div className="flex items-center gap-1.5" title="Softness 0 xoá cứng; càng cao thì mép nét xoá càng mờ dần, hợp để hoà ảnh vào nền.">
+            <SizeField id="eraser-size" label="Size" value={eraserSize} min={4} max={300} onChange={setEraserSize} />
+            <SizeField id="eraser-softness" label="Softness" value={eraserSoftness} min={0} max={100} onChange={setEraserSoftness} />
+          </div>
+        )}
         {tool === 'retouch' && !isReadOnly && (
           <div className="flex items-center gap-1.5" role="group" aria-label="Retouch">
             <TextButton isActive={retouchMode === 'smooth'} onClick={() => setRetouchMode('smooth')}>
@@ -870,7 +947,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
               tool={isReadOnly ? 'zoom' : tool}
               zoom={zoom}
               selectedIds={selectedIds}
-              onSelect={selectLayer}
+              onSelect={selectFromCanvas}
               onLive={(moves) => setLive(moves ? moves.map((m) => ({ layerId: m.layerId, changes: { transform: m.transform } })) : null)}
               strokeLook={strokeLook}
               onStroke={finishStroke}
@@ -924,7 +1001,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
         <aside className="scrollbar-thin flex w-[300px] shrink-0 flex-col overflow-y-auto border-l border-border bg-surface max-[1439px]:w-[264px]" aria-label="Layers">
           <section className="border-b border-border p-3">
             <h2 className="text-sm font-semibold">Layers</h2>
-            <p className="mb-2 text-xs text-text-2">Bấm con mắt để ẩn hoặc hiện một layer. Giữ Shift và bấm để chọn nhiều layer.</p>
+            <p className="mb-2 text-xs text-text-2">Bấm con mắt để ẩn hoặc hiện một layer. Giữ Shift và bấm để chọn nhiều layer, Ctrl+G để gom thành nhóm.</p>
             {doc ? (
               <LayersPanel
                 document={doc}
@@ -932,6 +1009,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
                 assets={assets}
                 selectedIds={selectedIds}
                 onSelect={selectLayer}
+                onSelectIds={setSelectedIds}
                 onEdit={edit}
                 onDuplicate={duplicateLayers}
                 onDelete={deleteLayers}
@@ -951,7 +1029,17 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
             <section className="border-b border-border p-3" aria-label="Selected layer">
               <LayerName key={`name-${selected.id}`} name={selected.name} isDisabled={isReadOnly || selected.isLocked} onRename={(name) => edit([{ op: 'updateLayer', layerId: selected.id, changes: { name } }], `Renamed ${selected.name} to ${name}`)} />
               <p className="mb-2 truncate text-[11px] text-text-2">{provenanceLabel(selected.provenance, viewerNames)}</p>
-              {doc && <SelectionActions document={doc} layer={selected} size={assets ? layerBox(selected, assets) : null} onEdit={edit} onDuplicate={duplicateSelected} isReadOnly={isReadOnly} />}
+              {doc && <SelectionActions
+                  document={doc}
+                  layer={selected}
+                  size={assets ? layerBox(selected, assets) : null}
+                  onEdit={edit}
+                  onDuplicate={duplicateSelected}
+                  onCopyStyle={copyStyle(selected) ? copySelectedStyle : null}
+                  onPasteStyle={canPasteOn([selected]) ? () => pasteStyleTo([selected]) : null}
+                  copiedStyleFrom={copiedStyle?.fromName ?? null}
+                  isReadOnly={isReadOnly}
+                />}
               <PropertiesPanel key={selected.id} ref={textInput} layer={selected} onEdit={edit} onLive={(changes) => setLive(changes ? [{ layerId: selected.id, changes }] : null)}
                 onMerge={() => !isReadOnly && editor.mergeEdits(selected.id)}
                 isMerging={editor.mergingLayerIds.includes(selected.id)}
@@ -980,6 +1068,9 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
                 onDuplicate={duplicateSelected}
                 onDelete={deleteSelected}
                 canDelete={deletable.length > 0}
+                onGroup={doc && !wholeGroupOf(doc, selectedIds) ? groupSelected : null}
+                onPasteStyle={canPasteOn(selectedLayers) ? () => pasteStyleTo(selectedLayers) : null}
+                copiedStyleFrom={copiedStyle?.fromName ?? null}
                 isReadOnly={isReadOnly}
               />
             </section>

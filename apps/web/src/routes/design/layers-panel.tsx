@@ -1,13 +1,18 @@
-import { EFFECT_LABELS, provenanceLabel, provenanceTone, type DesignDocument, type DocumentPatch, type Layer, type ProvenanceContext } from '@thumbdesk/shared';
+import { BLEND_LABELS, EFFECT_LABELS, isPixelLayer, provenanceLabel, provenanceTone, type DesignDocument, type DocumentPatch, type Layer, type ProvenanceContext } from '@thumbdesk/shared';
 import {
   ArrowDownToLine,
   ArrowUpToLine,
   Brush,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
+  CornerLeftDown,
   Copy,
   Eye,
   EyeOff,
+  Folder,
+  FolderMinus,
+  FolderPlus,
   GripVertical,
   Image as ImageIcon,
   Lock,
@@ -27,7 +32,8 @@ import { cn } from '@/lib/cn';
 import { Dot } from '@/components/ui/status';
 import { TONE } from '@/components/provenance';
 import { LayerMenu, type LayerMenuItem } from './layer-menu';
-import { moveToSlotPatch, stepPatch } from './layer-order';
+import { dropPatch, groupMembers, groupPatch, leaveGroupPatch, ungroupPatch } from './layer-groups';
+import { stepPatch } from './layer-order';
 import { LayerThumb } from './layer-thumb';
 
 function KindIcon({ layer }: { layer: Layer }) {
@@ -85,6 +91,7 @@ export function LayersPanel({
   assets,
   selectedIds,
   onSelect,
+  onSelectIds,
   onEdit,
   onDuplicate,
   onDelete,
@@ -100,6 +107,8 @@ export function LayersPanel({
   selectedIds: string[];
   /** `isAdditive`: Shift, Ctrl or Cmd was held, so the layer joins or leaves the selection. */
   onSelect: (id: string, isAdditive: boolean) => void;
+  /** Selects exactly these layers (a whole group). */
+  onSelectIds: (ids: string[]) => void;
   onEdit: (patch: DocumentPatch, summary: string) => void;
   onDuplicate: (layers: Layer[]) => void;
   onDelete: (layers: Layer[]) => void;
@@ -117,6 +126,11 @@ export function LayersPanel({
   /** The gap the dragged rows would land in: 0 above the top row, `count` below the last. */
   const [dropSlot, setDropSlot] = useState<number | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
+  const [groupMenu, setGroupMenu] = useState<{ groupId: string; at: { x: number; y: number } } | null>(null);
+  const closeGroupMenu = useCallback(() => setGroupMenu(null), []);
+  const [collapsed, setCollapsed] = useState<string[]>([]);
+  const [renamingGroupId, setRenamingGroupId] = useState<string | null>(null);
+  const groupName = (groupId: string) => doc.groups?.find((g) => g.id === groupId)?.name ?? 'Group';
 
   /** A row acts on the whole selection when it is part of it, otherwise on itself. */
   const targetsOf = (layer: Layer): Layer[] => (selectedIds.includes(layer.id) && selectedIds.length > 1 ? doc.layers.filter((l) => selectedIds.includes(l.id)) : [layer]);
@@ -165,8 +179,91 @@ export function LayersPanel({
         onSelect: () => onEdit(targets.map((l) => ({ op: 'updateLayer' as const, layerId: l.id, changes: { isLocked: !allLocked } })), `${allLocked ? 'Unlocked' : 'Locked'} ${namesOf(targets)}`),
       },
       { kind: 'separator' },
+      {
+        kind: 'item',
+        label: many ? `Group ${targets.length} layers` : 'Group with…',
+        icon: <FolderPlus className="h-3.5 w-3.5" />,
+        shortcut: 'Ctrl+G',
+        isDisabled: isReadOnly || !many,
+        onSelect: () => {
+          const patch = groupPatch(doc, ids);
+          if (patch) onEdit(patch, `Grouped ${namesOf(targets)}`);
+        },
+      },
+      ...(targets.some((l) => l.groupId)
+        ? [
+            {
+              kind: 'item' as const,
+              label: 'Remove from group',
+              icon: <FolderMinus className="h-3.5 w-3.5" />,
+              isDisabled: isReadOnly,
+              onSelect: () => {
+                const patch = leaveGroupPatch(doc, ids);
+                if (patch) onEdit(patch, `Took ${namesOf(targets)} out of the group`);
+              },
+            },
+          ]
+        : []),
+      ...(!many && isPixelLayer(layer)
+        ? [
+            {
+              kind: 'item' as const,
+              label: 'isClipped' in layer && layer.isClipped ? 'Release clipping' : 'Clip to layer below',
+              icon: <CornerLeftDown className="h-3.5 w-3.5" />,
+              shortcut: 'Ctrl+Alt+G',
+              isDisabled: isReadOnly || layer.isLocked,
+              onSelect: () => {
+                const on = !('isClipped' in layer && layer.isClipped);
+                onEdit([{ op: 'updateLayer', layerId: layer.id, changes: { isClipped: on } }], on ? `Clipped ${layer.name} to the layer below` : `Released ${layer.name} from the layer below`);
+              },
+            },
+          ]
+        : []),
+      { kind: 'separator' },
       { kind: 'item', label: many ? `Delete ${deletable.length} layers` : 'Delete', icon: <Trash2 className="h-3.5 w-3.5" />, shortcut: 'Del', isDanger: true, isDisabled: isReadOnly || deletable.length === 0, onSelect: () => onDelete(deletable) },
     ];
+  };
+
+  const groupMenuItems = (groupId: string): LayerMenuItem[] => {
+    const members = groupMembers(doc, groupId);
+    const allHidden = members.every((l) => !l.isVisible);
+    const allLocked = members.every((l) => l.isLocked);
+    const name = groupName(groupId);
+    return [
+      { kind: 'item', label: 'Select group', icon: <Folder className="h-3.5 w-3.5" />, onSelect: () => onSelectIds(members.map((l) => l.id)) },
+      { kind: 'item', label: 'Rename', icon: <Pencil className="h-3.5 w-3.5" />, shortcut: 'Double-click', isDisabled: isReadOnly, onSelect: () => setRenamingGroupId(groupId) },
+      { kind: 'separator' },
+      {
+        kind: 'item',
+        label: allHidden ? 'Show group' : 'Hide group',
+        icon: allHidden ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />,
+        isDisabled: isReadOnly,
+        onSelect: () => onEdit(members.map((l) => ({ op: 'updateLayer' as const, layerId: l.id, changes: { isVisible: allHidden } })), `${allHidden ? 'Showed' : 'Hid'} ${name}`),
+      },
+      {
+        kind: 'item',
+        label: allLocked ? 'Unlock group' : 'Lock group',
+        icon: allLocked ? <LockOpen className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />,
+        isDisabled: isReadOnly,
+        onSelect: () => onEdit(members.map((l) => ({ op: 'updateLayer' as const, layerId: l.id, changes: { isLocked: !allLocked } })), `${allLocked ? 'Unlocked' : 'Locked'} ${name}`),
+      },
+      { kind: 'separator' },
+      { kind: 'item', label: 'Ungroup', icon: <FolderMinus className="h-3.5 w-3.5" />, shortcut: 'Ctrl+Shift+G', isDisabled: isReadOnly, onSelect: () => onEdit(ungroupPatch(doc, groupId), `Ungrouped ${name}`) },
+    ];
+  };
+
+  const onGroupDragStart = (e: DragEvent<HTMLLIElement>, groupId: string) => {
+    const ids = groupMembers(doc, groupId).map((l) => l.id);
+    setDragIds(ids);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', ids.join(','));
+  };
+  const onGroupDragOver = (e: DragEvent<HTMLLIElement>, first: number, last: number, isCollapsed: boolean) => {
+    if (!dragIds) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const box = e.currentTarget.getBoundingClientRect();
+    setDropSlot(e.clientY < box.top + box.height / 2 || !isCollapsed ? first : last + 1);
   };
 
   const onDragStart = (e: DragEvent<HTMLLIElement>, layer: Layer) => {
@@ -189,7 +286,7 @@ export function LayersPanel({
   const onDrop = (e: DragEvent<HTMLElement>) => {
     e.preventDefault();
     if (dragIds && dropSlot !== null) {
-      const patch = moveToSlotPatch(doc, dragIds, dropSlot);
+      const patch = dropPatch(doc, dragIds, dropSlot);
       const moved = doc.layers.filter((l) => dragIds.includes(l.id));
       if (patch) onEdit(patch, `Moved ${namesOf(moved)} by dragging`);
     }
@@ -197,6 +294,100 @@ export function LayersPanel({
   };
 
   const menuLayer = menu ? doc.layers.find((l) => l.id === menu.layerId) : undefined;
+
+  /** The header row above the layers of a group: open or fold, select, rename, hide, lock, menu. */
+  const groupHeader = (groupId: string, first: number) => {
+    const members = groupMembers(doc, groupId);
+    let last = first;
+    while (doc.layers[last + 1]?.groupId === groupId) last += 1;
+    const isCollapsed = collapsed.includes(groupId);
+    const allHidden = members.every((l) => !l.isVisible);
+    const allLocked = members.every((l) => l.isLocked);
+    const isSelected = members.length > 0 && members.every((l) => selectedIds.includes(l.id));
+    const name = groupName(groupId);
+    return (
+      <li
+        key={`group-${groupId}-${first}`}
+        draggable={!isReadOnly && renamingGroupId !== groupId}
+        onDragStart={(e) => onGroupDragStart(e, groupId)}
+        onDragOver={(e) => onGroupDragOver(e, first, last, isCollapsed)}
+        onDrop={onDrop}
+        onDragEnd={endDrag}
+        onContextMenu={(e: MouseEvent) => {
+          e.preventDefault();
+          setGroupMenu({ groupId, at: { x: e.clientX, y: e.clientY } });
+        }}
+        className={cn('group relative flex items-center gap-1 rounded px-0.5 py-1', isSelected ? 'bg-accent-soft' : 'hover:bg-surface-2', !isReadOnly && 'cursor-grab active:cursor-grabbing')}
+      >
+        {dropSlot === first && <span className="pointer-events-none absolute inset-x-0 -top-[2px] h-0.5 rounded bg-accent" aria-hidden />}
+        <button
+          type="button"
+          aria-label={isCollapsed ? `Open ${name}` : `Fold ${name}`}
+          aria-expanded={!isCollapsed}
+          className="flex h-6 w-3 shrink-0 items-center justify-center text-text-2 hover:text-text"
+          onClick={() => setCollapsed((now) => (now.includes(groupId) ? now.filter((g) => g !== groupId) : [...now, groupId]))}
+        >
+          {isCollapsed ? <ChevronRight className="h-3.5 w-3.5" aria-hidden /> : <ChevronDown className="h-3.5 w-3.5" aria-hidden />}
+        </button>
+        <button
+          type="button"
+          aria-label={allHidden ? `Show ${name}` : `Hide ${name}`}
+          aria-pressed={allHidden}
+          className="flex h-6 w-5 shrink-0 items-center justify-center rounded text-text-2 hover:text-text disabled:text-text-3"
+          disabled={isReadOnly}
+          onClick={() => onEdit(members.map((l) => ({ op: 'updateLayer' as const, layerId: l.id, changes: { isVisible: allHidden } })), `${allHidden ? 'Showed' : 'Hid'} ${name}`)}
+        >
+          {allHidden ? <EyeOff className="h-3.5 w-3.5" aria-hidden /> : <Eye className="h-3.5 w-3.5" aria-hidden />}
+        </button>
+        <button
+          type="button"
+          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+          onClick={() => onSelectIds(members.map((l) => l.id))}
+          onDoubleClick={() => !isReadOnly && setRenamingGroupId(groupId)}
+          aria-current={isSelected}
+          title="Bấm để chọn cả nhóm, bấm đúp để đổi tên, kéo để dời cả nhóm, bấm chuột phải để bỏ nhóm."
+        >
+          <Folder className={cn('h-4 w-4 shrink-0 text-text-2', allHidden && 'opacity-40')} aria-hidden />
+          <span className="min-w-0 flex-1">
+            {renamingGroupId === groupId ? (
+              <RowName
+                layer={{ ...(members[0] as Layer), name }}
+                isRenaming
+                onRename={(next) => onEdit([{ op: 'updateGroup', groupId, name: next }], `Renamed ${name} to ${next}`)}
+                onDone={() => setRenamingGroupId(null)}
+              />
+            ) : (
+              <span className={cn('block truncate text-sm font-medium', allHidden && 'text-text-3')}>{name}</span>
+            )}
+            <span className="block text-[11px] text-text-2">{members.length} layers</span>
+          </span>
+        </button>
+        <button
+          type="button"
+          aria-label={allLocked ? `Unlock ${name}` : `Lock ${name}`}
+          aria-pressed={allLocked}
+          className={cn('flex h-6 w-5 shrink-0 items-center justify-center rounded hover:text-text disabled:text-text-3', allLocked ? 'text-text-2' : 'text-text-3 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100')}
+          disabled={isReadOnly}
+          onClick={() => onEdit(members.map((l) => ({ op: 'updateLayer' as const, layerId: l.id, changes: { isLocked: !allLocked } })), `${allLocked ? 'Unlocked' : 'Locked'} ${name}`)}
+        >
+          {allLocked ? <Lock className="h-3.5 w-3.5" aria-hidden /> : <LockOpen className="h-3.5 w-3.5" aria-hidden />}
+        </button>
+        <button
+          type="button"
+          aria-label={`More actions for ${name}`}
+          aria-haspopup="menu"
+          aria-expanded={groupMenu?.groupId === groupId}
+          className="flex h-6 w-5 shrink-0 items-center justify-center rounded text-text-2 opacity-0 hover:text-text group-hover:opacity-100 group-focus-within:opacity-100"
+          onClick={(e) => {
+            const box = e.currentTarget.getBoundingClientRect();
+            setGroupMenu({ groupId, at: { x: box.right - 200, y: box.bottom + 2 } });
+          }}
+        >
+          <MoreHorizontal className="h-3.5 w-3.5" aria-hidden />
+        </button>
+      </li>
+    );
+  };
 
   return (
     <>
@@ -207,8 +398,15 @@ export function LayersPanel({
           const tone = provenanceTone(layer.provenance);
           const isRenaming = renamingId === layer.id;
           const effects = 'effects' in layer ? (layer.effects ?? []) : [];
+          const startsGroup = Boolean(layer.groupId) && doc.layers[index - 1]?.groupId !== layer.groupId;
+          const isFolded = Boolean(layer.groupId && collapsed.includes(layer.groupId));
+          const isClipped = 'isClipped' in layer && Boolean(layer.isClipped);
+          const blend = 'blendMode' in layer && layer.blendMode && layer.blendMode !== 'normal' ? BLEND_LABELS[layer.blendMode] : null;
           return (
             <Fragment key={layer.id}>
+            {startsGroup && layer.groupId && groupHeader(layer.groupId, index)}
+            {!isFolded && (
+            <>
             <li
               draggable={!isReadOnly && !isRenaming}
               onDragStart={(e) => onDragStart(e, layer)}
@@ -221,12 +419,13 @@ export function LayersPanel({
               }}
               className={cn(
                 'group relative flex items-center gap-1 rounded px-0.5 py-1',
+                layer.groupId && 'ml-3 border-l border-border pl-1',
                 isSelected ? 'bg-accent-soft' : 'hover:bg-surface-2',
                 isDragged && 'opacity-40',
                 !isReadOnly && 'cursor-grab active:cursor-grabbing',
               )}
             >
-              {dropSlot === index && <span className="pointer-events-none absolute inset-x-0 -top-[2px] h-0.5 rounded bg-accent" aria-hidden />}
+              {dropSlot === index && !startsGroup && <span className="pointer-events-none absolute inset-x-0 -top-[2px] h-0.5 rounded bg-accent" aria-hidden />}
               {dropSlot === count && index === count - 1 && <span className="pointer-events-none absolute inset-x-0 -bottom-[2px] h-0.5 rounded bg-accent" aria-hidden />}
               <GripVertical className={cn('h-3.5 w-3 shrink-0 text-text-3', isReadOnly ? 'invisible' : 'opacity-0 group-hover:opacity-100')} aria-hidden />
               <button
@@ -247,6 +446,7 @@ export function LayersPanel({
                 aria-current={isSelected}
                 title="Bấm để chọn, bấm đúp để đổi tên, kéo để đổi thứ tự, bấm chuột phải để xem mọi thao tác."
               >
+                {isClipped && <CornerLeftDown className="h-3 w-3 shrink-0 text-text-2" aria-label="Clipped to the layer below" />}
                 <span className={cn('relative', !layer.isVisible && 'opacity-40')}>
                   <LayerThumb layer={layer} assets={assets} />
                   <span className="absolute -bottom-1 -right-1 rounded-sm bg-surface p-px">
@@ -265,7 +465,10 @@ export function LayersPanel({
                   </span>
                   <span className="flex items-center gap-1.5 text-[11px] text-text-2">
                     <Dot tone={TONE[tone]} className="h-1.5 w-1.5" />
-                    <span className="truncate">{provenanceLabel(layer.provenance, names)}</span>
+                    <span className="truncate">
+                      {provenanceLabel(layer.provenance, names)}
+                      {blend && ` · ${blend}`}
+                    </span>
                   </span>
                 </span>
               </button>
@@ -343,11 +546,14 @@ export function LayersPanel({
                 </ul>
               </li>
             )}
+            </>
+            )}
             </Fragment>
           );
         })}
       </ul>
       {menu && menuLayer && <LayerMenu at={menu.at} label={`Actions for ${menuLayer.name}`} items={menuItems(menuLayer)} onClose={closeMenu} />}
+      {groupMenu && doc.groups?.some((g) => g.id === groupMenu.groupId) && <LayerMenu at={groupMenu.at} label={`Actions for ${groupName(groupMenu.groupId)}`} items={groupMenuItems(groupMenu.groupId)} onClose={closeGroupMenu} />}
     </>
   );
 }

@@ -84,13 +84,18 @@ function whenFull(target: CuttableLayer): HandResult {
   };
 }
 
-/** An eraser line on the selected photo, text, shape or Drawing layer. */
-export function eraserStroke(target: Layer | undefined, raw: readonly number[], size: number): HandResult {
+/**
+ * An eraser line on the selected photo, text, shape or Drawing layer. `softness` 0 to 1 fades
+ * the line's edge (0 is a hard edge). A soft line on a Drawing layer is kept as a cut, since
+ * brush strokes have no soft edge.
+ */
+export function eraserStroke(target: Layer | undefined, raw: readonly number[], size: number, softness = 0): HandResult {
   if (!isCuttable(target)) return { notice: 'Bạn chọn một layer ảnh, chữ, hình hoặc Drawing ở cột Layers rồi kéo để xoá.' };
   const why = blocked(target);
   if (why) return { notice: why };
   const line = simplifyPoints(raw, LINE_TOLERANCE);
-  if (target.kind === 'paint') {
+  const soft = Math.min(1, Math.max(0, Math.round(softness * 100) / 100));
+  if (target.kind === 'paint' && soft === 0) {
     if (target.strokes.length >= MAX_MARKS_PER_LAYER) return whenFull(target);
     const points = pointsToLocal(target.transform, line);
     const width = round1(size * localPerCanvasUnit(target.transform));
@@ -98,7 +103,7 @@ export function eraserStroke(target: Layer | undefined, raw: readonly number[], 
   }
   const cuts = target.cuts ?? [];
   if (cuts.length >= MAX_MARKS_PER_LAYER) return whenFull(target);
-  const mark = { type: 'stroke' as const, points: pointsToCut(target, line), width: widthToCut(target, size) };
+  const mark = { type: 'stroke' as const, points: pointsToCut(target, line), width: widthToCut(target, size), ...(soft > 0 ? { softness: soft } : {}) };
   return { patch: [{ op: 'updateLayer', layerId: target.id, changes: { cuts: [...cuts, mark] } }], summary: `Erased part of ${target.name}` };
 }
 

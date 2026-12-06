@@ -272,6 +272,18 @@ export function fadePreset(preset: FadePreset, size = 0.35): Fade {
   }
 }
 
+/** The preset and size a fade was made from, or null for a fade drawn some other way (from a PSD or an agent). */
+export function fadePresetOf(fade: Fade): { preset: FadePreset; size: number } | null {
+  const r = (v: number) => Math.round(v * 100) / 100;
+  if (fade.kind === 'radial') return fade.cx === 0.5 && fade.cy === 0.5 && fade.rx === 0.5 && fade.ry === 0.5 ? { preset: 'oval', size: r(1 - fade.inner) } : null;
+  const { x1, y1, x2, y2 } = fade;
+  if (x1 === 0.5 && x2 === 0.5 && y2 === 1 && y1 < 1) return { preset: 'bottom', size: r(1 - y1) };
+  if (x1 === 0.5 && x2 === 0.5 && y2 === 0 && y1 > 0) return { preset: 'top', size: r(y1) };
+  if (y1 === 0.5 && y2 === 0.5 && x2 === 0 && x1 > 0) return { preset: 'left', size: r(x1) };
+  if (y1 === 0.5 && y2 === 0.5 && x2 === 1 && x1 < 1) return { preset: 'right', size: r(1 - x1) };
+  return null;
+}
+
 /** The start and end of a gradient across a w × h box, through its centre, long enough to cover it (as CSS does). */
 export function gradientLine(g: Gradient, width: number, height: number): { x1: number; y1: number; x2: number; y2: number } {
   const rad = (g.angle * Math.PI) / 180;

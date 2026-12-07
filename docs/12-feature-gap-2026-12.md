@@ -182,12 +182,12 @@ Henry duyệt làm hết 15 việc, kể cả #4, #5 và #11. Tất cả đã v�
 | #1 Sửa ảnh bằng AI | Image agent có các chế độ: mở rộng ra 16:9, xoá vùng khoanh, làm nét. Kết quả là file mới, layer ghi "AI edit". |
 | #2 Khung hình từ video | Chọn khung trong một file video ngay ở trình duyệt, lưu thành ảnh nguồn mới. |
 | #3 Font | 13 font hiển thị có đủ dấu tiếng Việt, giấy phép để cạnh file font. Tổ chức tải font riêng lên. |
-| #4 Bắt đầu từ thiết kế trước | Nút "Copy" ở dự án cũ tạo dự án mới. Bản chép lấy bản đã duyệt. |
+| #4 Bắt đầu từ thiết kế trước | "Start a new thumbnail from this design" ở Export, hoặc "Start from option …" trong menu Recent, tạo dự án mới. Bản chép lấy phương án đã duyệt; ảnh gốc dùng lại đúng file cũ. |
 | #5 Kho tài sản của kênh | Lưu logo, ảnh nhân vật, khung vào kênh. Thêm vào dự án bằng một bấm. |
 | #6 Dán, kéo thả, chép layer | Dán ảnh, kéo file vào canvas. Chép layer sang phương án khác hay dự án khác. |
-| #7 Icon, emoji, nhãn | 24 icon Lucide, 48 emoji Twemoji, nhãn chữ có nền. |
+| #7 Icon, emoji, nhãn | 24 icon Lucide, 48 emoji Twemoji, nhãn sẵn trong bảng Elements. |
 | #8 Kiểu chữ của kênh, chữ 3D | Lưu kiểu chữ theo kênh. Thêm hiệu ứng chữ nổi khối 3D. |
-| #9 Phóng to một vùng, so sánh trước/sau | Hai thao tác trên ảnh: phóng vùng vào khung tròn, chia đôi trước/sau. |
+| #9 Phóng to một vùng, so sánh trước/sau | "Magnify this area": ảnh phóng gấp đôi trong vòng tròn, có mũi tên chỉ vào. "Before / after": hai ảnh cạnh nhau, có vạch chia và hai nhãn. |
 | #10 Thêm phương án giống cái này | Agent tạo thêm phương án theo phương án đang chọn. |
 | #11 Sửa mặt | Đổi nét mặt và ánh sáng mặt, chỉ trên ảnh nhân vật. Tuyên bố sở hữu ghi "Cảnh báo: khuôn mặt đã bị AI sửa". |
 | #12 Phím tắt | Ctrl+C, Ctrl+V, Ctrl+J. Phím "?" mở bảng phím tắt. |

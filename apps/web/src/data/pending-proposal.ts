@@ -1,7 +1,7 @@
-import type { AgentId, AgentRun, AgentState, Proposal } from '@thumbdesk/shared';
+import type { AgentId, AgentRun, AgentState, PhotoEdit, Proposal } from '@thumbdesk/shared';
 
 export type PendingProposal = { kind: 'run' | 'team'; id: string; agentId: AgentId | null; proposal: Proposal };
-export type FailedRun = { kind: 'run' | 'team'; agentId: AgentId | null; message: string; retry: { agentId: AgentId } | { team: 'design' } };
+export type FailedRun = { kind: 'run' | 'team'; agentId: AgentId | null; message: string; retry: { agentId: AgentId; photoEdit?: PhotoEdit } | { team: 'design' } };
 
 const byFinished = (a: AgentRun, b: AgentRun) => (b.finishedAt ?? '').localeCompare(a.finishedAt ?? '');
 
@@ -26,7 +26,7 @@ export function failedWork(state: AgentState | undefined, agentIds: readonly Age
     return { kind: 'team', agentId: team.currentAgentId, message: team.errorMessage ?? 'Cả đội dừng vì một agent lỗi.', retry: { team: 'design' } };
   }
   const newest = state.latest.filter((r) => agentIds.includes(r.agentId) && !r.teamRunId).sort(byFinished)[0];
-  if (newest?.status === 'failed') return { kind: 'run', agentId: newest.agentId, message: newest.errorMessage ?? 'Agent lỗi.', retry: { agentId: newest.agentId } };
+  if (newest?.status === 'failed') return { kind: 'run', agentId: newest.agentId, message: newest.errorMessage ?? 'Agent lỗi.', retry: { agentId: newest.agentId, ...(newest.photoEdit ? { photoEdit: newest.photoEdit } : {}) } };
   return null;
 }
 

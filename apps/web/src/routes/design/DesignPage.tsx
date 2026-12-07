@@ -1,4 +1,4 @@
-import { applyPatch, clampRegion, groupPatch, isPixelLayer, leaveGroupPatch, penLine, selectionFor, stepPatch, ungroupPatch, wholeGroupOf, withEmptyGroupsRemoved, provenanceLabel, simplifyPoints, uuidv7, type PenAnchor, type DesignDocument, type DocumentPatch, type Layer, type PatchOp, type LayerChanges, type ProjectBundle, type Region, type SourceImage, type Transform } from '@thumbdesk/shared';
+import { applyPatch, clampRegion, groupPatch, isPhotoEditLayer, isPixelLayer, leaveGroupPatch, penLine, selectionFor, stepPatch, ungroupPatch, wholeGroupOf, withEmptyGroupsRemoved, provenanceLabel, simplifyPoints, uuidv7, type PenAnchor, type DesignDocument, type DocumentPatch, type Layer, type PatchOp, type LayerChanges, type ProjectBundle, type Region, type SourceImage, type Transform } from '@thumbdesk/shared';
 import { ArrowRight, Clock, History, Minus, Plus, Redo2, Trash2, Type, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { navigate, screenPath } from '@/lib/router';
@@ -197,6 +197,23 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
   const photoEdits = usePhotoEdits({ projectId, optionId, state: agentState.data, isBusy: agentState.isWorking, hasPending: Boolean(pending), hasUnsavedEdits: editor.pendingCount > 0, onStarted: () => showAiTeam(true) });
   /** The photo layer whose "Edit face" form is open in Properties. */
   const [faceFormLayerId, setFaceFormLayerId] = useState<string | null>(null);
+  /**
+   * The new layer of a photo edit waiting for a decision. Once it is in the saved design (the
+   * user kept it), it becomes the selected layer in place of the photo it hid.
+   */
+  const pendingEditLayerId = useRef<string | null>(null);
+  useEffect(() => {
+    const add = pending?.proposal.patch?.[0];
+    if (add?.op === 'addLayer' && isPhotoEditLayer(add.layer)) pendingEditLayerId.current = add.layer.id;
+  }, [pending]);
+  useEffect(() => {
+    const id = pendingEditLayerId.current;
+    if (pending || !id || !doc) return;
+    if (doc.layers.some((l) => l.id === id)) {
+      setSelectedIds([id]);
+      pendingEditLayerId.current = null;
+    }
+  }, [pending, doc]);
   /** A photo's own size in pixels, once its picture has loaded. */
   const pictureSize = (layer: Layer) => {
     const img = layer.kind === 'image' ? assets?.get(layer.fileId) : undefined;
@@ -1029,7 +1046,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
                   selectLayer(layerId, false);
                   setOpenEffect({ layerId, effectId });
                 }}
-                extraMenuItems={(layer) => photoEditMenuItems(layer, pictureSize(layer), photoEdits, setFaceFormLayerId)}
+                extraMenuItems={(layer) => photoEditMenuItems(layer, pictureSize(layer), photoEdits, bundle.sourceImages, setFaceFormLayerId)}
               />
             ) : (
               <Skeleton className="h-32" />
@@ -1059,7 +1076,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
               />
               {selected.kind === 'image' && (
                 <div className="mt-2">
-                  <AiEditActions key={`ai-${selected.id}`} layer={selected} size={pictureSize(selected)} edits={photoEdits} isFaceFormOpen={faceFormLayerId === selected.id} onFaceForm={(isOpen) => setFaceFormLayerId(isOpen ? selected.id : null)} />
+                  <AiEditActions key={`ai-${selected.id}`} layer={selected} size={pictureSize(selected)} edits={photoEdits} sourceImages={bundle.sourceImages} isFaceFormOpen={faceFormLayerId === selected.id} onFaceForm={(isOpen) => setFaceFormLayerId(isOpen ? selected.id : null)} />
                 </div>
               )}
               {isDeletable(selected) && (

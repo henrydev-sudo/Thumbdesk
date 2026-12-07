@@ -2,7 +2,7 @@ import {
   EXPRESSION_LABELS,
   EXPRESSION_PRESETS,
   expandPadding,
-  isFromUserPhoto,
+  isPersonPhoto,
   MAX_EDIT_REQUEST,
   PHOTO_EDIT_LABELS,
   type AgentState,
@@ -10,6 +10,7 @@ import {
   type ImageLayer,
   type Layer,
   type PhotoEdit,
+  type SourceImage,
 } from '@thumbdesk/shared';
 import { Expand, Eraser, ScanFace, Sparkles, Sun } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
@@ -99,17 +100,22 @@ function layerProblem(layer: ImageLayer): string | null {
   return null;
 }
 
-/** Expand makes sense only for a whole picture that leaves part of the 16:9 frame empty. */
-function canExpand(layer: ImageLayer, size: Size | null): boolean {
-  return Boolean(size && !layer.maskFileId && expandPadding(layer.transform, size));
+/**
+ * Expand makes sense only for a whole picture that leaves part of the 16:9 frame empty: not a
+ * cut-out, nor an AI edit of a cut-out photo (its see-through part is in the picture itself).
+ */
+function canExpand(layer: ImageLayer, size: Size | null, sourceImages: readonly SourceImage[]): boolean {
+  const source = sourceImages.find((s) => s.id === layer.provenance.sourceImageId);
+  const isCutOut = Boolean(layer.maskFileId || (source?.maskFileId && layer.provenance.origin === 'agent'));
+  return Boolean(size && !isCutOut && expandPadding(layer.transform, size));
 }
 
 /** The AI edits of a photo layer in its right-click menu. "Edit face…" opens the form in Properties. */
-export function photoEditMenuItems(layer: Layer, size: Size | null, edits: PhotoEdits, onEditFace: (layerId: string) => void): LayerMenuItem[] {
+export function photoEditMenuItems(layer: Layer, size: Size | null, edits: PhotoEdits, sourceImages: readonly SourceImage[], onEditFace: (layerId: string) => void): LayerMenuItem[] {
   if (layer.kind !== 'image') return [];
   const isBlocked = Boolean(edits.blockReason || layerProblem(layer));
   const items: LayerMenuItem[] = [{ kind: 'separator' }];
-  if (canExpand(layer, size)) {
+  if (canExpand(layer, size, sourceImages)) {
     items.push({ kind: 'item', label: `${PHOTO_EDIT_LABELS.expand}${edits.photoPrice}`, icon: <Expand className="h-3.5 w-3.5" />, isDisabled: isBlocked, onSelect: () => edits.start({ kind: 'expand', layerId: layer.id }) });
   }
   items.push({
@@ -119,7 +125,7 @@ export function photoEditMenuItems(layer: Layer, size: Size | null, edits: Photo
     isDisabled: isBlocked || (size ? Math.max(size.width, size.height) > MAX_SHARPEN_SIDE : true),
     onSelect: () => edits.start({ kind: 'sharpen', layerId: layer.id }),
   });
-  if (isFromUserPhoto(layer)) {
+  if (isPersonPhoto(layer, sourceImages)) {
     items.push({ kind: 'item', label: 'Edit face…', icon: <ScanFace className="h-3.5 w-3.5" />, isDisabled: isBlocked, onSelect: () => onEditFace(layer.id) });
   }
   return items;
@@ -145,12 +151,27 @@ export function RemoveWithAiButton({ layer, outline, edits, onStarted }: { layer
 }
 
 /** The AI edits in Properties of a selected photo layer. */
-export function AiEditActions({ layer, size, edits, isFaceFormOpen, onFaceForm }: { layer: ImageLayer; size: Size | null; edits: PhotoEdits; isFaceFormOpen: boolean; onFaceForm: (isOpen: boolean) => void }) {
+export function AiEditActions({
+  layer,
+  size,
+  edits,
+  sourceImages,
+  isFaceFormOpen,
+  onFaceForm,
+}: {
+  layer: ImageLayer;
+  size: Size | null;
+  edits: PhotoEdits;
+  /** The project's photos: their slot says which layer is a person (only those get "Edit face"). */
+  sourceImages: readonly SourceImage[];
+  isFaceFormOpen: boolean;
+  onFaceForm: (isOpen: boolean) => void;
+}) {
   const [expression, setExpression] = useState<ExpressionPreset | null>(null);
   const [request, setRequest] = useState('');
   const reason = edits.blockReason ?? layerProblem(layer);
   const isBlocked = Boolean(reason);
-  const isFaceAllowed = isFromUserPhoto(layer);
+  const isFaceAllowed = isPersonPhoto(layer, sourceImages);
   const isTooBig = size ? Math.max(size.width, size.height) > MAX_SHARPEN_SIDE : true;
   const changeExpression = (e: FormEvent) => {
     e.preventDefault();
@@ -166,7 +187,7 @@ export function AiEditActions({ layer, size, edits, isFaceFormOpen, onFaceForm }
     <div className="space-y-1.5" aria-label="AI edits">
       <h3 className="text-xs font-semibold text-text-2">AI edits</h3>
       <div className="flex flex-wrap gap-1.5">
-        {canExpand(layer, size) && (
+        {canExpand(layer, size, sourceImages) && (
           <Button size="sm" variant="outline" disabled={isBlocked} title={reason ?? 'AI vẽ thêm phần còn thiếu để ảnh phủ kín khung 16:9.'} onClick={() => edits.start({ kind: 'expand', layerId: layer.id })}>
             <Expand className="h-3.5 w-3.5" aria-hidden />
             {PHOTO_EDIT_LABELS.expand}

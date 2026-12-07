@@ -18,7 +18,7 @@ import { db, type DbOrTx } from '../../db/client.js';
 import { env } from '../../env.js';
 import { AppError } from '../../lib/app-error.js';
 import { currentContext, currentOrganizationId, requireRole } from '../../lib/request-context.js';
-import { CODE_AGENT_IDS, photoEditsUseOwnKey, resolveAgent, usesOwnKeys } from '../agents/registry.js';
+import { CODE_AGENT_IDS, photoEditsAreReal, photoEditsUseOwnKey, resolveAgent, usesOwnKeys } from '../agents/registry.js';
 import type { RunUsage } from '../agents/usage-meter.js';
 import {
   balanceAfterLastTopUp,
@@ -82,6 +82,8 @@ function agentOf(key: PriceKey): AgentId {
 
 /** Whether this kind of work calls a real model now; simulated and code work is free. */
 function isChargeable(key: PriceKey): boolean {
+  // AI photo edits are real (and charged) whenever a fal.ai key is there, whatever the Image agent's mode.
+  if (key === 'photo_edit' || key === 'face_edit') return photoEditsAreReal();
   const agentId = agentOf(key);
   return isActiveAgentId(agentId) && !CODE_AGENT_IDS.includes(agentId) && resolveAgent(agentId).isReal;
 }

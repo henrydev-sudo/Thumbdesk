@@ -81,6 +81,7 @@ export function toRunDto(row: AgentRunRow): AgentRun {
     decision: row.decision,
     errorMessage: row.errorMessage,
     ideaReferenceId: typeof row.input?.ideaReferenceId === 'string' ? row.input.ideaReferenceId : null,
+    photoEdit: row.agentId === 'image' ? photoEditOf(row.input) : null,
     startedAt: iso(row.startedAt),
     finishedAt: iso(row.finishedAt),
   };

@@ -4,7 +4,7 @@ import {
   EXPRESSION_LABELS,
   expandPadding,
   isFaceEdit,
-  isFromUserPhoto,
+  isPersonPhoto,
   layerBounds,
   photoEditNote,
   pointsToLocal,
@@ -15,6 +15,7 @@ import {
   type ImageLayer,
   type PhotoEdit,
   type PhotoEditKind,
+  type SourceImage,
   type Transform,
 } from '@thumbdesk/shared';
 import sharp from 'sharp';
@@ -22,11 +23,14 @@ import type { DbOrTx } from '../../../db/client.js';
 import { AppError } from '../../../lib/app-error.js';
 import { photoPicture, renderDocumentPng, type LoadFile } from '../../../lib/render/render-document.js';
 import { findOption } from '../../design/design.queries.js';
+import { listSourceImages } from '../../projects/projects.service.js';
 import { readFileBytes, saveFile } from '../../files/files.service.js';
 import { AgentFailure, type AgentContext, type AgentOutcome } from '../agent-types.js';
 import { BLOCKED_EDIT_MESSAGE } from '../providers/fal.js';
 import type { PhotoEditor } from '../providers/image-provider.js';
-import { photoEditAvailability } from '../registry.js';
+import { getPhotoEditor } from '../providers/index.js';
+import { NO_FAL_KEY_FOR_EDITS, photoEditAvailability, resolveAgent } from '../registry.js';
+import { simulatedPhotoEditor } from './simulated-editor.js';
 import { agentLabel } from '../shared/agent-inputs.js';
 
 /**
@@ -63,15 +67,29 @@ export type PhotoEditOutput = { edit: PhotoEditKind; layerId: string; fileId: st
 
 const EDIT_NAMES: Record<PhotoEditKind, string> = { expand: 'AI expanded', remove: 'AI cleaned', sharpen: 'AI sharpened', expression: 'AI expression', relight: 'AI relit' };
 
+export const FACE_ONLY_ON_PEOPLE = 'AI chỉ sửa mặt trên ảnh người bạn tải lên ở ô Character, không sửa ảnh nền, đồ vật hay ảnh do AI vẽ.';
+
 /** Why this edit cannot run on this layer, in a sentence for the user, or null. */
-export function editProblem(doc: DesignDocument, edit: PhotoEdit): string | null {
+export function editProblem(doc: DesignDocument, edit: PhotoEdit, sourceImages: readonly SourceImage[]): string | null {
   const layer = doc.layers.find((l) => l.id === edit.layerId);
   if (!layer) return 'Không thấy layer ảnh này trong thiết kế. Bạn tải lại trang rồi thử lại.';
   if (layer.kind !== 'image') return 'Sửa ảnh bằng AI chỉ dùng cho layer ảnh.';
   if (layer.isLocked) return 'Layer đang khoá. Bạn mở khoá ở cột Layers rồi làm lại.';
   if (!layer.isVisible) return 'Layer đang ẩn. Bạn bật con mắt ở cột Layers rồi làm lại.';
-  if (isFaceEdit(edit.kind) && !isFromUserPhoto(layer)) return 'AI chỉ sửa mặt người trên ảnh bạn tự tải lên, không sửa ảnh do AI vẽ.';
+  if (isFaceEdit(edit.kind) && !isPersonPhoto(layer, sourceImages)) return FACE_ONLY_ON_PEOPLE;
   return null;
+}
+
+/**
+ * The editor of one edit run: fal.ai whenever a fal.ai key is there (the edits use fal.ai only,
+ * so the Image agent's mode does not matter); without one, labelled stand-ins while the Image
+ * agent is simulated, else the run fails with the reason.
+ */
+export function photoEditorForRun(): PhotoEditor {
+  const editor = getPhotoEditor();
+  if (editor) return editor;
+  if (!resolveAgent('image').isReal) return simulatedPhotoEditor;
+  throw new AgentFailure(NO_FAL_KEY_FOR_EDITS);
 }
 
 /** Refuses an edit before its run is created (and before any credit is held). */
@@ -80,7 +98,7 @@ export async function checkPhotoEditStart(dbx: DbOrTx, optionId: string, edit: P
   if (!availability.isAvailable) throw new AppError('VALIDATION_FAILED', availability.reason ?? 'Chưa sửa ảnh bằng AI được.');
   const option = await findOption(dbx, optionId);
   if (!option) throw new AppError('NOT_FOUND', 'Design option not found');
-  const problem = editProblem(option.document, edit);
+  const problem = editProblem(option.document, edit, await listSourceImages(dbx, option.projectId));
   if (problem) throw new AppError('VALIDATION_FAILED', problem);
 }
 
@@ -203,7 +221,7 @@ export function relightPrompt(light: string): string {
 export async function preparePhotoEdit(edit: PhotoEdit, ctx: AgentContext, editor: PhotoEditor): Promise<PreparedEdit> {
   const doc = ctx.document;
   if (!doc) throw new AgentFailure('Chưa có thiết kế.');
-  const problem = editProblem(doc, edit);
+  const problem = editProblem(doc, edit, ctx.sourceImages);
   if (problem) throw new AgentFailure(problem);
   const layer = doc.layers.find((l): l is ImageLayer => l.id === edit.layerId && l.kind === 'image');
   if (!layer) throw new AgentFailure('Sửa ảnh bằng AI chỉ dùng cho layer ảnh.');

@@ -5,12 +5,11 @@ import { AgentFailure, defineAgent, type AgentContext, type AgentOutcome } from 
 import { applyMask } from '../../../lib/placeholder-images.js';
 import { saveFile } from '../../files/files.service.js';
 import { toAlphaMask } from '../cutout/real.js';
-import { getImageGenerator, getImageProvider, getPhotoEditor, getTextProvider } from '../providers/index.js';
-import { NO_FAL_KEY_FOR_EDITS } from '../registry.js';
+import { getImageGenerator, getImageProvider, getTextProvider } from '../providers/index.js';
 import { currentSettings } from '../settings-cache.js';
 import { NoSubjectError } from '../providers/image-provider.js';
 import { agentLabel, describeProject, designImages } from '../shared/agent-inputs.js';
-import { photoEditOutcome, preparePhotoEdit, type PreparedEdit } from './photo-edit.js';
+import { photoEditOutcome, photoEditorForRun, preparePhotoEdit, type PreparedEdit } from './photo-edit.js';
 import { drawSize, imageInputSchema, imageOutputSchema, PICTURE_KINDS, pictureLayerPatch, type ImageInput, type ImageOutput, type PictureKind } from './picture-layer.js';
 import { systemPrompt } from '../system-prompts.js';
 
@@ -42,9 +41,7 @@ export const imageAgent = defineAgent<ImageInput, ImageOutput, Prepared | Prepar
   async prepare(input, ctx) {
     // An AI photo edit (docs/12 #1, #11): fal.ai only, no language model.
     if (input.edit) {
-      const editor = getPhotoEditor();
-      if (!editor) throw new AgentFailure(NO_FAL_KEY_FOR_EDITS);
-      return preparePhotoEdit(input.edit, ctx, editor);
+      return preparePhotoEdit(input.edit, ctx, photoEditorForRun());
     }
     return prepareDrawing(input, ctx);
   },

@@ -109,8 +109,9 @@ function photoEditModels(): PhotoEditModels {
 export function getPhotoEditor(): PhotoEditor | null {
   const ownKey = ownAiKey('fal');
   if (ownKey) return ownKeyed('fal-edit', ownKey, () => ownPhotoEditor(ownKey));
-  if (!photoEditor && env.FAL_KEY) photoEditor = createFalPhotoEditor({ credentials: env.FAL_KEY, models: photoEditModels() });
-  return photoEditor ?? null;
+  if (!env.FAL_KEY) return null;
+  if (!photoEditor) photoEditor = createFalPhotoEditor({ credentials: env.FAL_KEY, models: photoEditModels() });
+  return photoEditor;
 }
 
 /** Tests swap in stub providers; never used by app code. */

@@ -42,7 +42,7 @@ const { recordModelUsage } = await import('../modules/agents/usage-meter.js');
 const { env } = await import('../env.js');
 const { createAccount } = await import('../modules/auth/auth.service.js');
 const { base32Decode, totpCode, totpStep } = await import('../lib/totp.js');
-const { areaMask, editProblem, expressionPrompt } = await import('../modules/agents/image/photo-edit.js');
+const { areaMask, editProblem: editProblemWith, expressionPrompt, FACE_ONLY_ON_PEOPLE } = await import('../modules/agents/image/photo-edit.js');
 const { simulatedPhotoEditor } = await import('../modules/agents/image/simulated-editor.js');
 const { aiWorkCounts } = await import('../modules/exports/copyright.agent.js');
 const { BLOCKED_EDIT_MESSAGE } = await import('../modules/agents/providers/fal.js');
@@ -55,6 +55,9 @@ type CreditPrices = import('@thumbdesk/shared').CreditPrices;
 type DesignOption = import('@thumbdesk/shared').DesignOption;
 type ImageLayer = import('@thumbdesk/shared').ImageLayer;
 type Layer = import('@thumbdesk/shared').Layer;
+type DesignDocument = import('@thumbdesk/shared').DesignDocument;
+type PhotoEdit = import('@thumbdesk/shared').PhotoEdit;
+type AgentsOverview = import('@thumbdesk/shared').AgentsOverview;
 type Project = import('@thumbdesk/shared').Project;
 type ProjectBundle = import('@thumbdesk/shared').ProjectBundle;
 type CreateOrganizationResult = import('@thumbdesk/shared').CreateOrganizationResult;
@@ -179,6 +182,8 @@ const balance = async () => (await call<CreditSummary>('GET', '/credits/summary'
 const runRow = async (runId: string) => (await db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, runId)))[0];
 const fileBytes = async (fileId: string) => (await call('GET', `/files/${fileId}`)).raw;
 const eventsOf = async () => db.select().from(schema.designEvents).where(eq(schema.designEvents.optionId, optionId)).orderBy(asc(schema.designEvents.id));
+/** editProblem with the project's photos, which say which layers are people. */
+const editProblem = async (document: DesignDocument, edit: PhotoEdit) => editProblemWith(document, edit, (await call<ProjectBundle>('GET', `/projects/${pid}`)).body.data.sourceImages);
 const setFalKey = (key: string) => {
   (env as { FAL_KEY?: string }).FAL_KEY = key;
 };
@@ -402,7 +407,7 @@ test('sharpen doubles the picture at half the scale, so it stays the same size o
   assert.equal((await call('POST', `/agent-runs/${run.id}/decision`, { body: { decision: 'discarded' } })).status, 200);
 });
 
-test('face edits: only on the user\'s photos, priced as face edits, blocked results fail, and the ownership statement counts and warns', async () => {
+test('face edits: only on photos of a person, priced as face edits, blocked results fail, and the ownership statement counts and warns', async () => {
   // A picture the Image agent drew is not a person's photo.
   const drawn = await call<AgentRun>('POST', `/projects/${pid}/agent-runs`, { body: { agentId: 'image', optionId, input: { request: 'vẽ hộp đồ nghề' } } });
   assert.equal(drawn.status, 202, JSON.stringify(drawn.body));
@@ -415,9 +420,16 @@ test('face edits: only on the user\'s photos, priced as face edits, blocked resu
   assert.ok(picture);
   const refused = await call('POST', `/projects/${pid}/agent-runs`, { body: { agentId: 'image', optionId, input: { edit: { kind: 'expression', layerId: picture.id, expression: 'happy' } } } });
   assert.equal(refused.status, 400);
-  assert.match(refused.body.error?.message ?? '', /chỉ sửa mặt người trên ảnh bạn tự tải lên/);
-  assert.equal(editProblem(option.document, { kind: 'relight', layerId: picture.id }), refused.body.error?.message);
-  assert.equal(editProblem(option.document, { kind: 'sharpen', layerId: picture.id }), null, 'other edits work on any picture');
+  assert.equal(refused.body.error?.message, FACE_ONLY_ON_PEOPLE);
+  assert.equal(await editProblem(option.document, { kind: 'relight', layerId: picture.id }), FACE_ONLY_ON_PEOPLE);
+  assert.equal(await editProblem(option.document, { kind: 'sharpen', layerId: picture.id }), null, 'other edits work on any picture');
+  // The user's own background photo (and an AI edit of it) is not a person either.
+  const background = option.document.layers.find((l) => l.kind === 'image' && l.isVisible && l.provenance.note === 'AI edit: expand');
+  assert.ok(background);
+  const notPerson = await call('POST', `/projects/${pid}/agent-runs`, { body: { agentId: 'image', optionId, input: { edit: { kind: 'relight', layerId: background.id } } } });
+  assert.equal(notPerson.status, 400);
+  assert.equal(notPerson.body.error?.message, FACE_ONLY_ON_PEOPLE);
+  assert.equal(shared.isPersonPhoto(background, (await call<ProjectBundle>('GET', `/projects/${pid}`)).body.data.sourceImages), false);
 
   const mechanic = layerIn(option, mechanicId);
   assert.ok(mechanic?.kind === 'image');
@@ -448,6 +460,7 @@ test('face edits: only on the user\'s photos, priced as face edits, blocked resu
   const blocked = await runEdit({ kind: 'expression', layerId: relitLayer.id, request: 'BLOCK ME' });
   assert.equal(blocked.status, 'failed');
   assert.equal(blocked.errorMessage, BLOCKED_EDIT_MESSAGE);
+  assert.deepEqual(blocked.photoEdit, { kind: 'expression', layerId: relitLayer.id, request: 'BLOCK ME' }, 'the failed run says which edit, so Try again runs the same one');
   assert.equal(await balance(), balanceBefore);
 
   // The ownership statement: the drawn picture, the expanded background, two face edits (one hidden).
@@ -486,16 +499,70 @@ test("an organisation's own fal.ai key does the edits and is charged only the so
   assert.equal((await call('DELETE', '/team/ai-keys/fal')).status, 200);
 });
 
+test('edits use fal.ai only: real with a fal.ai key even when the Image agent is simulated, stand-ins only without a key', async () => {
+  const imageVersion = async () => (await call<AgentsOverview>('GET', '/agents')).body.data.agents.find((a) => a.agentId === 'image')?.settings.version ?? 0;
+  const setImageMode = async (mode: 'simulated' | 'auto') => {
+    const saved = await call('PUT', '/agents/image/settings', { body: { baseVersion: await imageVersion(), mode, textModel: '', imageModel: '', instructions: '', examples: [] } });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  };
+  setFalKey('');
+  await setImageMode('simulated');
+  try {
+    const option = await optionNow();
+    const person = option.document.layers.find((l) => l.kind === 'image' && l.isVisible && l.provenance.note === 'AI edited face: expression · AI edited face: relight');
+    assert.ok(person);
+    const stateOf = async () => (await call<AgentState>('GET', `/projects/${pid}/agent-state`)).body.data.photoEdits;
+
+    // No fal.ai key and a simulated Image agent: a labelled stand-in, free.
+    assert.deepEqual(await stateOf(), { isAvailable: true, isSimulated: true, reason: null });
+    const callsBefore = calls.length;
+    const balanceBefore = await balance();
+    const simulated = await runEdit({ kind: 'sharpen', layerId: person.id });
+    assert.equal(simulated.status, 'done', simulated.errorMessage ?? '');
+    assert.equal(calls.length, callsBefore, 'no model was called');
+    assert.match(editOps(simulated, person).provenance.note ?? '', /Simulated AI edit: sharpen$/);
+    assert.equal((await runRow(simulated.id))?.creditMc ?? null, null);
+    assert.equal(await balance(), balanceBefore);
+    assert.equal((await call('POST', `/agent-runs/${simulated.id}/decision`, { body: { decision: 'discarded' } })).status, 200);
+
+    // The server's fal.ai key: real and charged, whatever the Image agent's mode.
+    setFalKey('stub-fal-key');
+    assert.deepEqual(await stateOf(), { isAvailable: true, isSimulated: false, reason: null });
+    const real = await runEdit({ kind: 'sharpen', layerId: person.id });
+    assert.equal(real.status, 'done', real.errorMessage ?? '');
+    assert.equal(calls.at(-1)?.op, 'upscale');
+    assert.match(editOps(real, person).provenance.note ?? '', / · AI edit: sharpen$/);
+    assert.equal((await runRow(real.id))?.creditMc, shared.DEFAULT_PRICES_MC.photo_edit);
+    assert.equal((await call('POST', `/agent-runs/${real.id}/decision`, { body: { decision: 'discarded' } })).status, 200);
+
+    // The organisation's own fal.ai key, with no Claude key of its own: real, only the fee.
+    setFalKey('');
+    assert.equal((await call('PUT', '/team/ai-keys/fal', { body: { key: OWN_FAL_KEY } })).status, 200);
+    const own = await runEdit({ kind: 'relight', layerId: person.id });
+    assert.equal(own.status, 'done', own.errorMessage ?? '');
+    assert.equal(calls.at(-1)?.op, 'instruct');
+    const row = await runRow(own.id);
+    assert.deepEqual([row?.usesOwnKey, row?.creditMc], [true, Math.round((shared.DEFAULT_PRICES_MC.face_edit * 30) / 100)]);
+    assert.equal((await call('POST', `/agent-runs/${own.id}/decision`, { body: { decision: 'discarded' } })).status, 200);
+    assert.equal((await call('DELETE', '/team/ai-keys/fal')).status, 200);
+  } finally {
+    setFalKey('');
+    await setImageMode('auto');
+  }
+  // Back to a real Image agent with no key: refused again.
+  assert.equal((await call<AgentState>('GET', `/projects/${pid}/agent-state`)).body.data.photoEdits?.isAvailable, false);
+});
+
 test('edits refuse locked, hidden and missing layers; the simulated editor labels its stand-ins', async () => {
   const option = await optionNow();
   const hidden = option.document.layers.find((l) => l.id === barnId);
   assert.ok(hidden);
-  assert.match(editProblem(option.document, { kind: 'sharpen', layerId: barnId }) ?? '', /Layer đang ẩn/);
-  assert.match(editProblem(option.document, { kind: 'sharpen', layerId: 'nope' }) ?? '', /Không thấy layer/);
+  assert.match((await editProblem(option.document, { kind: 'sharpen', layerId: barnId })) ?? '', /Layer đang ẩn/);
+  assert.match((await editProblem(option.document, { kind: 'sharpen', layerId: 'nope' })) ?? '', /Không thấy layer/);
   const locked = { ...option.document, layers: option.document.layers.map((l) => (l.id === mechanicId ? { ...l, isLocked: true, isVisible: true } : l)) };
-  assert.match(editProblem(locked, { kind: 'sharpen', layerId: mechanicId }) ?? '', /Layer đang khoá/);
+  assert.match((await editProblem(locked, { kind: 'sharpen', layerId: mechanicId })) ?? '', /Layer đang khoá/);
   const text = option.document.layers.find((l) => l.kind === 'text');
-  if (text) assert.match(editProblem(option.document, { kind: 'sharpen', layerId: text.id }) ?? '', /chỉ dùng cho layer ảnh/);
+  if (text) assert.match((await editProblem(option.document, { kind: 'sharpen', layerId: text.id })) ?? '', /chỉ dùng cho layer ảnh/);
   assert.equal(shared.photoEditSchema.safeParse({ kind: 'expression', layerId: 'x' }).success, false, 'an expression needs a choice or words');
   assert.equal(shared.photoEditSchema.safeParse({ kind: 'remove', layerId: 'x', area: [1, 2, 3, 4, 5] }).success, false, 'an outline is x,y pairs');
 

@@ -3,9 +3,8 @@ import sharp from 'sharp';
 import { AgentFailure, defineAgent } from '../agent-types.js';
 import { saveFile } from '../../files/files.service.js';
 import { agentLabel } from '../shared/agent-inputs.js';
-import { photoEditOutcome, preparePhotoEdit, type PreparedEdit } from './photo-edit.js';
+import { photoEditOutcome, photoEditorForRun, preparePhotoEdit, type PreparedEdit } from './photo-edit.js';
 import { drawSize, guessKind, imageInputSchema, imageOutputSchema, pictureLayerPatch, type ImageInput, type ImageOutput, type PictureKind } from './picture-layer.js';
-import { simulatedPhotoEditor } from './simulated-editor.js';
 
 function escapeXml(text: string): string {
   return text.replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[c] ?? c);
@@ -24,7 +23,7 @@ async function placeholder(kind: PictureKind, request: string): Promise<Buffer> 
 
 /**
  * Fake: draws a labelled stand-in picture instead of calling an image model. A photo edit is
- * made by the simulated editor: the same steps as a real edit, with a labelled stand-in result.
+ * real with a fal.ai key; without one the simulated editor makes a labelled stand-in.
  */
 export const imageAgent = defineAgent<ImageInput, ImageOutput, PreparedEdit | undefined>({
   id: 'image',
@@ -32,7 +31,8 @@ export const imageAgent = defineAgent<ImageInput, ImageOutput, PreparedEdit | un
   inputSchema: imageInputSchema,
   outputSchema: imageOutputSchema,
   async prepare(input, ctx) {
-    return input.edit ? preparePhotoEdit(input.edit, ctx, simulatedPhotoEditor) : undefined;
+    // With a fal.ai key the edit is real even here: it uses fal.ai only.
+    return input.edit ? preparePhotoEdit(input.edit, ctx, photoEditorForRun()) : undefined;
   },
   async run(input, ctx, prepared) {
     if (prepared) return photoEditOutcome(prepared, ctx);

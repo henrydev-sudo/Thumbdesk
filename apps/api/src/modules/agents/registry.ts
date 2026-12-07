@@ -111,13 +111,21 @@ export function usesOwnKeysFor(agentId: ActiveAgentId, input: unknown): boolean 
 export const NO_FAL_KEY_FOR_EDITS = 'Chưa có khoá fal.ai nên chưa sửa ảnh bằng AI được. Chủ tổ chức thêm khoá fal.ai ở trang Team, hoặc người cài ThumbDesk đặt FAL_KEY.';
 
 /**
- * Whether the AI photo edits can run now (docs/02 §6, Image agent). They follow the Image
- * agent: simulated, they give labelled stand-ins; real, they need a fal.ai key (the
- * organisation's or the server's), else the buttons are off with the reason.
+ * AI photo edits use fal.ai only, so they are real whenever a fal.ai key is there (the
+ * organisation's own or the server's FAL_KEY), whatever the Claude agents do.
+ */
+export function photoEditsAreReal(): boolean {
+  return Boolean(env.FAL_KEY || ownAiKey('fal'));
+}
+
+/**
+ * Whether the AI photo edits can run now (docs/02 §6, Image agent): real with a fal.ai key;
+ * without one, labelled stand-ins while the Image agent is simulated, else refused with the
+ * reason (the buttons are off).
  */
 export function photoEditAvailability(): { isAvailable: boolean; isSimulated: boolean; reason: string | null } {
+  if (photoEditsAreReal()) return { isAvailable: true, isSimulated: false, reason: null };
   if (!resolveAgent('image').isReal) return { isAvailable: true, isSimulated: true, reason: null };
-  if (env.FAL_KEY || ownAiKey('fal')) return { isAvailable: true, isSimulated: false, reason: null };
   return { isAvailable: false, isSimulated: false, reason: NO_FAL_KEY_FOR_EDITS };
 }
 

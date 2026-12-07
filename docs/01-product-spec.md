@@ -26,6 +26,26 @@ Mỗi màn có đúng **một** nút tô màu nhấn, là hành động chính �
 | 3 | Evaluate | Chấm điểm, so sánh, A/B test | Approve and export |
 | 4 | Export | Xuất file và hồ sơ | Export N files · X MB |
 
+**Làm thumbnail mới từ một thiết kế cũ** (docs/12 #4, anh Henry duyệt 12/2026): menu dự án
+gần đây (bấm tên file trên thanh trên cùng) có nút "Start a new thumbnail from this design"
+ở mỗi dự án đã có thiết kế; màn Export của dự án đã xuất cũng có nút này (viền, không tô màu).
+- Mỗi lần tạo đúng một dự án mới, cùng kênh, cùng chủ đề và mẫu thiết kế (nếu chủ đề còn).
+  Không làm hàng loạt. Chỉ trong cùng tổ chức.
+- Thiết kế được chép là phương án đã duyệt, đúng bản lúc duyệt. Chưa duyệt thì chép phương
+  án đang làm, và dòng xác nhận nói rõ điều đó.
+- Layer, hiệu ứng, chỉnh màu, nhóm và chữ được chép nguyên. Nguồn gốc giữ đúng: layer của
+  agent vẫn là của agent, kèm người đã duyệt.
+- Ảnh gốc mà các layer dùng được gắn vào dự án mới, trỏ tới đúng file cũ (cùng file, cùng
+  sha256, không tải lên lại). Mỗi ảnh một dòng lịch sử ghi lấy từ dự án nào.
+- Lịch sử dự án mới mở đầu bằng "Copied from <tên dự án> (option X, …)". Hồ sơ bản quyền
+  ghi các ảnh gốc này là "từ dự án <tên>".
+- Dự án mới mở ở màn Design, có dải "Thay ảnh và chữ cho tập này" (bấm Dismiss để ẩn).
+
+**Phím tắt** (docs/12 #12): ở màn Design, phím "?" mở bảng "Keyboard shortcuts" liệt kê mọi
+phím tắt. Bảng mở được từ nút bàn phím trên thanh công cụ Design và từ menu người dùng
+(chế độ tài khoản). Bảng và bộ xử lý phím đọc chung một danh sách
+(`apps/web/src/routes/design/design-shortcuts.ts`), có test kiểm tra hai bên khớp nhau.
+
 File tham chiếu trong `prototype/`: `S1-Resources`, `S2-Design`, `S3-Evaluate`,
 `S4-Export`, `AppBar`, `Thumb` (hình thumbnail giả lập bằng SVG, bản thật thay bằng canvas).
 
@@ -47,6 +67,12 @@ Bốn thẻ, xếp lưới 2 × 2, cột phải là đội agent của bước n
      hoa đó, màu chữ chỉ lấy trong hai màu của nhận diện; mọi agent đọc nhận diện và ghi
      chú; Critic agent chấm tiêu chí "Matches the channel style" theo nhận diện. Không có
      thì AI tự chọn cho từng thumbnail.
+   - **Channel assets** (docs/12 #5, anh Henry duyệt 12/2026): kho ảnh dùng chung của kênh,
+     nằm ngay dưới nhận diện kênh, không có màn riêng. Mỗi ảnh có loại (Logo, Person, Prop,
+     Graphic) và tên; lưu một lần kèm sha256, theo tổ chức, gỡ được (gỡ mềm, dự án đã dùng
+     vẫn giữ ảnh). Tối đa 40 ảnh mỗi kênh. Ảnh người và đồ vật được cắt nền một lần, lần
+     đầu dùng trong dự án; các lần sau dùng lại phần đã cắt (dấu chấm kèm chữ cho biết đã
+     cắt hay chưa). Logo và Graphic giữ nguyên. Danh sách có đủ bốn trạng thái.
    - Kênh nhớ chủ đề (topic standard) đã dùng. Dự án mới bắt đầu ở kênh của dự án gần nhất
      và ở chủ đề kênh đó dùng lần trước; đổi dự án chưa có chủ đề sang kênh khác thì nhận
      chủ đề của kênh đó. Cả hai đều ghi vào lịch sử.
@@ -65,6 +91,18 @@ Bốn thẻ, xếp lưới 2 × 2, cột phải là đội agent của bước n
      kể cả sau chuyển hướng), tối đa 25 MB, và nội dung phải thật là JPG, PNG hoặc WebP.
      Link tới một trang web (không phải ảnh) được báo kèm cách lấy link ảnh. Link cần đăng
      nhập hoặc đã hết hạn thì tải ảnh về máy rồi thêm từ máy.
+   - **From this channel**: chọn một ảnh trong Channel assets để đưa vào dự án. Ảnh trỏ tới
+     đúng file đã lưu (không tải lên lại), nguồn gốc là ảnh của người dùng, vào vùng theo
+     loại (Person → Character, Prop → Props, Logo và Graphic → Graphics); lịch sử ghi "from
+     channel assets". Có cùng nút này trong bảng Add image của màn Design. Agent đọc danh
+     sách ảnh của kênh trong ngữ cảnh nhưng vẫn chỉ đề xuất.
+   - **From a video file** (docs/12 #2): chọn một file mp4, mov hoặc webm trong máy. Video
+     phát ngay trong trình duyệt, không tải lên. Có thanh kéo, nút lùi và tiến một khung,
+     và thời điểm đang xem. "Use this frame" (bấm được nhiều lần) vẽ khung hình đúng cỡ gốc
+     của video rồi lưu thành ảnh gốc PNG vào vùng đã chọn, kèm ghi chú như "frame 01:23.4 of
+     interview.mp4" trong lịch sử và hồ sơ. Video trình duyệt không mở được thì báo bằng
+     tiếng Việt và gợi ý xuất một ảnh tĩnh từ phần mềm dựng phim. Có cùng nút này trong bảng
+     Add image của màn Design.
    - Ảnh thả nhầm vùng thì chuyển sang vùng khác bằng nút mũi tên trên ảnh. Chỉ nhãn vùng
      đổi; file gốc, sha256 và thời điểm tải giữ nguyên, và việc chuyển được ghi lịch sử.
    - Ảnh nhỏ hơn mức nên dùng có nhãn "Low resolution" (chấm vàng kèm chữ): ảnh nền dưới
@@ -472,6 +510,17 @@ agent sửa đúng chỗ mà người dùng không phải tả lại. Bản th�
 màu, viền, bóng); ẩn hiện, đổi thứ tự, khoá layer; cắt khung giữ 16:9; hoàn tác và làm lại
 không giới hạn trong phiên. Brush, Eraser, Retouch, Pen và Lasso đã có từ 12/2026 (mô tả
 ở trên).
+
+**Dán, thả và chép layer** (docs/12 #6):
+- Ctrl/Cmd+V một ảnh đã copy: ảnh được lưu thành ảnh gốc (cùng cách dán ở Resources, vào
+  vùng Graphics, đầy thì sang vùng còn chỗ) và đặt lên thiết kế thành layer mới. Kéo file
+  ảnh thả lên canvas cũng vậy, layer nằm đúng chỗ thả.
+- Ctrl/Cmd+C các layer đang chọn rồi Ctrl/Cmd+V: dán được trong cùng phương án (bản dán
+  lệch xuống một chút), sang phương án A/B/C khác, hoặc sang dự án khác của cùng tổ chức.
+  Trình duyệt chỉ nhớ dự án, phương án và mã layer (localStorage); máy chủ đọc layer từ
+  thiết kế đã lưu, gắn ảnh gốc như khi làm thumbnail mới từ thiết kế cũ, và từ chối dự án
+  của tổ chức khác. Layer dán giữ nguyên nguồn gốc; lịch sử ghi "Pasted … from …".
+- Ctrl/Cmd+J (hoặc Ctrl/Cmd+D) nhân bản layer đang chọn.
 
 **Trạng thái phải có:** đang tải thiết kế (khung xương), agent đang chạy (khoá các nút Run
 khác, hiện tên agent đang làm), agent lỗi (thẻ đề xuất hiện lý do và nút thử lại), mất kết

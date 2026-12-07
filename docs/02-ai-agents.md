@@ -163,6 +163,11 @@ giả bằng agent thật mà không đổi giao diện.
 
 ## 7. Ràng buộc
 
+- Kho ảnh của kênh (`channel_assets`, docs/12 #5) nằm trong phần mở đầu của mọi prompt
+  (`describeChannelAssets`): tên, loại, và ảnh đã có trong dự án chưa (kèm `photoId`). Agent
+  chỉ dùng được ảnh đã có trong dự án, và vẫn chỉ đề xuất; người dùng đưa ảnh từ kho vào dự
+  án bằng "From this channel". Cutout agent cắt ảnh từ kho thì phần cắt được lưu lại cho kho
+  (`setCutout`), lần sau không cắt lại.
 - Nhận diện thiết kế của kênh (`channels.identity`) nằm trong phần mở đầu của mọi prompt
   (`describeProject`). Idea agent không được tự chọn font, viền hay kiểu viết hoa khi kênh
   có nhận diện: code đặt các giá trị đó (`inChannelIdentity`), và màu chữ ngoài hai màu

@@ -218,7 +218,7 @@ export async function mergeLayerEdits(input: { optionId: string; layerId: string
     picture = await photoPicture(layer, load);
   } else {
     marks = (layer.cuts?.length ?? 0) + (layer.kind === 'paint' ? layer.strokes.length : 0);
-    const drawn = await layerPicture(layer);
+    const drawn = await layerPicture(layer, load);
     if (!drawn) throw new AppError('VALIDATION_FAILED', 'Layer này không còn phần nào hiện ra để gộp.');
     const size = await sharp(drawn.png).metadata();
     picture = { png: drawn.png, width: size.width ?? 1, height: size.height ?? 1, place: { x: drawn.x, y: drawn.y, scale: drawn.scale } };

@@ -22,20 +22,24 @@ import {
   hasPhotoEdits,
   DEFAULT_TEXT_LINE_HEIGHT,
   ITALIC_SLANT,
+  isOrgFontRef,
   pointsPath,
+  renderFontFamily,
   shapeGeometry,
   SMOOTH_PASSES,
   visibleEffects,
   type AdjustmentLayer,
   type Cut,
   type DesignDocument,
+  type GroupLayer,
   type ImageLayer,
   type Layer,
   type PaintLayer,
   type ShapeLayer,
   type TextLayer,
 } from '@thumbdesk/shared';
-import { configureFonts, textAscent } from './fonts.js';
+import { rasterize } from './font-host.js';
+import { configureFonts, prepareOrgFonts, textAscent } from './fonts.js';
 
 /**
  * Server-side twin of apps/web/src/canvas/render.ts, for agents that need to look at a
@@ -103,6 +107,28 @@ function flatten(layers: Layer[], alpha: number, out: DrawItem[]): DrawItem[] {
     if (!item.isHidden) out.push(item);
   }
   return out;
+}
+
+/** The fonts of every text layer, groups included. */
+function textFonts(layers: readonly Layer[]): string[] {
+  return layers.flatMap((l) => (l.kind === 'text' ? [l.fontFamily] : l.kind === 'group' ? textFonts(l.children) : []));
+}
+
+/**
+ * The text layer in the fallback font, Anton, when its uploaded font may not be used by this
+ * render (prepareOrgFonts): the renderer's copy of a font is shared by the process, so a
+ * design never draws with another organisation's font.
+ */
+function usableFont(layer: TextLayer, usable: ReadonlySet<string>): TextLayer {
+  return isOrgFontRef(layer.fontFamily) && !usable.has(layer.fontFamily) ? { ...layer, fontFamily: 'Anton' } : layer;
+}
+
+function withUsableFonts(layers: readonly Layer[], usable: ReadonlySet<string>): Layer[] {
+  return layers.map((l): Layer => {
+    if (l.kind === 'text') return usableFont(l, usable);
+    if (l.kind === 'group') return { ...l, children: withUsableFonts(l.children, usable) } satisfies GroupLayer;
+    return l;
+  });
 }
 
 type EmbeddedImage = { href: string; width: number; height: number };
@@ -233,8 +259,8 @@ function imageSvg(layer: ImageLayer, alpha: number, image: EmbeddedImage): strin
   return `<g opacity="${num(alpha * layer.opacity)}"><image href="${image.href}" xlink:href="${image.href}" x="0" y="0" width="${image.width}" height="${image.height}" preserveAspectRatio="none" transform="${transformAttr(layer)}"/></g>`;
 }
 
-function fontAttrs(fontFamily: string, fontSize: number): string {
-  return `font-family="'${escapeXml(fontFamily)}', Impact, sans-serif" font-size="${num(fontSize)}" xml:space="preserve"`;
+export function fontAttrs(fontFamily: string, fontSize: number): string {
+  return `font-family="'${escapeXml(renderFontFamily(fontFamily))}', Impact, sans-serif" font-size="${num(fontSize)}" xml:space="preserve"`;
 }
 
 /** Advance widths already read, per font: text → width at a font size of 1. */
@@ -263,7 +289,7 @@ async function barSpan(fontFamily: string, text: string, size: number): Promise<
   const width = Math.ceil(([...text].length + 6) * size * 1.1);
   // The baseline sits just below the strip, so it crosses the bars above the baseline only.
   const svg = svgSheet(width, strip, `<text x="${size}" y="${num(strip + size * 0.05)}" ${fontAttrs(fontFamily, size)} fill="#fff">|H${escapeXml(text)}H|</text>`);
-  const { data, info } = await sharp(svg).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const { data, info } = await rasterize(svg.toString(), [fontFamily]);
   const edges = inkEdges(data, info.width, info.height, info.channels);
   return edges ? edges.right - edges.left : 0;
 }
@@ -274,7 +300,7 @@ async function barSpan(fontFamily: string, text: string, size: number): Promise<
  * straight bars at a large size and the distance between the bars' outer edges is read,
  * less the same distance with nothing between them.
  */
-async function advances(fontFamily: string, texts: readonly string[]): Promise<number[]> {
+export async function advances(fontFamily: string, texts: readonly string[]): Promise<number[]> {
   const key = (text: string) => `${fontFamily}\n${text}`;
   const missing = [...new Set(texts.filter((t) => t !== '' && !advanceCache.has(key(t))))];
   await Promise.all(
@@ -510,9 +536,10 @@ export type LayerPicture = { png: Buffer; x: number; y: number; scale: number };
  * without the layer's own opacity (the picture layer keeps that). Null when nothing shows.
  * Parts further than a quarter of the canvas outside it are not kept.
  */
-export async function layerPicture(layer: TextLayer | ShapeLayer | PaintLayer): Promise<LayerPicture | null> {
+export async function layerPicture(layer: TextLayer | ShapeLayer | PaintLayer, load: LoadFile): Promise<LayerPicture | null> {
   configureFonts();
-  const solid = { ...layer, opacity: 1 };
+  const usable = layer.kind === 'text' ? usableFont(layer, await prepareOrgFonts([layer.fontFamily], load)) : layer;
+  const solid = { ...usable, opacity: 1 };
   const svg =
     solid.kind === 'text'
       ? textSvg(solid, 1, 0, await layoutLines(solid))
@@ -525,7 +552,7 @@ export async function layerPicture(layer: TextLayer | ShapeLayer | PaintLayer): 
   const width = viewWidth * PICTURE_SCALE;
   const height = viewHeight * PICTURE_SCALE;
   const doc = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${-PICTURE_MARGIN.x} ${-PICTURE_MARGIN.y} ${viewWidth} ${viewHeight}"><defs>${svg.defs}${cuts.defs}</defs>${cuts.wrap(svg.body)}</svg>`;
-  const { data, info } = await sharp(Buffer.from(doc)).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const { data, info } = await rasterize(doc, solid.kind === 'text' ? [solid.fontFamily] : []);
   let left = info.width;
   let top = info.height;
   let right = -1;
@@ -565,8 +592,11 @@ async function drawRun(canvas: Buffer, items: DrawItem[], load: LoadFile, cache:
     }
   }
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${CANVAS_WIDTH}" height="${CANVAS_HEIGHT}" viewBox="0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}"><defs>${defs.join('')}</defs>${body.join('')}</svg>`;
+  const uploaded = items.flatMap((item) => (item.layer.kind === 'text' && isOrgFontRef(item.layer.fontFamily) ? [item.layer.fontFamily] : []));
+  // Text in an uploaded font is drawn by the font host (font-host.ts), then laid on like the SVG.
+  const overlay = uploaded.length === 0 ? { input: Buffer.from(svg) } : await rasterize(svg, uploaded).then(({ data, info }) => ({ input: data, raw: { width: info.width, height: info.height, channels: 4 as const } }));
   return sharp(canvas, { raw: { width: CANVAS_WIDTH, height: CANVAS_HEIGHT, channels: 4 } })
-    .composite([{ input: Buffer.from(svg) }])
+    .composite([overlay])
     .raw()
     .toBuffer();
 }
@@ -622,7 +652,7 @@ async function drawAlone(canvas: Buffer, item: DrawItem, bases: Map<DrawItem, Pi
 /** The design as a 1280 × 720 PNG on black, like the browser's renderPng. */
 export async function renderDocumentPng(doc: DesignDocument, load: LoadFile): Promise<Buffer> {
   configureFonts();
-  const items = flatten(doc.layers, 1, []);
+  const items = flatten(withUsableFonts(doc.layers, await prepareOrgFonts(textFonts(doc.layers), load)), 1, []);
   let canvas: Buffer = Buffer.alloc(CANVAS_WIDTH * CANVAS_HEIGHT * 4);
   for (let i = 3; i < canvas.length; i += 4) canvas[i] = 255;
   const cache = new Map<string, Promise<EmbeddedImage>>();

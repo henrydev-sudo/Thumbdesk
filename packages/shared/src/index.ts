@@ -21,5 +21,6 @@ export * from './lib/templates.js';
 export * from './lib/diacritics.js';
 export * from './lib/compositing.js';
 export * from './lib/text-styles.js';
+export * from './lib/fonts.js';
 export * from './lib/layer-order.js';
 export * from './lib/layer-groups.js';

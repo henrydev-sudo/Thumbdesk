@@ -25,6 +25,7 @@ import {
   effectsReach,
   ITALIC_SLANT,
   regionPixels,
+  renderFontFamily,
   shapeGeometry,
   SMOOTH_PASSES,
   visibleEffects,
@@ -67,7 +68,7 @@ function measurer(): OffscreenCanvasRenderingContext2D {
 
 /** The layer's font, or the font of words at `size` times the layer's font size (docs/11). */
 function textFont(layer: TextLayer, size = 1): string {
-  return `${layer.fontSize * size}px "${layer.fontFamily}", Impact, sans-serif`;
+  return `${layer.fontSize * size}px "${renderFontFamily(layer.fontFamily)}", Impact, sans-serif`;
 }
 
 export function textLines(layer: TextLayer): string[] {

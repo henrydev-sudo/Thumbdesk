@@ -1,6 +1,6 @@
-import { applyPatch, clampRegion, groupPatch, isPixelLayer, leaveGroupPatch, penLine, selectionFor, stepPatch, ungroupPatch, wholeGroupOf, withEmptyGroupsRemoved, provenanceLabel, simplifyPoints, uuidv7, type PenAnchor, type DesignDocument, type DocumentPatch, type Layer, type PatchOp, type LayerChanges, type ProjectBundle, type Region, type SourceImage, type Transform } from '@thumbdesk/shared';
+import { applyPatch, CANVAS_HEIGHT, CANVAS_WIDTH, clampRegion, groupPatch, isPixelLayer, leaveGroupPatch, penLine, selectionFor, stepPatch, ungroupPatch, wholeGroupOf, withEmptyGroupsRemoved, provenanceLabel, simplifyPoints, uuidv7, type PenAnchor, type DesignDocument, type DocumentPatch, type Layer, type PatchOp, type LayerChanges, type ProjectBundle, type Region, type SourceImage, type Transform } from '@thumbdesk/shared';
 import { ArrowRight, Clock, History, Minus, Plus, Redo2, Trash2, Type, Undo2 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { navigate, screenPath } from '@/lib/router';
 import { layerBox } from '@/canvas/render';
 import { useDocumentAssets } from '@/canvas/use-document-assets';
@@ -19,7 +19,8 @@ import { useSidePanels } from './use-side-panels';
 import { AiTeamRail } from './ai-team-rail';
 import { LayerName } from './layer-name';
 import { LayersPanel } from './layers-panel';
-import { buildPhotoLayer, buildTextLayer } from './new-layers';
+import { buildPhotoLayer, buildPhotoLayerAt, buildTextLayer } from './new-layers';
+import { useDesignClipboard } from './use-design-clipboard';
 import { CompareOptions } from './compare-options';
 import { OptionsStrip } from './options-strip';
 import { pendingProposal } from '@/data/pending-proposal';
@@ -417,6 +418,37 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
     edit([{ op: 'addLayer', layer, index: 0 }], `Placed photo ${source.originalFileName} as a new layer`);
     setSelectedId(layer.id);
     if (!isKeepingPanel) setTool('move');
+  };
+
+  // Copy and paste of layers and pictures, and image files dropped on the canvas (docs/12 #6).
+  const clipboard = useDesignClipboard({
+    bundle,
+    optionId,
+    optionLabel: option?.label,
+    selectedLayers,
+    isEnabled: !isReadOnly && Boolean(doc),
+    isEditorIdle: editor.pendingCount === 0,
+    onPlace: (source, point) => {
+      const layer = point ? buildPhotoLayerAt(source, point) : buildPhotoLayer(source);
+      edit([{ op: 'addLayer', layer, index: 0 }], `Placed photo ${source.originalFileName} as a new layer${point ? ', where it was dropped' : ', pasted from the clipboard'}`);
+      setSelectedId(layer.id);
+    },
+    onPasted: (ids) => {
+      setSelectedIds(ids);
+      setTool('move');
+    },
+  });
+  const dropOnCanvas = (e: DragEvent<HTMLDivElement>) => {
+    // The Add image panel takes its own drops.
+    if (e.defaultPrevented) return;
+    const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith('image/'));
+    if (files.length === 0) return;
+    e.preventDefault();
+    const canvas = e.currentTarget.querySelector('canvas[aria-label^="Design canvas"]');
+    const box = canvas?.getBoundingClientRect();
+    const isInside = box && e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom;
+    const point = isInside ? { x: ((e.clientX - box.left) / box.width) * CANVAS_WIDTH, y: ((e.clientY - box.top) / box.height) * CANVAS_HEIGHT } : { x: CANVAS_WIDTH / 2, y: CANVAS_HEIGHT / 2 };
+    clipboard.dropFiles(files, point);
   };
 
   const psd = useOpenPsd({
@@ -903,6 +935,16 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
           {psd.error}
         </Banner>
       )}
+      {(clipboard.uploading > 0 || clipboard.isPasting) && (
+        <Banner tone="info" className="rounded-none border-x-0 border-t-0">
+          {clipboard.isPasting ? 'Đang dán các layer đã copy…' : `Đang lưu ${clipboard.uploading} ảnh làm ảnh gốc…`}
+        </Banner>
+      )}
+      {clipboard.message && clipboard.uploading === 0 && !clipboard.isPasting && (
+        <Banner tone={clipboard.message.tone} className="rounded-none border-x-0 border-t-0" action={<Button size="sm" variant="ghost" onClick={clipboard.clearMessage}>Dismiss</Button>}>
+          {clipboard.message.text}
+        </Banner>
+      )}
       {editor.error && (
         <Banner tone="danger" className="rounded-none border-x-0 border-t-0" action={<Button size="sm" variant="ghost" onClick={editor.clearError}>Dismiss</Button>}>
           {editor.error}
@@ -911,7 +953,13 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
 
       <div className="flex min-h-0 flex-1">
         <ToolBar tool={tool} onTool={setTool} />
-        <div className="relative flex min-w-0 flex-1 flex-col">
+        <div
+          className="relative flex min-w-0 flex-1 flex-col"
+          onDragOver={(e) => {
+            if (!isReadOnly && e.dataTransfer.types.includes('Files')) e.preventDefault();
+          }}
+          onDrop={dropOnCanvas}
+        >
           {tool === 'photo' && (
             <PhotoPicker
               bundle={bundle}

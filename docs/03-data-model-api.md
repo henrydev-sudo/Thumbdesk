@@ -74,12 +74,19 @@ type TextLayer = LayerBase & PixelLayerFields & {
 // Hình vẽ. Hình lấp đầy hộp width × height (đơn vị riêng của layer, trước transform); mũi tên
 // chỉ từ cạnh trái sang cạnh phải, hướng là rotation. Đổi cỡ là đổi width và height, không đổi scale.
 type ShapeLayer = LayerBase & PixelLayerFields & {
-  kind: 'shape'; shape: 'rectangle' | 'ellipse' | 'arrow' | 'polygon'; width: number; height: number;
+  kind: 'shape'; shape: 'rectangle' | 'ellipse' | 'arrow' | 'polygon' | 'icon' | 'emoji' | 'curvedArrow';
+  width: number; height: number;
   isFilled: boolean; fill: string; strokeColor: string; strokeWidth: number; // 0 = không viền
-  points?: number[]; // chỉ với polygon: các đỉnh, mỗi toạ độ là phần của hộp (0..1)
+  points?: number[]; // polygon: các đỉnh, mỗi toạ độ là phần của hộp (0..1); curvedArrow: đầu, giữa, cuối
   cuts?: Cut[];      // phần xoá tay, toạ độ là phần của hộp (x theo width, y theo height)
   fillGradient?: Gradient;
+  glyphId?: string;  // icon (Lucide) hoặc emoji (Twemoji), id trong lib/elements; icon vẽ bằng strokeColor/strokeWidth, emoji giữ màu gốc
+  thickness?: number;     // curvedArrow: độ dày nét (2..200), bắt buộc với curvedArrow
+  isHandDrawn?: boolean;  // curvedArrow: nét vẽ tay, dày mỏng không đều
 };
+// Thêm 12/2026 (docs/12 #7, #14): icon, emoji và mũi tên cong là hình thường, không cần migration.
+// Nhãn (NEW, FREE, LIVE, 99K, TOP 1, SALE), "Magnify this area" và "Before / after split" là
+// các layer thường gom thành nhóm.
 // Nét cọ vẽ tay. Nét tẩy (isEraser) chỉ xoá các nét đứng trước nó trong cùng layer.
 type PaintLayer = LayerBase & PixelLayerFields & {
   kind: 'paint'; width: number; height: number;

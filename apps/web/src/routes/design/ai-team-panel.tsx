@@ -1,4 +1,4 @@
-import { AGENT_META, PROPOSAL_AGENT_IDS, type AgentState, type DesignDocument, type Layer, type ProposalAgentId } from '@thumbdesk/shared';
+import { AGENT_META, PROPOSAL_AGENT_IDS, TEAMS, type AgentState, type DesignDocument, type Layer, type ProposalAgentId } from '@thumbdesk/shared';
 import { ChevronsRight, ImagePlus, Loader2, Play, Send, Users, X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { errorMessage } from '@/lib/api';
@@ -12,6 +12,7 @@ import { failedWork, pendingProposal, unchangedWork } from '@/data/pending-propo
 import { ProposalCard } from '@/components/proposal-card';
 import { StopAgentsButton } from '@/components/stop-agents-button';
 import { useChat } from './useDesignEditor';
+import { priceSuffix, useCreditSummary } from '@/components/use-credits';
 
 const CHIPS = ['Bigger face', 'New wording', 'Make it brighter', 'Swap sides'];
 /** Requests that fit the kind of layer the user has selected; they are sent as being about that layer. */
@@ -112,6 +113,7 @@ export function AiTeamPanel({
   const runAgent = useRunAgent(projectId);
   const runTeam = useRunTeam(projectId);
   const chat = useChat(projectId);
+  const credits = useCreditSummary().data;
   const [message, setMessage] = useState('');
   const [isDrawFormOpen, setIsDrawFormOpen] = useState(false);
 
@@ -153,7 +155,7 @@ export function AiTeamPanel({
         </div>
         <Button size="sm" variant="outline" onClick={() => runTeam.mutate({ team: 'design', optionId })} disabled={!canStart} title={blockReason ?? undefined}>
           {team?.status === 'running' && team.team === 'design' ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Users className="h-3.5 w-3.5" aria-hidden />}
-          Run the whole team
+          Run the whole team{priceSuffix(credits, TEAMS.design)}
         </Button>
       </div>
 
@@ -168,7 +170,7 @@ export function AiTeamPanel({
                 <p className="truncate text-sm">{SHORT[id]}</p>
                 <StatusDot tone={shown.tone} label={shown.label} isPulsing={status === 'working'} className="text-[11px] text-text-2" />
               </div>
-              <Button size="icon-sm" variant="ghost" aria-label={`Run ${AGENT_META[id].label}`} onClick={() => run(id)} disabled={!canStart}>
+              <Button size="icon-sm" variant="ghost" aria-label={`Run ${AGENT_META[id].label}${priceSuffix(credits, [id])}`} title={`Run ${AGENT_META[id].label}${priceSuffix(credits, [id])}`} onClick={() => run(id)} disabled={!canStart}>
                 {status === 'working' ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Play className="h-3.5 w-3.5" aria-hidden />}
               </Button>
             </li>

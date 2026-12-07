@@ -80,6 +80,8 @@ export const users = pgTable(
     /** The last 30-second step a code was accepted for: a code works once. */
     totpLastStep: bigint('totp_last_step', { mode: 'number' }),
     lastLoginAt: ts('last_login_at'),
+    /** The owner set a credit allowance for this member; their runs then also spend from it. */
+    hasCreditLimit: boolean('has_credit_limit').notNull().default(false),
   },
   (t) => [
     uniqueIndex('users_email_unique').on(t.email),
@@ -494,6 +496,15 @@ export const agentRuns = pgTable(
     settingsVersion: integer('settings_version'),
     startedAt: ts('started_at'),
     finishedAt: ts('finished_at'),
+    /** Real cost (docs/09 section 4.4): the model that answered and its tokens, summed over the run. */
+    model: text('model'),
+    inputTokens: integer('input_tokens'),
+    outputTokens: integer('output_tokens'),
+    cacheReadTokens: integer('cache_read_tokens'),
+    /** What the tokens cost DIGINOVATE in millionths of a USD, from the admin's model prices; null when unknown. */
+    costMicroUsd: bigint('cost_micro_usd', { mode: 'number' }),
+    /** Credits charged for the run, as booked in credit_entries; null when it was free. */
+    creditMc: integer('credit_mc'),
   },
   (t) => [
     // One agent at a time per project (docs/02-ai-agents.md section 3).
@@ -645,3 +656,59 @@ export const exports = pgTable('exports', {
   errorMessage: text('error_message'),
 });
 
+
+/**
+ * Credit prices (docs/09 section 4.1), versioned: every hold records the version it used. The
+ * platform admin saves a new version; old ones are kept. Version 0 is the built-in trial table.
+ */
+export const creditPrices = pgTable(
+  'credit_prices',
+  {
+    ...audit,
+    version: integer('version').notNull(),
+    prices: jsonb('prices').$type<Record<string, number>>().notNull(),
+    modelPrices: jsonb('model_prices').$type<Record<string, { inputUsdPerMTok: number; outputUsdPerMTok: number; cacheReadUsdPerMTok: number }>>().notNull().default({}),
+  },
+  (t) => [uniqueIndex('credit_prices_version_unique').on(t.version)],
+);
+
+/**
+ * The credit ledger (docs/09 section 4.2): rows are only added, never changed or removed (a
+ * trigger refuses it), and each row keeps the hash of the organisation's previous row. A
+ * balance is a sum of rows. `wallet` organization is credit bought; member is an allowance the
+ * owner set, spent alongside the organisation's wallet.
+ */
+export const creditEntries = pgTable(
+  'credit_entries',
+  {
+    ...audit,
+    /** Order of the organisation's chain. */
+    seq: bigint('seq', { mode: 'number' }).generatedAlwaysAsIdentity(),
+    organizationId: ownedBy(),
+    wallet: text('wallet', { enum: ['organization', 'member'] }).notNull(),
+    /** The member whose allowance this row moves (wallet member), or who started the run. */
+    memberUserId: uuid('member_user_id').references(() => users.id),
+    actorUserId: uuid('actor_user_id').references(() => users.id),
+    kind: text('kind', { enum: ['grant', 'adjust', 'allocate', 'reclaim', 'hold', 'release', 'spend'] }).notNull(),
+    /** Signed: what the row adds to its wallet. */
+    amountMc: bigint('amount_mc', { mode: 'number' }).notNull(),
+    agentRunId: uuid('agent_run_id').references(() => agentRuns.id),
+    standardAnalysisId: uuid('standard_analysis_id').references(() => standardAnalyses.id),
+    priceKey: text('price_key'),
+    priceVersion: integer('price_version'),
+    /** Bank transfer reference of a grant. */
+    reference: text('reference'),
+    /** Why an adjustment was made. */
+    reason: text('reason'),
+    /** One row per intent: the same key twice books nothing the second time. */
+    idempotencyKey: text('idempotency_key').notNull(),
+    prevHash: text('prev_hash'),
+    hash: text('hash').notNull(),
+  },
+  (t) => [
+    uniqueIndex('credit_entries_org_key_unique').on(t.organizationId, t.idempotencyKey),
+    index('credit_entries_org_seq_idx').on(t.organizationId, t.seq),
+    index('credit_entries_run_idx').on(t.agentRunId),
+    index('credit_entries_analysis_idx').on(t.standardAnalysisId),
+  ],
+);

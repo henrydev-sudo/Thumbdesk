@@ -1,8 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { createMemberRequestSchema, resetPasswordRequestSchema, updateMemberRequestSchema } from '@thumbdesk/shared';
+import { createMemberRequestSchema, resetPasswordRequestSchema, setAllowanceRequestSchema, updateMemberRequestSchema } from '@thumbdesk/shared';
 import { clientInfo, ok, parse } from '../../lib/http.js';
-import { addMember, listTeam, resetMemberPassword, setMemberDisabled } from './team.service.js';
+import { addMember, listTeam, resetMemberPassword, setMemberAllowance, setMemberDisabled } from './team.service.js';
 
 const idParams = z.object({ id: z.string().uuid() });
 
@@ -25,5 +25,11 @@ export async function teamRoutes(app: FastifyInstance): Promise<void> {
     const { id } = parse(idParams, request.params);
     const body = parse(resetPasswordRequestSchema, request.body ?? {});
     return ok(await resetMemberPassword(id, body.resetTotp, clientInfo(request)));
+  });
+
+  app.put('/team/members/:id/allowance', async (request) => {
+    const { id } = parse(idParams, request.params);
+    const body = parse(setAllowanceRequestSchema, request.body);
+    return ok(await setMemberAllowance(id, body));
   });
 }

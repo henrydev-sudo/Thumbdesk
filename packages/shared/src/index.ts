@@ -4,6 +4,7 @@ export * from './schemas/api.js';
 export * from './schemas/ai-gateway.js';
 export * from './schemas/agent-settings.js';
 export * from './schemas/accounts.js';
+export * from './schemas/credits.js';
 export * from './lib/provenance.js';
 export * from './lib/psd-plan.js';
 export * from './lib/ids.js';

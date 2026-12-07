@@ -8,6 +8,7 @@ import { Card } from '@/components/ui/card';
 import { Banner, ErrorState, SkeletonRows } from '@/components/ui/feedback';
 import { StatusDot } from '@/components/ui/status';
 import { useDecideCriteria, useDecideTemplate, useStandardAnalysis, useStartAnalysis } from '@/data/use-standards';
+import { usePriceSuffix } from '@/components/use-credits';
 
 function ProposedCriteria({ standard, analysis }: { standard: Standard; analysis: StandardAnalysis }) {
   const decide = useDecideCriteria();
@@ -151,6 +152,7 @@ function ProposedTemplate({ template, sourceLabel, isFull }: { template: Standar
 export function AnalysisCard({ standard, isFull }: { standard: Standard; isFull: boolean }) {
   const analysis = useStandardAnalysis(standard.id);
   const start = useStartAnalysis(standard.id);
+  const price = usePriceSuffix(['standard_analysis']);
   const a = analysis.data ?? null;
   const count = standard.references.length;
   const isRunning = a?.status === 'running' || start.isPending;
@@ -161,7 +163,7 @@ export function AnalysisCard({ standard, isFull }: { standard: Standard; isFull:
   const run = (
     <Button size="sm" variant="outline" className="shrink-0" onClick={() => start.mutate()} disabled={isRunning || count === 0 || standard.isDeleted} title={count === 0 ? 'Thêm một thumbnail chuẩn trước' : undefined}>
       <Sparkles className={cn('h-3.5 w-3.5', isRunning && 'animate-pulse')} aria-hidden />
-      {isRunning ? 'Research agent is reading…' : a ? 'Analyze again' : reading === 0 ? 'Analyze with AI' : `Analyze ${reading} ${reading === 1 ? 'thumbnail' : 'thumbnails'} with AI`}
+      {isRunning ? 'Research agent is reading…' : `${a ? 'Analyze again' : reading === 0 ? 'Analyze with AI' : `Analyze ${reading} ${reading === 1 ? 'thumbnail' : 'thumbnails'} with AI`}${price}`}
     </Button>
   );
 

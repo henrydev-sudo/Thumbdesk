@@ -4,9 +4,11 @@ import { AppError, notFound } from '../../lib/app-error.js';
 import { currentOrganizationId, requireRole } from '../../lib/request-context.js';
 import { appendAccountEvent, revokeUserSessions, updateUser } from '../auth/auth.queries.js';
 import { createAccount, issueTemporaryPassword, TEMP_PASSWORD_TTL_MS, type ClientInfo } from '../auth/auth.service.js';
+import { setAllowance } from '../credits/credits.service.js';
+import { memberBalances } from '../credits/credits.queries.js';
 import { findTeamUser, findTeamUsers, type TeamUserRow } from './team.queries.js';
 
-function toMember(row: TeamUserRow, youId: string): TeamMember {
+function toMember(row: TeamUserRow, youId: string, allowances: Map<string, number>): TeamMember {
   return {
     id: row.id,
     name: row.name,
@@ -19,7 +21,13 @@ function toMember(row: TeamUserRow, youId: string): TeamMember {
     lastLoginAt: row.lastLoginAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     isYou: row.id === youId,
+    hasCreditLimit: row.hasCreditLimit,
+    allowanceMc: row.hasCreditLimit ? (allowances.get(row.id) ?? 0) : null,
   };
+}
+
+async function allowancesOf(): Promise<Map<string, number>> {
+  return memberBalances(db, currentOrganizationId());
 }
 
 function issued(userId: string, email: string, temporaryPassword: string): TemporaryPassword {
@@ -40,7 +48,8 @@ async function staffMember(id: string, youId: string): Promise<TeamUserRow> {
 
 export async function listTeam(): Promise<TeamMember[]> {
   const { userId } = requireRole('org_owner');
-  return (await findTeamUsers(db)).map((r) => toMember(r, userId));
+  const [rows, allowances] = await Promise.all([findTeamUsers(db), allowancesOf()]);
+  return rows.map((r) => toMember(r, userId, allowances));
 }
 
 export async function addMember(input: { name: string; email: string }, client: ClientInfo): Promise<{ member: TeamMember; password: TemporaryPassword }> {
@@ -48,7 +57,7 @@ export async function addMember(input: { name: string; email: string }, client: 
   const made = await createAccount({ name: input.name, email: input.email, role: 'member', organizationId: currentOrganizationId() }, userId, client);
   const row = await findTeamUser(db, made.account.id);
   if (!row) throw new AppError('INTERNAL', 'The new member could not be read back');
-  return { member: toMember(row, userId), password: issued(row.id, input.email, made.temporaryPassword) };
+  return { member: toMember(row, userId, new Map()), password: issued(row.id, input.email, made.temporaryPassword) };
 }
 
 /** Locking ends every session of the member at once; unlocking lets them sign in again. */
@@ -62,7 +71,17 @@ export async function setMemberDisabled(id: string, isDisabled: boolean, client:
   }
   const updated = await findTeamUser(db, id);
   if (!updated) throw notFound('Member');
-  return toMember(updated, userId);
+  return toMember(updated, userId, await allowancesOf());
+}
+
+/** A member's credit allowance: no limit, or the balance the owner sets (docs/09 section 4.2). */
+export async function setMemberAllowance(id: string, limit: { hasLimit: false } | { hasLimit: true; balanceMc: number }): Promise<TeamMember> {
+  const { userId } = requireRole('org_owner');
+  await staffMember(id, userId);
+  await setAllowance(id, limit);
+  const updated = await findTeamUser(db, id);
+  if (!updated) throw notFound('Member');
+  return toMember(updated, userId, await allowancesOf());
 }
 
 export async function resetMemberPassword(id: string, resetTotp: boolean, client: ClientInfo): Promise<TemporaryPassword> {

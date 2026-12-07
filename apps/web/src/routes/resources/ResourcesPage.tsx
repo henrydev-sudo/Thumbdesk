@@ -6,6 +6,7 @@ import { navigate, screenPath } from '@/lib/router';
 import { latestRun, useAgentState, useRunAgent, useRunTeam } from '@/data/use-agent-state';
 import { AgentCard, agentStatus } from '@/components/agent-card';
 import { LessonsPanel } from '@/components/lessons-panel';
+import { usePriceSuffix } from '@/components/use-credits';
 import { Button } from '@/components/ui/button';
 import { Banner, SkeletonRows } from '@/components/ui/feedback';
 import { Dot } from '@/components/ui/status';
@@ -24,6 +25,7 @@ export function ResourcesPage({ bundle }: { bundle: ProjectBundle }) {
   const runAgent = useRunAgent(projectId);
   const runTeam = useRunTeam(projectId);
   const update = useUpdateProject(projectId);
+  const createPrice = usePriceSuffix(TEAMS.create);
 
   const state = agentState.data;
   const isBusy = agentState.isWorking || runAgent.isPending || runTeam.isPending;
@@ -73,7 +75,7 @@ export function ResourcesPage({ bundle }: { bundle: ProjectBundle }) {
   ) : (
     <Button variant="primary" size="lg" onClick={() => void createWithAi()} disabled={Boolean(missing)} title={missing ?? undefined}>
       <Sparkles className="h-4 w-4" aria-hidden />
-      Create with AI
+      Create with AI{createPrice}
     </Button>
   );
 

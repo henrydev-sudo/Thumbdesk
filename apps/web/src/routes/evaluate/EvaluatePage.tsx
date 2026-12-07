@@ -28,6 +28,7 @@ import { useApprove, useScore } from './useEvaluate';
 import { useEvaluations } from '@/data/use-evaluations';
 import { useReferenceColors, useThumbnailFacts } from './use-thumbnail-facts';
 import { YoutubePlacements, type FeedReference } from './youtube-placements';
+import { priceOf, priceSuffix, useCreditSummary } from '@/components/use-credits';
 
 const TEAM: AgentId[] = ['critic', 'text', 'color', 'research', 'test'];
 
@@ -43,6 +44,7 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
   const runAgent = useRunAgent(projectId);
   const runTeam = useRunTeam(projectId);
   const select = useSelectOption(projectId);
+  const credits = useCreditSummary();
   const autoScored = useRef(new Set<string>());
   const [tab, setTab] = useState<Tab>('criteria');
   /** The user saw the missing must-haves and approves anyway; reset when the score changes. */
@@ -82,13 +84,15 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
 
   // Score the open option once when it has no score for its current version. The other options
   // wait for their "Score" button: with a real critic every score is a slow model call.
+  // When scoring costs credits it waits for the Score button, which shows the price.
+  const isScoreCharged = priceOf(credits.data, ['critic']) > 0;
   useEffect(() => {
-    if (!option || !evaluations.data || isBusy || pending) return;
+    if (!option || !evaluations.data || isBusy || pending || credits.isPending || isScoreCharged) return;
     const key = `${option.id}:${option.documentVersion}`;
     if (evaluations.data.find((e) => e.optionId === option.id)?.isCurrent || autoScored.current.has(key)) return;
     autoScored.current.add(key);
     score.mutate(option.id);
-  }, [option, evaluations.data, isBusy, pending, score]);
+  }, [option, evaluations.data, isBusy, pending, score, credits.isPending, isScoreCharged]);
 
   if (!option) {
     return (
@@ -167,7 +171,7 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
           </Button>
           <Button variant="outline" onClick={() => runTeam.mutate({ team: 'fix', optionId: option.id })} disabled={!canAct || fixable.length === 0}>
             <Wand2 className="h-4 w-4" aria-hidden />
-            Fix everything with AI
+            Fix everything with AI{priceSuffix(credits.data, fixable.flatMap((c) => (c.fixAgent ? [c.fixAgent] : [])))}
           </Button>
           {primary}
         </div>
@@ -219,6 +223,7 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
               <Button size="sm" variant="outline" onClick={() => score.mutate(option.id)} disabled={!canAct}>
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden />
                 {evaluation ? 'Score again' : 'Score'}
+                {priceSuffix(credits.data, ['critic'])}
               </Button>
             )}
           </div>

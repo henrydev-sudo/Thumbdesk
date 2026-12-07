@@ -10,6 +10,7 @@ import { Button } from './ui/button';
 import { Banner, ErrorState, SkeletonRows } from './ui/feedback';
 import { Input, Segmented } from './ui/field';
 import { Dot, StatusDot } from './ui/status';
+import { usePriceSuffix } from './use-credits';
 
 const SCOPE_LABEL: Record<LessonScope, string> = { channel: 'Channel', topic: 'Topic' };
 const agentName = (id: LessonAgentId | null) => (id ? AGENT_META[id].label : 'All design agents');
@@ -86,6 +87,7 @@ function AddLesson({ projectId, scopes }: { projectId: string; scopes: Array<{ s
  * `withCoach` adds the coach's status and its Run button (the Export screen).
  */
 export function LessonsPanel({ projectId, state, isBusy, withCoach, className }: { projectId: string; state: AgentState | undefined; isBusy: boolean; withCoach?: boolean; className?: string }) {
+  const coachPrice = usePriceSuffix(['coach']);
   const lessons = useProjectLessons(projectId);
   const decide = useDecideLesson(projectId);
   const retire = useRetireLesson(projectId);
@@ -113,6 +115,7 @@ export function LessonsPanel({ projectId, state, isBusy, withCoach, className }:
           <Button size="sm" variant="outline" onClick={() => runAgent.mutate({ agentId: 'coach' })} disabled={isBusy || runAgent.isPending} title="Coach agent đọc lại hồ sơ của thumbnail này">
             <GraduationCap className="h-3.5 w-3.5" aria-hidden />
             {coach ? 'Learn again' : 'Learn from this thumbnail'}
+            {coachPrice}
           </Button>
         )}
       </header>

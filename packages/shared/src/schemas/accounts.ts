@@ -128,6 +128,10 @@ export const teamMemberSchema = z.object({
   lastLoginAt: z.string().nullable(),
   createdAt: z.string(),
   isYou: z.boolean(),
+  /** The owner set this member a credit allowance; without one the member spends from the organisation. */
+  hasCreditLimit: z.boolean(),
+  /** What is left of the allowance, in millicredits; null without a limit. */
+  allowanceMc: z.number().int().nullable(),
 });
 export type TeamMember = z.infer<typeof teamMemberSchema>;
 
@@ -165,6 +169,8 @@ export const organizationSummarySchema = z.object({
     .nullable(),
   memberCount: z.number().int(),
   lastActiveAt: z.string().nullable(),
+  /** The organisation's credit wallet, in millicredits. */
+  balanceMc: z.number().int(),
 });
 export type OrganizationSummary = z.infer<typeof organizationSummarySchema>;
 

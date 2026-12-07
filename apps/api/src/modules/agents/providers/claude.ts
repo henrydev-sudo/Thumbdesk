@@ -2,6 +2,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { AgentFailure } from '../agent-types.js';
 import type { TextProvider, TextRequest } from './text-provider.js';
+import { recordModelUsage } from '../usage-meter.js';
 
 /** Turns SDK errors into messages the user can act on (Vietnamese, docs/02 §3). */
 function failureFor(error: unknown): Error {
@@ -36,6 +37,13 @@ export function createClaudeProvider(options: { model: string; client?: Anthropi
           system: request.system,
           messages: [{ role: 'user', content }],
           output_config: { effort: request.effort ?? 'medium', format: betaZodOutputFormat(request.schema) },
+        });
+        // Counted before any check: a refused or cut answer was still paid for.
+        recordModelUsage({
+          model: response.model,
+          inputTokens: response.usage.input_tokens,
+          outputTokens: response.usage.output_tokens,
+          cacheReadTokens: response.usage.cache_read_input_tokens ?? 0,
         });
         if (response.stop_reason === 'refusal') {
           throw new AgentFailure('Claude từ chối yêu cầu này. Đổi mô tả hoặc ảnh rồi chạy lại.');

@@ -1,12 +1,14 @@
-import { uuidv7, type CreateOrganizationRequest, type CreateOrganizationResult, type OrganizationSummary, type TemporaryPassword } from '@thumbdesk/shared';
+import { uuidv7, type CreateOrganizationRequest, type GrantCreditsRequest, type CreateOrganizationResult, type OrganizationSummary, type TemporaryPassword } from '@thumbdesk/shared';
 import { db } from '../../db/client.js';
 import { AppError, notFound } from '../../lib/app-error.js';
 import { requireRole } from '../../lib/request-context.js';
 import { appendAccountEvent, findUserByEmail } from '../auth/auth.queries.js';
 import { createAccount, issueTemporaryPassword, TEMP_PASSWORD_TTL_MS, type ClientInfo } from '../auth/auth.service.js';
+import { grantCredits } from '../credits/credits.service.js';
+import { organizationBalances } from '../credits/credits.queries.js';
 import { findOrganization, findOrganizations, findOrganizationUsers, insertOrganization, updateOrganization, type OrganizationRow, type OrgUserRow } from './admin.queries.js';
 
-function summarise(org: OrganizationRow, people: OrgUserRow[]): OrganizationSummary {
+function summarise(org: OrganizationRow, people: OrgUserRow[], balances: Map<string, number>): OrganizationSummary {
   const own = people.filter((p) => p.organizationId === org.id);
   const owner = own.find((p) => p.role === 'org_owner') ?? null;
   const lastLogins = own.map((p) => p.lastLoginAt?.getTime() ?? 0).filter((t) => t > 0);
@@ -21,19 +23,21 @@ function summarise(org: OrganizationRow, people: OrgUserRow[]): OrganizationSumm
       : null,
     memberCount: own.length,
     lastActiveAt: lastLogins.length ? new Date(Math.max(...lastLogins)).toISOString() : null,
+    balanceMc: balances.get(org.id) ?? 0,
   };
 }
 
 async function summaryOf(id: string): Promise<OrganizationSummary> {
   const org = await findOrganization(db, id);
   if (!org) throw notFound('Organisation');
-  return summarise(org, await findOrganizationUsers(db, id));
+  const [people, balances] = await Promise.all([findOrganizationUsers(db, id), organizationBalances(db)]);
+  return summarise(org, people, balances);
 }
 
 export async function listOrganizations(): Promise<OrganizationSummary[]> {
   requireRole('platform_admin');
-  const [orgs, people] = await Promise.all([findOrganizations(db), findOrganizationUsers(db)]);
-  return orgs.map((o) => summarise(o, people));
+  const [orgs, people, balances] = await Promise.all([findOrganizations(db), findOrganizationUsers(db), organizationBalances(db)]);
+  return orgs.map((o) => summarise(o, people, balances));
 }
 
 /** A new customer: the organisation and its owner, who signs in with a temporary password. */
@@ -69,4 +73,12 @@ export async function resetOwnerPassword(organizationId: string, resetTotp: bool
   if (!owner?.email) throw notFound('Owner');
   const password = await issueTemporaryPassword(owner.id, userId, { resetTotp }, client);
   return { userId: owner.id, email: owner.email, temporaryPassword: password, expiresAt: new Date(Date.now() + TEMP_PASSWORD_TTL_MS).toISOString() };
+}
+
+/** Credits bought by bank transfer, or a correction with its reason (docs/09 section 4.2). */
+export async function addOrganizationCredits(organizationId: string, request: GrantCreditsRequest): Promise<OrganizationSummary> {
+  requireRole('platform_admin');
+  if (!(await findOrganization(db, organizationId))) throw notFound('Organisation');
+  await grantCredits(organizationId, request);
+  return summaryOf(organizationId);
 }

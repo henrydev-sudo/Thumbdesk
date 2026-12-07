@@ -6,6 +6,7 @@ import { AgentFailure } from '../agents/agent-types.js';
 import { resolveAgent } from '../agents/registry.js';
 import { runScope } from '../agents/run-scope.js';
 import { analyzeStandardThumbnails, type AnalysisPicture } from '../agents/research/analyze-standard.js';
+import { holdFor, settle } from '../credits/credits.service.js';
 import { readFileBytes } from '../files/files.service.js';
 import {
   countTemplates,
@@ -87,7 +88,7 @@ export async function startAnalysis(standardId: string, userId: string): Promise
     const references = pickPictures(await findReferences(tx, standardId));
     if (references.length === 0) throw new AppError('VALIDATION_FAILED', 'Chủ đề chưa có thumbnail chuẩn nào. Bạn thêm ít nhất một ảnh rồi chạy lại.');
     const version = await requireLatestVersion(tx, standardId);
-    return insertAnalysis(tx, {
+    const inserted = await insertAnalysis(tx, {
       id: uuidv7(),
       standardId,
       basedOnVersionId: version.id,
@@ -95,6 +96,9 @@ export async function startAnalysis(standardId: string, userId: string): Promise
       isSimulated: !resolveAgent('research').isReal,
       updatedBy: userId,
     });
+    // Without credits the analysis is never created (docs/09 section 4.3). Simulated ones are free.
+    if (!inserted.isSimulated) await holdFor(tx, { standardAnalysisId: inserted.id }, 'standard_analysis', userId);
+    return inserted;
   });
   void runAnalysis(row.id).catch((error: unknown) => console.error(`standard analysis ${row.id} crashed`, error));
   return toDto(db, row);
@@ -150,12 +154,16 @@ async function runAnalysis(analysisId: string): Promise<void> {
           updatedBy: 'system',
         });
       }
+      await settle(tx, { standardAnalysisId: analysisId }, true);
       await updateAnalysis(tx, analysisId, { status: 'done', summary: proposal.summary, criteria: proposal.criteria, removedCriteria: proposal.removedCriteria, finishedAt: new Date(), updatedBy: 'system' });
     });
   } catch (error) {
     if (!(error instanceof AgentFailure)) console.error(`standard analysis ${analysisId} failed`, error);
     const message = error instanceof AgentFailure ? error.message : 'Research agent gặp lỗi không mong muốn. Bạn thử chạy lại.';
-    await updateAnalysis(db, analysisId, { status: 'failed', errorMessage: message, finishedAt: new Date(), updatedBy: 'system' });
+    await db.transaction(async (tx) => {
+      await settle(tx, { standardAnalysisId: analysisId }, false);
+      await updateAnalysis(tx, analysisId, { status: 'failed', errorMessage: message, finishedAt: new Date(), updatedBy: 'system' });
+    });
   }
 }
 

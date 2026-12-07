@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Banner, ProgressBar, SkeletonRows } from '@/components/ui/feedback';
 import { StatusDot } from '@/components/ui/status';
+import { usePriceSuffix } from '@/components/use-credits';
 
 /** The topic's wording for one criterion, shown on request under the critic's reason. */
 function CriterionStandard({ rule }: { rule: RubricCriterion }) {
@@ -74,6 +75,7 @@ function Gap({ yours, against }: { yours: number; against: number | undefined })
 function CriterionRow({ c, rule, onFix, canFix, isFixing, stats }: { c: CriterionResult; rule: RubricCriterion | undefined; onFix: () => void; canFix: boolean; isFixing: boolean; stats: RefStats | undefined }) {
   const ratio = c.max === 0 ? 0 : c.score / c.max;
   const isGood = isCriterionGood(c);
+  const fixPrice = usePriceSuffix(c.fixAgent ? [c.fixAgent] : []);
   return (
     <li className="py-2.5">
       <div className={GRID}>
@@ -94,7 +96,7 @@ function CriterionRow({ c, rule, onFix, canFix, isFixing, stats }: { c: Criterio
         {c.fixAgent && c.score < c.max && (
           <Button size="sm" variant="outline" onClick={onFix} disabled={!canFix}>
             {isFixing ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Wand2 className="h-3.5 w-3.5" aria-hidden />}
-            {isFixing ? 'Working' : 'Fix with AI'}
+            {isFixing ? 'Working' : `Fix with AI${fixPrice}`}
           </Button>
         )}
       </div>

@@ -16,7 +16,7 @@ import {
   type TeamId,
   type TeamRun,
 } from '@thumbdesk/shared';
-import { isActiveAgentId, isCriterionGood, uuidv7 } from '@thumbdesk/shared';
+import { isActiveAgentId, isCriterionGood, priceKeyOf, uuidv7 } from '@thumbdesk/shared';
 import { db, type DbOrTx } from '../../db/client.js';
 import { briefStateOf } from '../../lib/brief-request.js';
 import { storage } from '../../deps.js';
@@ -53,6 +53,8 @@ import { handlerFor } from './registry.js';
 import { runScope } from './run-scope.js';
 import { currentSettings } from './settings-cache.js';
 import { cancelBridgeRequests } from '../ai-gateway/ai-gateway.service.js';
+import { holdFor, recordRunCost, requireSpendable, settle } from '../credits/credits.service.js';
+import { takeRunUsage } from './usage-meter.js';
 
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 const BUSY_MESSAGE = 'Một agent khác đang chạy. Chờ agent đó xong rồi thử lại.';
@@ -157,7 +159,7 @@ async function executeRun(runId: string, userId: string, document?: DesignDocume
       if (preparedVersion !== undefined && ctx.option?.documentVersion !== preparedVersion) {
         throw new AgentFailure('Thiết kế đã đổi trong lúc agent làm việc. Chạy lại agent.');
       }
-      const outcome = await handler.run(input, ctx, prepared);
+      const outcome = await runScope.run({ projectId: run.projectId, runId, agentId: isActiveAgentId(run.agentId) ? run.agentId : undefined }, () => handler.run(input, ctx, prepared));
       handler.outputSchema.parse(outcome.output);
       let proposal: Proposal | null = null;
       if (outcome.proposal) {
@@ -183,6 +185,9 @@ async function executeRun(runId: string, userId: string, document?: DesignDocume
           summary: outcome.event.summary,
         });
       }
+      // The credits held at the start are spent in the same transaction that finishes the run.
+      const chargedMc = await settle(tx, { agentRunId: runId }, true);
+      await recordRunCost(tx, runId, takeRunUsage(runId), chargedMc);
       return updateAgentRun(tx, runId, {
         status: 'done',
         output: outcome.output ?? null,
@@ -201,7 +206,12 @@ async function executeRun(runId: string, userId: string, document?: DesignDocume
           ? 'Đề xuất của agent không áp được vào thiết kế. Chạy lại agent.'
           : 'Agent gặp lỗi không mong muốn. Thử chạy lại.';
     if (!(error instanceof AgentFailure)) console.error(`agent run ${runId} failed`, error);
-    return updateAgentRun(db, runId, { status: 'failed', errorMessage: message, finishedAt: new Date(), updatedBy: 'system' });
+    return db.transaction(async (tx) => {
+      // A failed or stopped run costs nothing: its hold goes back. The tokens are still recorded.
+      await settle(tx, { agentRunId: runId }, false);
+      await recordRunCost(tx, runId, takeRunUsage(runId), null);
+      return updateAgentRun(tx, runId, { status: 'failed', errorMessage: message, finishedAt: new Date(), updatedBy: 'system' });
+    });
   } finally {
     stopRequested.delete(runId);
   }
@@ -233,7 +243,9 @@ async function insertRunningRun(input: {
   userId: string;
 }): Promise<AgentRunRow> {
   try {
-    return await insertAgentRun(db, {
+    // The run and the hold on its price are one transaction: without credits the run never exists.
+    return await db.transaction(async (tx) => {
+      const run = await insertAgentRun(tx, {
       id: uuidv7(),
       projectId: input.projectId,
       agentId: input.agentId,
@@ -244,6 +256,9 @@ async function insertRunningRun(input: {
       settingsVersion: isActiveAgentId(input.agentId) ? currentSettings(input.agentId).version : null,
       startedAt: new Date(),
       updatedBy: input.userId,
+      });
+      await holdFor(tx, { agentRunId: run.id }, priceKeyOf(input.agentId), input.userId);
+      return run;
     });
   } catch (error) {
     if (isUniqueViolation(error)) throw new AppError('AGENT_BUSY', BUSY_MESSAGE);
@@ -295,6 +310,8 @@ export async function startAgentRun(input: {
   }
   const target = { projectId: input.projectId, agentId: input.agentId, optionId, input: runInput, teamRunId: null, userId: input.userId };
   if (await isBriefOutOfDate(input.projectId, input.agentId)) {
+    // Both runs must be covered before the brief starts, so the asked agent is not refused after it.
+    await requireSpendable(['brief', input.agentId], input.userId);
     const briefRun = await insertRunningRun({ projectId: input.projectId, agentId: 'brief', optionId: null, input: { reason: 'request_changed' }, teamRunId: null, userId: input.userId });
     waitingForBrief.set(input.projectId, input.agentId);
     void (async () => {
@@ -343,7 +360,15 @@ async function executeTeam(teamRunId: string, steps: TeamStep[], optionId: strin
   const runIds: string[] = [];
   for (const step of steps) {
     await updateTeamRun(db, teamRunId, { currentAgentId: step.agentId, updatedBy: 'system' });
-    const run = await insertRunningRun({ projectId: team.projectId, agentId: step.agentId, optionId, input: step.input, teamRunId, userId });
+    let run: AgentRunRow;
+    try {
+      run = await insertRunningRun({ projectId: team.projectId, agentId: step.agentId, optionId, input: step.input, teamRunId, userId });
+    } catch (error) {
+      // Credits spent elsewhere since the team started: the team ends with the reason.
+      if (!(error instanceof AppError && error.code === 'CREDITS_EXHAUSTED')) throw error;
+      await updateTeamRun(db, teamRunId, { status: 'failed', currentAgentId: null, errorMessage: error.message, finishedAt: new Date(), updatedBy: 'system' });
+      return;
+    }
     runIds.push(run.id);
     await updateTeamRun(db, teamRunId, { runIds: [...runIds], updatedBy: 'system' });
     const result = await executeRun(run.id, userId, document);
@@ -392,7 +417,8 @@ export async function startCoachIfIdle(projectId: string, userId: string): Promi
   try {
     await startAgentRun({ projectId, agentId: 'coach', userId });
   } catch (error) {
-    if (!(error instanceof AppError && error.code === 'AGENT_BUSY')) throw error;
+    // A busy project, or one without credits, is left alone: the coach is not needed for the export.
+    if (!(error instanceof AppError && (error.code === 'AGENT_BUSY' || error.code === 'CREDITS_EXHAUSTED'))) throw error;
   }
 }
 
@@ -454,6 +480,8 @@ export async function startTeamRun(input: { projectId: string; team: TeamId; opt
     // The design and fix teams read the brief; one written for an older request is written again first.
     if (briefStateOf(project) === 'stale' && project.description.trim()) steps = [{ agentId: 'brief', input: { reason: 'request_changed' } }, ...steps];
   }
+  // The whole team must be covered before its first agent starts (docs/09 section 4.3).
+  await requireSpendable(steps.map((s) => s.agentId), input.userId);
   const team = await insertRunningTeam(input.projectId, input.team, optionId, input.userId);
   if (input.team === 'create') {
     const images = await listSourceImages(db, input.projectId);
@@ -490,7 +518,8 @@ async function rescoreAfterFix(projectId: string, optionId: string, userId: stri
   try {
     await startAgentRun({ projectId, agentId: 'critic', optionId, input: { mode: 'score' }, userId });
   } catch (error) {
-    if (!(error instanceof AppError && error.code === 'AGENT_BUSY')) throw error;
+    // The kept change stands; without credits the user scores it later with the Score button.
+    if (!(error instanceof AppError && (error.code === 'AGENT_BUSY' || error.code === 'CREDITS_EXHAUSTED'))) throw error;
   }
 }
 

@@ -1,10 +1,13 @@
-import { DEFAULT_CHANNEL_IDENTITY, TEXT_FONTS, type Channel, type ChannelIdentity, type ProjectBundle } from '@thumbdesk/shared';
+import { DEFAULT_CHANNEL_IDENTITY, fontFamilySchema, fontLabel, type Channel, type ChannelIdentity, type ProjectBundle } from '@thumbdesk/shared';
 import { Pencil, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { errorMessage } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Checkbox, Input, Label, Segmented } from '@/components/ui/field';
 import { StatusDot } from '@/components/ui/status';
+import { FontSelect, useFontCss } from '@/components/font-select';
+import { useOrgFonts } from '@/data/use-org-fonts';
+import { OrgFontsSection } from './org-fonts-section';
 import { useChannels, useCreateChannel, useUpdateChannel, useUpdateProject } from './useResources';
 
 const SELECT = 'h-8 w-full rounded border border-border-strong bg-surface-2 px-2 text-sm';
@@ -12,11 +15,12 @@ const SELECT = 'h-8 w-full rounded border border-border-strong bg-surface-2 px-2
 /** Sample words in the identity's text style, on the neutral grey designs are judged on. */
 function IdentitySample({ identity, className }: { identity: ChannelIdentity; className?: string }) {
   const words = identity.textCase === 'upper' ? 'CHỮ MẪU' : 'Chữ mẫu';
+  const font = useFontCss(identity.fontFamily);
   return (
     <div className={className} style={{ background: '#222222' }}>
       <span
         style={{
-          fontFamily: `"${identity.fontFamily}", sans-serif`,
+          fontFamily: font,
           color: identity.textFill,
           WebkitTextStroke: `3px ${identity.textStroke}`,
           paintOrder: 'stroke fill',
@@ -48,11 +52,12 @@ function styleOfOpenDesign(bundle: ProjectBundle): Pick<ChannelIdentity, 'fontFa
   const option = bundle.options.find((o) => o.id === bundle.project.selectedOptionId) ?? bundle.options[0];
   const text = option?.document.layers.find((l) => l.kind === 'text');
   if (!text || text.kind !== 'text') return null;
-  const font = TEXT_FONTS.find((f) => f === text.fontFamily);
+  // A bundled font or the organisation's upload (docs/12 #3).
+  const font = fontFamilySchema.safeParse(text.fontFamily);
   const hex = /^#[0-9a-fA-F]{6}$/;
-  if (!font || !hex.test(text.fill)) return null;
+  if (!font.success || !hex.test(text.fill)) return null;
   return {
-    fontFamily: font,
+    fontFamily: font.data,
     textFill: text.fill.toUpperCase(),
     textStroke: text.strokeColor && hex.test(text.strokeColor) ? text.strokeColor.toUpperCase() : '#000000',
     textCase: text.text === text.text.toLocaleUpperCase('vi') ? 'upper' : 'as_typed',
@@ -74,13 +79,15 @@ function IdentityFields({ value, onChange, bundle }: { value: ChannelIdentity; o
       <div className="grid grid-cols-4 gap-3">
         <div>
           <Label htmlFor="identity-font">Font</Label>
-          <select id="identity-font" className={SELECT} value={value.fontFamily} onChange={(e) => onChange({ ...value, fontFamily: e.target.value as ChannelIdentity['fontFamily'] })}>
-            {TEXT_FONTS.map((f) => (
-              <option key={f} value={f}>
-                {f}
-              </option>
-            ))}
-          </select>
+          <FontSelect
+            id="identity-font"
+            className="h-8 text-sm"
+            value={value.fontFamily}
+            onChange={(next) => {
+              const font = fontFamilySchema.safeParse(next);
+              if (font.success) onChange({ ...value, fontFamily: font.data });
+            }}
+          />
         </div>
         <ColorField id="identity-fill" label="Text colour" value={value.textFill} onChange={(textFill) => onChange({ ...value, textFill })} />
         <ColorField id="identity-stroke" label="Outline" value={value.textStroke} onChange={(textStroke) => onChange({ ...value, textStroke })} />
@@ -174,6 +181,7 @@ function ChannelForm({ bundle, channel, onDone }: { bundle: ProjectBundle; chann
         description="Lưu thì mọi thumbnail sau của kênh tự dùng đúng font, màu và số chữ này. Không lưu thì AI tự chọn cho từng thumbnail."
       />
       {form.isSaving && <IdentityFields bundle={bundle} value={form.identity} onChange={(next) => setForm({ ...form, identity: next })} />}
+      {channel && <OrgFontsSection />}
       {error && <p className="text-xs text-danger">{errorMessage(error)}</p>}
       <div className="flex items-center gap-2">
         <Button type="submit" size="sm" variant="outline" disabled={!name || isPending}>
@@ -199,6 +207,7 @@ export function ChannelPanel({ bundle }: { bundle: ProjectBundle }) {
   // The open project's channel is always offered, even when the list has not loaded.
   const list = [...(channels.data ?? []).filter((c) => c.id !== current.id), current].sort((a, b) => a.name.localeCompare(b.name));
   const identity = current.identity;
+  const orgFonts = useOrgFonts().data ?? [];
 
   if (mode !== 'view') {
     return (
@@ -239,7 +248,7 @@ export function ChannelPanel({ bundle }: { bundle: ProjectBundle }) {
           <div className="min-w-0 flex-1 text-xs">
             <StatusDot tone="success" label="Design identity saved" />
             <p className="mt-0.5 text-text-2">
-              {identity.fontFamily} · tối đa <span className="num">{identity.maxWords}</span> chữ · {identity.textCase === 'upper' ? 'viết hoa' : 'giữ như bạn gõ'}
+              {fontLabel(identity.fontFamily, orgFonts)} · tối đa <span className="num">{identity.maxWords}</span> chữ · {identity.textCase === 'upper' ? 'viết hoa' : 'giữ như bạn gõ'}
             </p>
             {identity.notes && <p className="mt-0.5 line-clamp-2 text-text-3">{identity.notes}</p>}
           </div>

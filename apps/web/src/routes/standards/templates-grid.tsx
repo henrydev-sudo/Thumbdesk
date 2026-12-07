@@ -1,9 +1,10 @@
-import { MAX_TEMPLATES_PER_STANDARD, TEMPLATE_GUIDE_PARTS, TEMPLATE_STARTERS, TEMPLATE_STARTER_KEYS, TEXT_FONTS, mirrorLayout, type Standard, type StandardTemplate, type TemplateGuide, type TemplateLayout } from '@thumbdesk/shared';
+import { MAX_TEMPLATES_PER_STANDARD, TEMPLATE_GUIDE_PARTS, TEMPLATE_STARTERS, TEMPLATE_STARTER_KEYS, fontFamilySchema, mirrorLayout, type Standard, type StandardTemplate, type TemplateGuide, type TemplateLayout } from '@thumbdesk/shared';
 import { FlipHorizontal2, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { errorMessage } from '@/lib/api';
 import { TemplateGuideLines, TemplatePreview } from '@/components/template-preview';
 import { Button } from '@/components/ui/button';
+import { FontSelect } from '@/components/font-select';
 import { Card } from '@/components/ui/card';
 import { Banner, EmptyState } from '@/components/ui/feedback';
 import { Input, Label, Segmented } from '@/components/ui/field';
@@ -12,7 +13,6 @@ import { useAddTemplate, useRemoveTemplate, useUpdateTemplate } from '@/data/use
 
 type TextStyle = NonNullable<TemplateLayout['textStyle']>;
 const OWN_STYLE: TextStyle = { fontFamily: 'Anton', fill: '#FFFFFF', strokeColor: '#000000' };
-const SELECT = 'h-8 w-full rounded border border-border-strong bg-surface-2 px-2 text-sm';
 const NO_GUIDE: TemplateGuide = { text: '', character: '', prop: '', background: '' };
 const GUIDE_HINT: Record<keyof TemplateGuide, string> = {
   text: 'Ví dụ: 2 đến 3 chữ in hoa, nói kết quả',
@@ -105,13 +105,15 @@ function TemplateForm({ template, onDone }: { template: StandardTemplate; onDone
         <div className="grid grid-cols-3 gap-2">
           <label className="block">
             <span className="mb-1 block text-xs font-medium text-text-2">Font</span>
-            <select className={SELECT} value={style.fontFamily} onChange={(e) => setStyle({ ...style, fontFamily: e.target.value as TextStyle['fontFamily'] })}>
-              {TEXT_FONTS.map((f) => (
-                <option key={f} value={f}>
-                  {f}
-                </option>
-              ))}
-            </select>
+            <FontSelect
+              id={`template-font-${template.id}`}
+              className="h-8 text-sm"
+              value={style.fontFamily}
+              onChange={(next) => {
+                const font = fontFamilySchema.safeParse(next);
+                if (font.success) setStyle({ ...style, fontFamily: font.data });
+              }}
+            />
           </label>
           <ColorInput label="Text colour" value={style.fill} onChange={(fill) => setStyle({ ...style, fill })} />
           <ColorInput label="Outline" value={style.strokeColor} onChange={(strokeColor) => setStyle({ ...style, strokeColor })} />

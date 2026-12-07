@@ -1,6 +1,7 @@
 import type { Color, Layer as PsdLayer, Psd } from 'ag-psd';
 import {
   BLEND_MODES,
+  BUILT_IN_FONTS,
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
   MAX_WORD_SIZE,
@@ -10,6 +11,9 @@ import {
   TEXT_FONTS,
   uuidv7,
   type BlendMode,
+  type BuiltInFont,
+  type OrgFont,
+  type OrgFontRef,
   type PatchOp,
   type ImageLayer,
   type LayerKind,
@@ -77,8 +81,21 @@ export function psdColor(color: Color | undefined, fallback = '#FFFFFF'): string
   return fallback;
 }
 
-/** The closest of the fonts ThumbDesk ships: condensed display faces to Anton, monospace to JetBrains Mono, the rest to Inter. */
-export function nearestFont(name: string): (typeof TEXT_FONTS)[number] {
+const fontKey = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/**
+ * The font a PSD text layer gets: the same font when ThumbDesk has it (bundled, or uploaded by
+ * the organisation, matched by PostScript or family name); otherwise the closest bundled one:
+ * condensed display faces to Anton, monospace to JetBrains Mono, the rest to Inter.
+ */
+export function nearestFont(name: string, orgFonts: readonly Pick<OrgFont, 'ref' | 'family' | 'postscriptName'>[] = []): BuiltInFont | OrgFontRef {
+  const key = fontKey(name);
+  if (key) {
+    const builtIn = TEXT_FONTS.find((f) => fontKey(f) === key || fontKey(BUILT_IN_FONTS[f].postscriptName) === key);
+    if (builtIn) return builtIn;
+    const uploaded = orgFonts.find((f) => fontKey(f.family) === key || fontKey(f.postscriptName) === key);
+    if (uploaded) return uploaded.ref;
+  }
   const n = name.toLowerCase();
   if (/mono|courier|consol|code/.test(n)) return 'JetBrains Mono';
   if (/anton|impact|bebas|oswald|condensed|compressed|league|knockout|heavy|black|ultra/.test(n)) return 'Anton';
@@ -244,7 +261,7 @@ const round = (v: number, places = 2) => Math.round(v * 10 ** places) / 10 ** pl
  * fitted inside the 1280×720 canvas and centred. Pictures point at the originals just
  * uploaded (the server stamps them "user photo"); text is the user's own (trust rule 3).
  */
-export function psdPatch(contents: PsdLayout, sources: SourceImage[]): { ops: PatchOp[]; layerIds: string[] } {
+export function psdPatch(contents: PsdLayout, sources: SourceImage[], orgFonts: readonly OrgFont[] = []): { ops: PatchOp[]; layerIds: string[] } {
   const scale = Math.min(CANVAS_WIDTH / contents.width, CANVAS_HEIGHT / contents.height);
   const offX = (CANVAS_WIDTH - contents.width * scale) / 2;
   const offY = (CANVAS_HEIGHT - contents.height * scale) / 2;
@@ -275,7 +292,7 @@ export function psdPatch(contents: PsdLayout, sources: SourceImage[]): { ops: Pa
       ...base,
       kind: 'text',
       text: piece.text,
-      fontFamily: nearestFont(piece.fontName),
+      fontFamily: nearestFont(piece.fontName, orgFonts),
       fontSize: round(Math.max(4, Math.min(600, piece.fontSize * scale)), 1),
       fill: piece.fill,
       ...(piece.strokeColor && piece.strokeWidth ? { strokeColor: piece.strokeColor, strokeWidth: round(Math.min(80, piece.strokeWidth * scale), 1) } : {}),

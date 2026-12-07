@@ -7,6 +7,7 @@ import {
   type Export,
   type ExportFileId,
   type HumanWork,
+  type OrgFont,
   type OptionLabel,
   type ProjectBundle,
   type PsdOptions,
@@ -22,6 +23,7 @@ import { loadAssets, loadDocumentAssets, type Assets } from '@/canvas/assets';
 import { renderPng } from '@/canvas/render';
 import { keys } from '@/data/keys';
 import { useNameMaps } from '@/data/use-project';
+import { useOrgFonts } from '@/data/use-org-fonts';
 import { buildPsd, type PsdSources } from './build-psd';
 
 export function useLatestExport(projectId: string) {
@@ -39,6 +41,7 @@ export function useHumanWork(projectId: string) {
 /** The PSD layer list, from the same function the PSD writer uses. */
 export function usePsdPlan(bundle: ProjectBundle, option: DesignOption | undefined, psdOptions: PsdOptions): PsdPlanEntry[] {
   const names = useNameMaps(bundle);
+  const orgFonts = useOrgFonts().data;
   return useMemo(() => {
     if (!option) return [];
     return buildPsdPlan({
@@ -49,8 +52,9 @@ export function usePsdPlan(bundle: ProjectBundle, option: DesignOption | undefin
       names: { ...names, designerName: bundle.me.name },
       viewerUserId: bundle.me.id,
       decidedByName: bundle.users.find((u) => u.id === bundle.project.approvedBy)?.name ?? bundle.me.name,
+      orgFonts,
     });
-  }, [bundle, option, psdOptions, names]);
+  }, [bundle, option, psdOptions, names, orgFonts]);
 }
 
 /**
@@ -72,7 +76,7 @@ async function estimateSizes(png: Blob, size: YoutubeImageSize): Promise<Record<
   return out;
 }
 
-async function loadSources(bundle: ProjectBundle, option: DesignOption): Promise<PsdSources> {
+async function loadSources(bundle: ProjectBundle, option: DesignOption, orgFonts: readonly OrgFont[]): Promise<PsdSources> {
   const [assets, originals, ...others] = await Promise.all([
     loadDocumentAssets(option.document),
     loadAssets(bundle.sourceImages.map((s) => s.fileId)),
@@ -81,7 +85,7 @@ async function loadSources(bundle: ProjectBundle, option: DesignOption): Promise
   const merged: Map<string, ImageBitmap> = new Map([...originals, ...assets]);
   const optionDocuments: PsdSources['optionDocuments'] = {};
   for (const [label, value] of others as Array<readonly [OptionLabel, { document: DesignOption['document']; assets: Assets }]>) optionDocuments[label] = value;
-  return { document: option.document, assets: merged, sourceImages: bundle.sourceImages, optionDocuments };
+  return { document: option.document, assets: merged, sourceImages: bundle.sourceImages, optionDocuments, orgFonts };
 }
 
 /**
@@ -90,19 +94,21 @@ async function loadSources(bundle: ProjectBundle, option: DesignOption): Promise
  */
 export function usePreparedFiles(bundle: ProjectBundle, option: DesignOption | undefined, plan: PsdPlanEntry[], includePsd: boolean, youtubeSizes: readonly YoutubeImageSize[]) {
   const [state, setState] = useState<{ files: Prepared | null; isPreparing: boolean; error: string | null }>({ files: null, isPreparing: false, error: null });
-  const latest = useRef({ bundle, option, plan });
-  latest.current = { bundle, option, plan };
+  // Uploaded fonts give the PSD text layers their PostScript names (docs/04).
+  const orgFonts = useOrgFonts().data ?? [];
+  const latest = useRef({ bundle, option, plan, orgFonts });
+  latest.current = { bundle, option, plan, orgFonts };
   // Rebuild only when something that ends up in the files changes, not on every refetch.
   const includeHd = youtubeSizes.includes('1920x1080');
-  const key = option ? [option.id, option.documentVersion, includePsd, includeHd, plan.map((e) => e.psdName + e.isHidden).join('|'), bundle.sourceImages.map((s) => s.id).join(',')].join(':') : '';
+  const key = option ? [option.id, option.documentVersion, includePsd, includeHd, plan.map((e) => e.psdName + e.isHidden).join('|'), bundle.sourceImages.map((s) => s.id).join(','), orgFonts.map((f) => f.ref).join(',')].join(':') : '';
   useEffect(() => {
-    const { bundle, option, plan } = latest.current;
+    const { bundle, option, plan, orgFonts } = latest.current;
     if (!option) return;
     let isCancelled = false;
     setState((s) => ({ ...s, isPreparing: true, error: null }));
     const timer = window.setTimeout(() => {
       (async () => {
-        const sources = await loadSources(bundle, option);
+        const sources = await loadSources(bundle, option, orgFonts);
         const png = await renderPng(option.document, sources.assets);
         const hdPng = includeHd ? await renderPng(option.document, sources.assets, SIZE_SCALE['1920x1080']) : null;
         const youtubeEstimates = { ...(await estimateSizes(png, '1280x720')), ...(hdPng ? await estimateSizes(hdPng, '1920x1080') : {}) };

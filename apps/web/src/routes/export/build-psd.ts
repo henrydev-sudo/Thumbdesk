@@ -8,6 +8,7 @@ import {
   fadesOf,
   findLayer,
   isClippedLayer,
+  hasWordSizes,
   PSD_BLEND_NAMES,
   regionPixels,
   styledLines,
@@ -24,7 +25,7 @@ import {
 } from '@thumbdesk/shared';
 import type { BlendMode, Layer as PsdLayer, LayerEffectsInfo, Psd } from 'ag-psd';
 import type { Assets } from '@/canvas/assets';
-import { bitmapPixels, cutsMaskPixels, layerBox, maskPixels, renderDocument, renderLayerPixels, textAscent, textLayout, type LayerPixels } from '@/canvas/render';
+import { bitmapPixels, cutsMaskPixels, layerBox, maskPixels, renderDocument, renderLayerPixels, textBaselines, textLayout, type LayerPixels } from '@/canvas/render';
 import type { PsdWorkerRequest, PsdWorkerResponse } from './psd.worker';
 
 type Rgb = { r: number; g: number; b: number };
@@ -142,7 +143,7 @@ function textData(layer: TextLayer): NonNullable<PsdLayer['text']> {
   const { inner } = textLayout(layer);
   const stroke = layer.strokeColor && layer.strokeWidth ? layer.strokeWidth : 0;
   const lx = (stroke + inner * (align === 'center' ? 0.5 : align === 'right' ? 1 : 0)) * t.scaleX;
-  const ly = textAscent(layer) * t.scaleY;
+  const ly = (textBaselines(layer)[0] ?? 0) * t.scaleY;
   const x = t.x + lx * cos - ly * sin;
   const y = t.y + lx * sin + ly * cos;
   return {
@@ -163,16 +164,26 @@ function textData(layer: TextLayer): NonNullable<PsdLayer['text']> {
   };
 }
 
-/** The coloured words as Photoshop style runs: every letter (line breaks too) in a run, in order. */
+/**
+ * The coloured and sized words as Photoshop style runs: every letter (line breaks too) in a
+ * run, in order. With word sizes (docs/11) each run has its own font size, and every run of a
+ * line has the distance from the baseline above as its leading: Photoshop moves a line down
+ * by the largest leading on it, so its baselines land where ThumbDesk draws them.
+ */
 function styleRuns(layer: TextLayer): NonNullable<NonNullable<PsdLayer['text']>['styleRuns']> {
   const lines = styledLines(layer);
+  const sized = hasWordSizes(layer);
+  const baselines = sized ? textBaselines(layer) : [];
+  const ownLeading = layer.fontSize * (layer.lineHeight ?? DEFAULT_TEXT_LINE_HEIGHT);
   return lines.flatMap(({ runs }, i) => {
-    const out = runs.map((r) => ({ length: r.text.length, style: { fillColor: parseColor(r.fill ?? layer.fill).rgb } }));
+    const leading = i === 0 ? ownLeading * Math.max(1, ...runs.map((r) => r.size)) : (baselines[i] ?? 0) - (baselines[i - 1] ?? 0);
+    const sizeOf = (size: number) => (sized ? { fontSize: layer.fontSize * size, leading } : {});
+    const out = runs.map((r) => ({ length: r.text.length, style: { fillColor: parseColor(r.fill ?? layer.fill).rgb, ...sizeOf(r.size) } }));
     // The line break belongs to the run before it.
     if (i < lines.length - 1) {
       const last = out[out.length - 1];
       if (last) last.length += 1;
-      else out.push({ length: 1, style: { fillColor: parseColor(layer.fill).rgb } });
+      else out.push({ length: 1, style: { fillColor: parseColor(layer.fill).rgb, ...sizeOf(1) } });
     }
     return out;
   });

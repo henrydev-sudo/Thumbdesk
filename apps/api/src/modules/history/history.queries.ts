@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import type { DbOrTx } from '../../db/client.js';
+import { inOrg } from '../../db/org-scope.js';
 import { designEvents, projects } from '../../db/schema.js';
 
 export type EventRow = typeof designEvents.$inferSelect;
@@ -10,7 +11,7 @@ export type EventRow = typeof designEvents.$inferSelect;
  * from two such transactions deadlocks (docs/08 #1); NO KEY UPDATE waits instead.
  */
 export async function lockProject(tx: DbOrTx, projectId: string): Promise<void> {
-  await tx.execute(sql`SELECT 1 FROM ${projects} WHERE ${projects.id} = ${projectId} FOR NO KEY UPDATE`);
+  await tx.execute(sql`SELECT 1 FROM ${projects} WHERE ${projects.id} = ${projectId} AND ${inOrg(projects.organizationId)} FOR NO KEY UPDATE`);
 }
 
 export async function findLastEvent(tx: DbOrTx, projectId: string): Promise<{ seq: number; hash: string } | undefined> {

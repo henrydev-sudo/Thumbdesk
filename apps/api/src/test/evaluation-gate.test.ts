@@ -100,7 +100,7 @@ async function select(label: 'A' | 'B' | 'C'): Promise<void> {
 before(async () => {
   await sqlClient.unsafe('DROP SCHEMA IF EXISTS public CASCADE; DROP SCHEMA IF EXISTS drizzle CASCADE; CREATE SCHEMA public;');
   await migrate(db, { migrationsFolder: new URL('../../drizzle', import.meta.url).pathname });
-  await sqlClient.unsafe(`INSERT INTO channels (id, updated_by, name, style_notes) VALUES ('${shared.uuidv7()}', 'system', 'Garage Zero', '')`);
+  await sqlClient.unsafe(`INSERT INTO channels (id, organization_id, updated_by, name, style_notes) VALUES ('${shared.uuidv7()}', '01930000-0000-7000-8000-000000000001', 'system', 'Garage Zero', '')`);
   const { buildApp } = await import('../app.js');
   app = await buildApp({ logger: false });
 

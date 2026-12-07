@@ -22,6 +22,7 @@ import type {
   TrainingExample,
   YoutubeImageOptions,
 } from '@thumbdesk/shared';
+import { currentOrganizationId } from '../lib/request-context.js';
 import { ACCOUNT_ROLES, AGENT_MODES, DEFAULT_YOUTUBE_OPTIONS, LAYER_KINDS, OPTION_LABELS } from '@thumbdesk/shared';
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
@@ -41,6 +42,16 @@ export const organizations = pgTable('organizations', {
   status: text('status', { enum: ['active', 'suspended'] }).notNull().default('active'),
   plan: text('plan').notNull().default('standard'),
 });
+
+/**
+ * The organisation that owns a row (docs/09 section 2). Filled from the request context on
+ * insert, so a row can never be made without one; reads filter on it in the *.queries.ts files.
+ */
+const ownedBy = () =>
+  uuid('organization_id')
+    .notNull()
+    .references((): AnyPgColumn => organizations.id)
+    .$defaultFn(() => currentOrganizationId());
 
 export const users = pgTable(
   'users',
@@ -142,6 +153,7 @@ export const accountEvents = pgTable(
 
 export const channels = pgTable('channels', {
   ...audit,
+  organizationId: ownedBy(),
   name: text('name').notNull(),
   youtubeChannelId: text('youtube_channel_id'),
   styleNotes: text('style_notes').notNull().default(''),
@@ -154,6 +166,7 @@ export const channels = pgTable('channels', {
 /** A topic standard: how thumbnails on one topic are scored, and pictures to compare with. */
 export const standards = pgTable('standards', {
   ...audit,
+  organizationId: ownedBy(),
   name: text('name').notNull(),
   description: text('description').notNull().default(''),
   deletedAt: ts('deleted_at'),
@@ -167,6 +180,7 @@ export const standardVersions = pgTable(
   'standard_versions',
   {
     ...audit,
+    organizationId: ownedBy(),
     standardId: uuid('standard_id').notNull().references(() => standards.id),
     version: integer('version').notNull(),
     criteria: jsonb('criteria').$type<StandardCriterion[]>().notNull(),
@@ -181,6 +195,7 @@ export const standardReferences = pgTable(
   'standard_references',
   {
     ...audit,
+    organizationId: ownedBy(),
     standardId: uuid('standard_id').notNull().references(() => standards.id),
     fileId: uuid('file_id').notNull().references(() => files.id),
     label: text('label').notNull(),
@@ -197,6 +212,7 @@ export const standardTemplates = pgTable(
   'standard_templates',
   {
     ...audit,
+    organizationId: ownedBy(),
     standardId: uuid('standard_id').notNull().references(() => standards.id),
     name: text('name').notNull(),
     note: text('note').notNull().default(''),
@@ -226,6 +242,7 @@ export const standardAnalyses = pgTable(
   'standard_analyses',
   {
     ...audit,
+    organizationId: ownedBy(),
     standardId: uuid('standard_id').notNull().references(() => standards.id),
     status: text('status', { enum: ['running', 'done', 'failed'] }).notNull().default('running'),
     isSimulated: boolean('is_simulated').notNull().default(false),
@@ -249,6 +266,7 @@ export const standardAnalyses = pgTable(
 
 export const projects = pgTable('projects', {
   ...audit,
+  organizationId: ownedBy(),
   channelId: uuid('channel_id').notNull().references(() => channels.id),
   fileName: text('file_name').notNull(),
   description: text('description').notNull().default(''),
@@ -271,6 +289,7 @@ export const files = pgTable(
   'files',
   {
     ...audit,
+    organizationId: ownedBy(),
     storageKey: text('storage_key').notNull(),
     mimeType: text('mime_type').notNull(),
     byteSize: integer('byte_size').notNull(),
@@ -278,7 +297,7 @@ export const files = pgTable(
     width: integer('width'),
     height: integer('height'),
   },
-  (t) => [uniqueIndex('files_sha256_mime_unique').on(t.sha256, t.mimeType)],
+  (t) => [uniqueIndex('files_org_sha256_mime_unique').on(t.organizationId, t.sha256, t.mimeType)],
 );
 
 export const sourceImages = pgTable(
@@ -302,6 +321,7 @@ export const benchmarks = pgTable(
   'benchmarks',
   {
     ...audit,
+    organizationId: ownedBy(),
     projectId: uuid('project_id').notNull().references(() => projects.id),
     source: text('source', { enum: ['standard', 'idea', 'tubeiq', 'own_channel'] }).notNull(),
     label: text('label').notNull(),
@@ -353,6 +373,7 @@ export const feedVideos = pgTable(
   'feed_videos',
   {
     ...audit,
+    organizationId: ownedBy(),
     projectId: uuid('project_id').notNull().references(() => projects.id),
     youtubeVideoId: text('youtube_video_id').notNull(),
     title: text('title'),
@@ -489,6 +510,7 @@ export const agentSettings = pgTable(
   'agent_settings',
   {
     ...audit,
+    organizationId: ownedBy(),
     agentId: text('agent_id').$type<ActiveAgentId>().notNull(),
     version: integer('version').notNull(),
     mode: text('mode', { enum: AGENT_MODES }).notNull(),
@@ -499,7 +521,7 @@ export const agentSettings = pgTable(
     /** System prompts the team replaced, by prompt id; a missing id uses the built-in prompt. */
     promptOverrides: jsonb('prompt_overrides').$type<Record<string, string>>().notNull().default({}),
   },
-  (t) => [uniqueIndex('agent_settings_agent_version').on(t.agentId, t.version)],
+  (t) => [uniqueIndex('agent_settings_org_agent_version').on(t.organizationId, t.agentId, t.version)],
 );
 
 /**
@@ -511,6 +533,7 @@ export const agentLessons = pgTable(
   'agent_lessons',
   {
     ...audit,
+    organizationId: ownedBy(),
     channelId: uuid('channel_id').references(() => channels.id),
     standardId: uuid('standard_id').references(() => standards.id),
     agentId: text('agent_id').$type<LessonAgentId>(),
@@ -552,6 +575,7 @@ export const evaluations = pgTable(
 
 export const abTests = pgTable('ab_tests', {
   ...audit,
+  organizationId: ownedBy(),
   projectId: uuid('project_id').notNull().references(() => projects.id),
   method: text('method', { enum: ['take_turns', 'youtube_test'] }).notNull(),
   optionAId: uuid('option_a_id').notNull().references(() => designOptions.id),

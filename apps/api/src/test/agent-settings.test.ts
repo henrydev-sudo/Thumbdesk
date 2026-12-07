@@ -34,6 +34,7 @@ const images = await import('../lib/placeholder-images.js');
 const providers = await import('../modules/agents/providers/index.js');
 const settingsCache = await import('../modules/agents/settings-cache.js');
 const settingsService = await import('../modules/agent-settings/agent-settings.service.js');
+const { DIGINOVATE_ORG_ID } = await import('../plugins/current-user.js');
 const sharp = (await import('sharp')).default;
 
 const requests: Array<TextRequest<unknown>> = [];
@@ -193,12 +194,15 @@ test('the model, instructions and examples reach the agent, and the run records 
 });
 
 test('settings survive a restart: they are read back from the database', async () => {
+  const org = DIGINOVATE_ORG_ID;
   settingsCache.clearSettingsCache();
-  assert.equal(settingsCache.currentSettings('text').version, 0);
+  assert.equal(settingsCache.currentSettings('text', org).version, 0);
   await settingsService.loadAgentSettings();
-  assert.equal(settingsCache.currentSettings('text').version, 1);
-  assert.equal(settingsCache.currentSettings('text').textModel, 'team-model-1');
-  assert.equal(settingsCache.currentSettings('critic').version, 2);
+  assert.equal(settingsCache.currentSettings('text', org).version, 1);
+  assert.equal(settingsCache.currentSettings('text', org).textModel, 'team-model-1');
+  assert.equal(settingsCache.currentSettings('critic', org).version, 2);
+  // Another organisation keeps the built-in settings: one team's tuning never reaches another.
+  assert.equal(settingsCache.currentSettings('text', '01930000-0000-7000-8000-0000000000ff').version, 0);
 });
 
 test('bad input is refused at the boundary, and code agents have nothing to set', async () => {

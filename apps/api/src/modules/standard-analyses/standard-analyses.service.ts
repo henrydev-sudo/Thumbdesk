@@ -11,6 +11,7 @@ import {
   countTemplates,
   findProposedTemplates,
   findReferences,
+  findStandard,
   findStandardForUpdate,
   findTemplateForUpdate,
   findTemplates,
@@ -67,6 +68,8 @@ export function pickPictures(references: StandardReferenceRow[]): StandardRefere
 
 /** The topic's latest analysis, or null when the research agent never read its thumbnails. */
 export async function getLatestAnalysis(standardId: string): Promise<StandardAnalysis | null> {
+  // Another organisation's topic is "not found", not "never analysed".
+  if (!(await findStandard(db, standardId))) throw notFound('Standard');
   const row = await findLatestAnalysis(db, standardId);
   return row ? toDto(db, row) : null;
 }

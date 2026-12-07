@@ -2,6 +2,7 @@ import type { AbTest, AgentRun } from '@thumbdesk/shared';
 import { z } from 'zod';
 import { abTestResultsRequestSchema, startAbTestRequestSchema } from '@thumbdesk/shared';
 import { db } from '../../db/client.js';
+import { runAs } from '../../lib/request-context.js';
 import { storage } from '../../deps.js';
 import { AppError, notFound } from '../../lib/app-error.js';
 import { startAgentRun, startCoachIfIdle } from '../agents/agents.service.js';
@@ -161,5 +162,9 @@ export async function openTestImage(id: string, optionId: string) {
 
 /** After a restart, simulated tests carry on where they were. */
 export async function resumeActiveTests(): Promise<void> {
-  for (const test of await findActiveAbTests(db)) if (test.isSimulated) testRunner.start(test.id);
+  for (const test of await findActiveAbTests(db)) {
+    if (!test.isSimulated) continue;
+    // The ticker's timer keeps this context: each day is written inside the test's organisation.
+    runAs({ userId: 'system', organizationId: test.organizationId, role: 'member' }, () => testRunner.start(test.id));
+  }
 }

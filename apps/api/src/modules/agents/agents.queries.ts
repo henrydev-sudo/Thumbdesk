@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { briefRequestHash } from '../../lib/brief-request.js';
 import type { Brief, CutoutMethod } from '@thumbdesk/shared';
 import type { DbOrTx } from '../../db/client.js';
+import { inOrg, projectInOrg } from '../../db/org-scope.js';
 import { agentRuns, benchmarks, evaluations, projects, sourceImages, teamRuns } from '../../db/schema.js';
 
 export type AgentRunRow = typeof agentRuns.$inferSelect;
@@ -20,7 +21,7 @@ export async function insertAgentRun(db: DbOrTx, row: typeof agentRuns.$inferIns
 }
 
 export async function findAgentRun(db: DbOrTx, id: string): Promise<AgentRunRow | undefined> {
-  const [row] = await db.select().from(agentRuns).where(eq(agentRuns.id, id));
+  const [row] = await db.select().from(agentRuns).where(and(eq(agentRuns.id, id), projectInOrg(agentRuns.projectId)));
   return row;
 }
 
@@ -31,14 +32,14 @@ export async function findAgentRunForUpdate(tx: DbOrTx, id: string): Promise<Age
 
 export async function findAgentRuns(db: DbOrTx, ids: string[]): Promise<AgentRunRow[]> {
   if (ids.length === 0) return [];
-  return db.select().from(agentRuns).where(inArray(agentRuns.id, ids));
+  return db.select().from(agentRuns).where(and(inArray(agentRuns.id, ids), projectInOrg(agentRuns.projectId)));
 }
 
 export async function updateAgentRun(db: DbOrTx, id: string, changes: Partial<typeof agentRuns.$inferInsert>): Promise<AgentRunRow> {
   const [row] = await db
     .update(agentRuns)
     .set({ ...changes, updatedAt: new Date() })
-    .where(eq(agentRuns.id, id))
+    .where(and(eq(agentRuns.id, id), projectInOrg(agentRuns.projectId)))
     .returning();
   if (!row) throw new Error('Agent run update failed');
   return row;
@@ -63,7 +64,7 @@ export async function insertTeamRun(db: DbOrTx, row: typeof teamRuns.$inferInser
 }
 
 export async function findTeamRun(db: DbOrTx, id: string): Promise<TeamRunRow | undefined> {
-  const [row] = await db.select().from(teamRuns).where(eq(teamRuns.id, id));
+  const [row] = await db.select().from(teamRuns).where(and(eq(teamRuns.id, id), projectInOrg(teamRuns.projectId)));
   return row;
 }
 
@@ -76,7 +77,7 @@ export async function updateTeamRun(db: DbOrTx, id: string, changes: Partial<typ
   const [row] = await db
     .update(teamRuns)
     .set({ ...changes, updatedAt: new Date() })
-    .where(eq(teamRuns.id, id))
+    .where(and(eq(teamRuns.id, id), projectInOrg(teamRuns.projectId)))
     .returning();
   if (!row) throw new Error('Team run update failed');
   return row;
@@ -123,7 +124,7 @@ export async function failInterruptedRuns(db: DbOrTx, message: string): Promise<
 /** Saves the brief with the request it was written from, so a later change to the request shows it is out of date. */
 export async function setProjectBrief(db: DbOrTx, project: { id: string; description: string; videoTitle: string }, brief: Brief): Promise<void> {
   const stamped: Brief = { ...brief, requestHash: briefRequestHash(project) };
-  await db.update(projects).set({ brief: stamped, updatedAt: new Date(), updatedBy: 'system' }).where(eq(projects.id, project.id));
+  await db.update(projects).set({ brief: stamped, updatedAt: new Date(), updatedBy: 'system' }).where(and(eq(projects.id, project.id), inOrg(projects.organizationId)));
 }
 
 export async function setCutout(
@@ -136,7 +137,7 @@ export async function setCutout(
   await db
     .update(sourceImages)
     .set({ cutoutFileId, maskFileId, cutoutMethod, updatedAt: new Date(), updatedBy: 'system' })
-    .where(eq(sourceImages.id, sourceImageId));
+    .where(and(eq(sourceImages.id, sourceImageId), projectInOrg(sourceImages.projectId)));
 }
 
 /**
@@ -147,7 +148,7 @@ export async function softDeleteBenchmarks(db: DbOrTx, projectId: string, option
   await db
     .update(benchmarks)
     .set({ deletedAt: new Date(), updatedAt: new Date(), updatedBy: 'system' })
-    .where(and(eq(benchmarks.projectId, projectId), isNull(benchmarks.deletedAt), options.keepIdeaReferences ? ne(benchmarks.source, 'idea') : undefined));
+    .where(and(eq(benchmarks.projectId, projectId), isNull(benchmarks.deletedAt), inOrg(benchmarks.organizationId), options.keepIdeaReferences ? ne(benchmarks.source, 'idea') : undefined));
 }
 
 export async function insertBenchmarks(db: DbOrTx, rows: Array<typeof benchmarks.$inferInsert>): Promise<void> {

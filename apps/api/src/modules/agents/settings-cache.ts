@@ -1,4 +1,5 @@
 import type { ActiveAgentId, AgentMode, TrainingExample } from '@thumbdesk/shared';
+import { currentContext } from '../../lib/request-context.js';
 
 /** The settings in force for one agent: the highest saved version, or the built-in ones. */
 export type CurrentAgentSettings = {
@@ -27,17 +28,27 @@ export const BUILT_IN_SETTINGS: CurrentAgentSettings = {
 };
 
 /**
- * In memory, so picking an agent's handler stays synchronous. Filled from the database at
- * start-up and replaced on every save; one API process owns it.
+ * In memory, so picking an agent's handler stays synchronous. One map per organisation, each
+ * agent's newest saved version; filled from the database at start-up and replaced on every
+ * save. One API process owns it.
  */
-const cache = new Map<ActiveAgentId, CurrentAgentSettings>();
+const cache = new Map<string, Map<ActiveAgentId, CurrentAgentSettings>>();
 
-export function currentSettings(agentId: ActiveAgentId): CurrentAgentSettings {
-  return cache.get(agentId) ?? BUILT_IN_SETTINGS;
+/**
+ * The settings of this request's organisation. Without a request context (a status check)
+ * the built-in settings: they hold nothing of any organisation.
+ */
+export function currentSettings(agentId: ActiveAgentId, organizationId: string | null = currentContext()?.organizationId ?? null): CurrentAgentSettings {
+  return (organizationId ? cache.get(organizationId)?.get(agentId) : undefined) ?? BUILT_IN_SETTINGS;
 }
 
-export function putCurrentSettings(agentId: ActiveAgentId, settings: CurrentAgentSettings): void {
-  cache.set(agentId, settings);
+export function putCurrentSettings(organizationId: string, agentId: ActiveAgentId, settings: CurrentAgentSettings): void {
+  let forOrg = cache.get(organizationId);
+  if (!forOrg) {
+    forOrg = new Map();
+    cache.set(organizationId, forOrg);
+  }
+  forOrg.set(agentId, settings);
 }
 
 /** Tests start from the built-in settings. */

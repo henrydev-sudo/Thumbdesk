@@ -1,12 +1,13 @@
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { DbOrTx } from '../../db/client.js';
+import { projectInOrg } from '../../db/org-scope.js';
 import { designEvents, designOptions, mergedPictures, sourceImages } from '../../db/schema.js';
 import type { DesignDocument } from '@thumbdesk/shared';
 
 export type OptionRow = typeof designOptions.$inferSelect;
 
 export async function findOption(db: DbOrTx, id: string): Promise<OptionRow | undefined> {
-  const [row] = await db.select().from(designOptions).where(eq(designOptions.id, id));
+  const [row] = await db.select().from(designOptions).where(and(eq(designOptions.id, id), projectInOrg(designOptions.projectId)));
   return row;
 }
 
@@ -26,7 +27,7 @@ export async function updateOptionDocument(
   const [row] = await tx
     .update(designOptions)
     .set({ document, documentVersion, updatedAt: new Date(), updatedBy })
-    .where(eq(designOptions.id, id))
+    .where(and(eq(designOptions.id, id), projectInOrg(designOptions.projectId)))
     .returning();
   if (!row) throw new Error('Option update failed');
   return row;
@@ -40,7 +41,7 @@ export async function findOptionDocumentEvents(db: DbOrTx, optionId: string, act
   return db
     .select()
     .from(designEvents)
-    .where(and(eq(designEvents.optionId, optionId), inArray(designEvents.action, [...actions])))
+    .where(and(eq(designEvents.optionId, optionId), inArray(designEvents.action, [...actions]), projectInOrg(designEvents.projectId)))
     .orderBy(asc(designEvents.seq));
 }
 

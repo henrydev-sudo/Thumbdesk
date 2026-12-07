@@ -19,7 +19,7 @@ import { currentSettings, putCurrentSettings, type CurrentAgentSettings } from '
 import { promptIdsOf, SYSTEM_PROMPTS, type SystemPromptId } from '../agents/system-prompts.js';
 import { startModelWorkerIfNeeded } from '../ai-gateway/ai-gateway.start.js';
 import { listAgentLessons } from '../lessons/lessons.service.js';
-import { findLatestSettings, findLatestVersion, findRecentRuns, findRunStats, findUserNames, findVersions, insertSettings, type AgentSettingsRow } from './agent-settings.queries.js';
+import { findLatestSettingsOfEveryOrganization, findLatestVersion, findRecentRuns, findRunStats, findUserNames, findVersions, insertSettings, type AgentSettingsRow } from './agent-settings.queries.js';
 
 const IMAGE_MODEL_AGENTS: readonly ActiveAgentId[] = ['image', 'cutout'];
 
@@ -39,8 +39,8 @@ function toCurrent(row: AgentSettingsRow): CurrentAgentSettings {
 
 /** Fills the in-memory settings from the database; called once at start-up. */
 export async function loadAgentSettings(): Promise<void> {
-  for (const row of await findLatestSettings(db)) {
-    if ((ACTIVE_AGENT_IDS as readonly string[]).includes(row.agentId)) putCurrentSettings(row.agentId, toCurrent(row));
+  for (const row of await findLatestSettingsOfEveryOrganization(db)) {
+    if ((ACTIVE_AGENT_IDS as readonly string[]).includes(row.agentId)) putCurrentSettings(row.organizationId, row.agentId, toCurrent(row));
   }
 }
 
@@ -150,7 +150,7 @@ export async function saveAgentSettings(agentId: ActiveAgentId, userId: string, 
         updatedBy: userId,
       });
     });
-    putCurrentSettings(agentId, toCurrent(row));
+    putCurrentSettings(row.organizationId, agentId, toCurrent(row));
   } catch (error) {
     if (isUniqueViolation(error)) throw new AppError('CONFLICT', 'Cấu hình agent này vừa được lưu ở nơi khác. Bạn tải lại trang để xem bản mới rồi sửa tiếp.');
     throw error;

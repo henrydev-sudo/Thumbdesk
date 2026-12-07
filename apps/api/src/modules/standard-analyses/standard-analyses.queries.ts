@@ -1,6 +1,7 @@
 import { and, desc, eq } from 'drizzle-orm';
 import type { DbOrTx } from '../../db/client.js';
 import { standardAnalyses } from '../../db/schema.js';
+import { inOrg } from '../../db/org-scope.js';
 
 export type StandardAnalysisRow = typeof standardAnalyses.$inferSelect;
 
@@ -11,17 +12,17 @@ export async function insertAnalysis(db: DbOrTx, row: typeof standardAnalyses.$i
 }
 
 export async function findAnalysis(db: DbOrTx, id: string): Promise<StandardAnalysisRow | undefined> {
-  const [row] = await db.select().from(standardAnalyses).where(eq(standardAnalyses.id, id));
+  const [row] = await db.select().from(standardAnalyses).where(and(eq(standardAnalyses.id, id), inOrg(standardAnalyses.organizationId)));
   return row;
 }
 
 export async function findAnalysisForUpdate(db: DbOrTx, id: string): Promise<StandardAnalysisRow | undefined> {
-  const [row] = await db.select().from(standardAnalyses).where(eq(standardAnalyses.id, id)).for('update');
+  const [row] = await db.select().from(standardAnalyses).where(and(eq(standardAnalyses.id, id), inOrg(standardAnalyses.organizationId))).for('update');
   return row;
 }
 
 export async function findLatestAnalysis(db: DbOrTx, standardId: string): Promise<StandardAnalysisRow | undefined> {
-  const [row] = await db.select().from(standardAnalyses).where(eq(standardAnalyses.standardId, standardId)).orderBy(desc(standardAnalyses.startedAt), desc(standardAnalyses.id)).limit(1);
+  const [row] = await db.select().from(standardAnalyses).where(and(eq(standardAnalyses.standardId, standardId), inOrg(standardAnalyses.organizationId))).orderBy(desc(standardAnalyses.startedAt), desc(standardAnalyses.id)).limit(1);
   return row;
 }
 
@@ -29,7 +30,7 @@ export async function findRunningAnalysis(db: DbOrTx, standardId: string): Promi
   const [row] = await db
     .select()
     .from(standardAnalyses)
-    .where(and(eq(standardAnalyses.standardId, standardId), eq(standardAnalyses.status, 'running')))
+    .where(and(eq(standardAnalyses.standardId, standardId), inOrg(standardAnalyses.organizationId), eq(standardAnalyses.status, 'running')))
     .limit(1);
   return row;
 }
@@ -38,7 +39,7 @@ export async function updateAnalysis(db: DbOrTx, id: string, changes: Partial<ty
   const [row] = await db
     .update(standardAnalyses)
     .set({ ...changes, updatedAt: new Date() })
-    .where(eq(standardAnalyses.id, id))
+    .where(and(eq(standardAnalyses.id, id), inOrg(standardAnalyses.organizationId)))
     .returning();
   return row;
 }

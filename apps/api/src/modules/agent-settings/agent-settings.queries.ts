@@ -1,20 +1,24 @@
-import { count, desc, eq, max, sql } from 'drizzle-orm';
+import { and, count, desc, eq, max, sql } from 'drizzle-orm';
 import type { ActiveAgentId } from '@thumbdesk/shared';
 import type { DbOrTx } from '../../db/client.js';
+import { inOrg, projectInOrg } from '../../db/org-scope.js';
 import { agentRuns, agentSettings, projects, teamRuns, users } from '../../db/schema.js';
 
 export type AgentSettingsRow = typeof agentSettings.$inferSelect;
 
-/** The newest version of every agent's settings. */
-export async function findLatestSettings(db: DbOrTx): Promise<AgentSettingsRow[]> {
+/**
+ * The newest version of every agent's settings in every organisation, for the in-memory
+ * cache at start-up (no request context then). Each row carries its organisation.
+ */
+export async function findLatestSettingsOfEveryOrganization(db: DbOrTx): Promise<AgentSettingsRow[]> {
   return db
-    .selectDistinctOn([agentSettings.agentId])
+    .selectDistinctOn([agentSettings.organizationId, agentSettings.agentId])
     .from(agentSettings)
-    .orderBy(agentSettings.agentId, desc(agentSettings.version));
+    .orderBy(agentSettings.organizationId, agentSettings.agentId, desc(agentSettings.version));
 }
 
 export async function findLatestVersion(tx: DbOrTx, agentId: ActiveAgentId): Promise<number> {
-  const [row] = await tx.select({ version: max(agentSettings.version) }).from(agentSettings).where(eq(agentSettings.agentId, agentId));
+  const [row] = await tx.select({ version: max(agentSettings.version) }).from(agentSettings).where(and(eq(agentSettings.agentId, agentId), inOrg(agentSettings.organizationId)));
   return row?.version ?? 0;
 }
 
@@ -28,13 +32,13 @@ export async function findVersions(db: DbOrTx, agentId: ActiveAgentId, limit: nu
   return db
     .select({ version: agentSettings.version, mode: agentSettings.mode, updatedAt: agentSettings.updatedAt, updatedBy: agentSettings.updatedBy })
     .from(agentSettings)
-    .where(eq(agentSettings.agentId, agentId))
+    .where(and(eq(agentSettings.agentId, agentId), inOrg(agentSettings.organizationId)))
     .orderBy(desc(agentSettings.version))
     .limit(limit);
 }
 
 export async function findUserNames(db: DbOrTx): Promise<Map<string, string>> {
-  const rows = await db.select({ id: users.id, name: users.name }).from(users);
+  const rows = await db.select({ id: users.id, name: users.name }).from(users).where(inOrg(users.organizationId));
   return new Map(rows.map((r) => [r.id, r.name]));
 }
 
@@ -52,6 +56,7 @@ export async function findRunStats(db: DbOrTx) {
     })
     .from(agentRuns)
     .leftJoin(teamRuns, eq(agentRuns.teamRunId, teamRuns.id))
+    .where(projectInOrg(agentRuns.projectId))
     .groupBy(agentRuns.agentId);
 }
 
@@ -72,7 +77,7 @@ export async function findRecentRuns(db: DbOrTx, agentId: ActiveAgentId, limit: 
     .from(agentRuns)
     .innerJoin(projects, eq(agentRuns.projectId, projects.id))
     .leftJoin(teamRuns, eq(agentRuns.teamRunId, teamRuns.id))
-    .where(eq(agentRuns.agentId, agentId))
+    .where(and(eq(agentRuns.agentId, agentId), inOrg(projects.organizationId)))
     .orderBy(desc(agentRuns.createdAt), desc(agentRuns.id))
     .limit(limit);
 }

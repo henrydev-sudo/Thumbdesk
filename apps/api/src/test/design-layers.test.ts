@@ -28,7 +28,11 @@ const { migrate } = await import('drizzle-orm/postgres-js/migrator');
 const shared = await import('@thumbdesk/shared');
 const images = await import('../lib/placeholder-images.js');
 const { renderDocumentPng } = await import('../lib/render/render-document.js');
-const { readFileBytes } = await import('../modules/files/files.service.js');
+const files = await import('../modules/files/files.service.js');
+const { runAs } = await import('../lib/request-context.js');
+const { DIGINOVATE_ORG_ID } = await import('../plugins/current-user.js');
+/** Reads a stored file the way a request of DIGINOVATE's owner would. */
+const readFileBytes: typeof files.readFileBytes = (...args) => runAs({ userId: 'system', organizationId: DIGINOVATE_ORG_ID, role: 'org_owner' }, () => files.readFileBytes(...args));
 const { storage } = await import('../deps.js');
 
 let app: FastifyInstance;
@@ -85,7 +89,7 @@ function photoLayer(id: string, fileId: string, extra: Partial<{ maskFileId: str
 before(async () => {
   await sqlClient.unsafe('DROP SCHEMA IF EXISTS public CASCADE; DROP SCHEMA IF EXISTS drizzle CASCADE; CREATE SCHEMA public;');
   await migrate(db, { migrationsFolder: new URL('../../drizzle', import.meta.url).pathname });
-  await sqlClient.unsafe(`INSERT INTO channels (id, updated_by, name, style_notes) VALUES ('${shared.uuidv7()}', 'system', 'Garage Zero', '')`);
+  await sqlClient.unsafe(`INSERT INTO channels (id, organization_id, updated_by, name, style_notes) VALUES ('${shared.uuidv7()}', '01930000-0000-7000-8000-000000000001', 'system', 'Garage Zero', '')`);
   const { buildApp } = await import('../app.js');
   app = await buildApp({ logger: false });
 

@@ -79,7 +79,7 @@ before(async () => {
   picture = await sharp({ create: { width: 1280, height: 720, channels: 3, background: '#c0392b' } }).jpeg().toBuffer();
   await sqlClient.unsafe('DROP SCHEMA IF EXISTS public CASCADE; DROP SCHEMA IF EXISTS drizzle CASCADE; CREATE SCHEMA public;');
   await migrate(db, { migrationsFolder: new URL('../../drizzle', import.meta.url).pathname });
-  await sqlClient.unsafe(`INSERT INTO channels (id, updated_by, name, youtube_channel_id, style_notes) VALUES ('${shared.uuidv7()}', 'system', 'Garage Zero', NULL, '')`);
+  await sqlClient.unsafe(`INSERT INTO channels (id, organization_id, updated_by, name, youtube_channel_id, style_notes) VALUES ('${shared.uuidv7()}', '01930000-0000-7000-8000-000000000001', 'system', 'Garage Zero', NULL, '')`);
   const { buildApp } = await import('../app.js');
   app = await buildApp({ logger: false });
   pid = (await call<{ id: string }>('POST', '/projects', { fileName: 'Feed test' })).json.data.id;

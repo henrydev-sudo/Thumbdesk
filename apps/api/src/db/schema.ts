@@ -23,7 +23,7 @@ import type {
   YoutubeImageOptions,
 } from '@thumbdesk/shared';
 import { currentOrganizationId } from '../lib/request-context.js';
-import { ACCOUNT_ROLES, AGENT_MODES, DEFAULT_YOUTUBE_OPTIONS, LAYER_KINDS, OPTION_LABELS } from '@thumbdesk/shared';
+import { ACCOUNT_ROLES, AGENT_MODES, CHANNEL_ASSET_KINDS, DEFAULT_YOUTUBE_OPTIONS, LAYER_KINDS, OPTION_LABELS } from '@thumbdesk/shared';
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 
@@ -322,6 +322,9 @@ export const projects = pgTable('projects', {
   approvedBy: uuid('approved_by').references(() => users.id),
   approvedOptionId: uuid('approved_option_id'),
   approvedDocumentVersion: integer('approved_document_version'),
+  /** Set when the project started from an earlier project's design (docs/12 #4). */
+  copiedFromProjectId: uuid('copied_from_project_id').references((): AnyPgColumn => projects.id),
+  copiedFromOptionId: uuid('copied_from_option_id'),
   createdBy: uuid('created_by').notNull().references(() => users.id),
   deletedAt: ts('deleted_at'),
 });
@@ -353,9 +356,41 @@ export const sourceImages = pgTable(
     maskFileId: uuid('mask_file_id').references(() => files.id),
     /** How the mask was made: a background-removal model, the simulated cutout agent, or the user's own transparent upload. */
     cutoutMethod: text('cutout_method', { enum: ['simulated', 'model', 'user'] }),
+    /**
+     * Where the picture came from when it is not a plain upload (docs/12 #2, #4, #5): a frame of
+     * a video file ("frame 01:23.4 of interview.mp4"), a channel asset, or an earlier project.
+     */
+    originNote: text('origin_note'),
+    /** Set when the record points at an original of an earlier project: the same file, never new bytes. */
+    copiedFromProjectId: uuid('copied_from_project_id').references((): AnyPgColumn => projects.id),
+    /** Set when the picture was placed from the channel's asset shelf. */
+    channelAssetId: uuid('channel_asset_id').references((): AnyPgColumn => channelAssets.id),
     deletedAt: ts('deleted_at'),
   },
   (t) => [index('source_images_project_idx').on(t.projectId)],
+);
+
+/**
+ * The channel's asset shelf (docs/12 #5): logos, the host's photos, recurring stickers. Each is
+ * an original stored once with its sha256. A person photo is cut out once; the cut-out is reused
+ * by every project the asset is placed in.
+ */
+export const channelAssets = pgTable(
+  'channel_assets',
+  {
+    ...audit,
+    organizationId: ownedBy(),
+    channelId: uuid('channel_id').notNull().references(() => channels.id),
+    kind: text('kind', { enum: CHANNEL_ASSET_KINDS }).notNull(),
+    name: text('name').notNull(),
+    fileId: uuid('file_id').notNull().references(() => files.id),
+    originalFileName: text('original_file_name').notNull(),
+    cutoutFileId: uuid('cutout_file_id').references(() => files.id),
+    maskFileId: uuid('mask_file_id').references(() => files.id),
+    cutoutMethod: text('cutout_method', { enum: ['simulated', 'model', 'user'] }),
+    deletedAt: ts('deleted_at'),
+  },
+  (t) => [index('channel_assets_channel_idx').on(t.channelId)],
 );
 
 export const benchmarks = pgTable(

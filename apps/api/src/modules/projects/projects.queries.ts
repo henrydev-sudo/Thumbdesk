@@ -1,6 +1,6 @@
-import { and, asc, desc, eq, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import type { DbOrTx } from '../../db/client.js';
-import { inOrg } from '../../db/org-scope.js';
+import { inOrg, projectInOrg } from '../../db/org-scope.js';
 import {
   benchmarks,
   channels,
@@ -118,4 +118,10 @@ export async function findIdeaReferences(db: DbOrTx, projectId: string) {
 
 export async function findOptions(db: DbOrTx, projectId: string): Promise<OptionRow[]> {
   return db.select().from(designOptions).where(eq(designOptions.projectId, projectId)).orderBy(asc(designOptions.label));
+}
+
+/** Labels of the given options of this organisation's projects. */
+export async function findOptionLabels(db: DbOrTx, ids: string[]): Promise<Array<{ id: string; label: string }>> {
+  if (ids.length === 0) return [];
+  return db.select({ id: designOptions.id, label: designOptions.label }).from(designOptions).where(and(inArray(designOptions.id, ids), projectInOrg(designOptions.projectId)));
 }

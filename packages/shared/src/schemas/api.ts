@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { CANVAS_HEIGHT, CANVAS_WIDTH, CRITERION_LABEL_MAX, CUTOUT_METHODS, DEFAULT_YOUTUBE_OPTIONS, EXPORT_FILE_IDS, FIX_AGENT_IDS, LAYER_KINDS, LESSON_AGENT_IDS, OPTION_LABELS, RUBRIC_TOTAL, TEAMS, TEMPLATE_STARTER_KEYS, TEXT_FONTS, YOUTUBE_IMAGE_FORMATS, YOUTUBE_IMAGE_SIZES, YOUTUBE_SIZE_TARGETS , criteriaProblem } from '../constants.js';
 import { activeAgentIdSchema, agentIdSchema, designDocumentSchema, documentPatchSchema } from './design-document.js';
+import { copySourceSchema } from './reuse.js';
 
 const id = z.string().min(1);
 const isoDate = z.string();
@@ -106,6 +107,9 @@ export const projectSchema = z.object({
   approvedBy: z.string().nullable(),
   approvedOptionId: z.string().nullable(),
   approvedDocumentVersion: z.number().int().nullable(),
+  /** Set when the project started from an earlier project's design (docs/12 #4). */
+  copiedFromProjectId: z.string().nullable(),
+  copiedFromOptionId: z.string().nullable(),
   createdAt: isoDate,
   createdBy: z.string(),
   updatedAt: isoDate,
@@ -139,6 +143,11 @@ export const sourceImageSchema = z.object({
    */
   cutoutMethod: z.enum(CUTOUT_METHODS).nullable(),
   uploadedAt: isoDate,
+  /** Where the picture came from when it is not a plain upload: a video frame, a channel asset, an earlier project. */
+  originNote: z.string().nullable(),
+  /** The earlier project whose original this record points at (the same file and sha256). */
+  copiedFromProjectId: z.string().nullable(),
+  channelAssetId: z.string().nullable(),
 });
 export type SourceImage = z.infer<typeof sourceImageSchema>;
 
@@ -681,7 +690,14 @@ export const youtubeImageOptionsSchema = z.object({
 export type YoutubeImageOptions = z.infer<typeof youtubeImageOptionsSchema>;
 
 /** One uploaded original in the zip: where it is, what it was called, its hash and upload time. */
-export const manifestOriginalSchema = z.object({ path: z.string(), originalFileName: z.string(), sha256: z.string(), uploadedAt: isoDate });
+export const manifestOriginalSchema = z.object({
+  path: z.string(),
+  originalFileName: z.string(),
+  sha256: z.string(),
+  uploadedAt: isoDate,
+  /** Where the original came from when it was not uploaded to this project: an earlier project, the channel's assets, a video frame. */
+  origin: z.string().optional(),
+});
 export type ManifestOriginal = z.infer<typeof manifestOriginalSchema>;
 
 export const manifestSchema = z.object({
@@ -761,7 +777,13 @@ export const agentStateSchema = z.object({
 });
 export type AgentState = z.infer<typeof agentStateSchema>;
 
-export const projectSummarySchema = z.object({ id, fileName: z.string(), updatedAt: isoDate });
+export const projectSummarySchema = z.object({
+  id,
+  fileName: z.string(),
+  updatedAt: isoDate,
+  /** The design "Start a new thumbnail from this design" would copy; null when there is none yet. */
+  copySource: copySourceSchema.nullable(),
+});
 export type ProjectSummary = z.infer<typeof projectSummarySchema>;
 
 // ---------- Requests ----------

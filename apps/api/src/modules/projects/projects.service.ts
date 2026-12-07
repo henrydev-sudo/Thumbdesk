@@ -7,6 +7,7 @@ import {
   uuidv7,
   type Benchmark,
   type Channel,
+  type CopySource,
   type DesignOption,
   type IdeaReference,
   type Project,
@@ -32,6 +33,7 @@ import {
   findChannels,
   findFirstChannel,
   findIdeaReferences,
+  findOptionLabels,
   findOptions,
   findProject,
   findRecentProjects,
@@ -66,6 +68,8 @@ export function toProjectDto(row: ProjectRow): Project {
     approvedBy: row.approvedBy,
     approvedOptionId: row.approvedOptionId,
     approvedDocumentVersion: row.approvedDocumentVersion,
+    copiedFromProjectId: row.copiedFromProjectId,
+    copiedFromOptionId: row.copiedFromOptionId,
     createdAt: row.createdAt.toISOString(),
     createdBy: row.createdBy,
     updatedAt: row.updatedAt.toISOString(),
@@ -168,9 +172,22 @@ export async function createProject(userId: string, fileName: string | undefined
   return toProjectDto(row);
 }
 
+/**
+ * The design a new thumbnail would start from (docs/12 #4): the approved one, else the option
+ * being worked on. Null when the project has no design yet.
+ */
+export function copySourceOf(project: Pick<ProjectRow, 'approvedOptionId' | 'selectedOptionId'>, labels: ReadonlyMap<string, string>): CopySource | null {
+  const approved = project.approvedOptionId ? labels.get(project.approvedOptionId) : undefined;
+  if (project.approvedOptionId && approved) return { optionId: project.approvedOptionId, optionLabel: approved, isApproved: true };
+  const selected = project.selectedOptionId ? labels.get(project.selectedOptionId) : undefined;
+  return project.selectedOptionId && selected ? { optionId: project.selectedOptionId, optionLabel: selected, isApproved: false } : null;
+}
+
 export async function listRecentProjects(): Promise<ProjectSummary[]> {
   const rows = await findRecentProjects(db, 12);
-  return rows.map((r) => ({ id: r.id, fileName: r.fileName, updatedAt: r.updatedAt.toISOString() }));
+  const optionIds = rows.flatMap((r) => [r.approvedOptionId, r.selectedOptionId].filter((x): x is string => x !== null));
+  const labels = new Map((await findOptionLabels(db, optionIds)).map((o) => [o.id, o.label]));
+  return rows.map((r) => ({ id: r.id, fileName: r.fileName, updatedAt: r.updatedAt.toISOString(), copySource: copySourceOf(r, labels) }));
 }
 
 export async function updateProject(
@@ -279,6 +296,9 @@ export async function listSourceImages(dbx: DbOrTx, projectId: string): Promise<
     maskFileId: image.maskFileId,
     cutoutMethod: image.cutoutMethod,
     uploadedAt: image.createdAt.toISOString(),
+    originNote: image.originNote,
+    copiedFromProjectId: image.copiedFromProjectId,
+    channelAssetId: image.channelAssetId,
   }));
 }
 

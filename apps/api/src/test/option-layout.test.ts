@@ -22,6 +22,9 @@ const source = (layerKind: SourceImage['layerKind'], name: string, width: number
   maskFileId: null,
   cutoutMethod: null,
   uploadedAt: new Date(0).toISOString(),
+  originNote: null,
+  copiedFromProjectId: null,
+  channelAssetId: null,
 });
 
 const background = source('background', 'shop', 1920, 1080);

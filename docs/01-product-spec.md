@@ -73,6 +73,17 @@ Bốn thẻ, xếp lưới 2 × 2, cột phải là đội agent của bước n
      vẫn giữ ảnh). Tối đa 40 ảnh mỗi kênh. Ảnh người và đồ vật được cắt nền một lần, lần
      đầu dùng trong dự án; các lần sau dùng lại phần đã cắt (dấu chấm kèm chữ cho biết đã
      cắt hay chưa). Logo và Graphic giữ nguyên. Danh sách có đủ bốn trạng thái.
+   - **Fonts (docs/12 #3):** khi sửa kênh có mục nhỏ "Fonts" để tải font riêng của tổ chức.
+     Chỉ nhận TTF hoặc OTF, tối đa 5 MB. Máy chủ đọc chữ ký đầu tệp, không tin đuôi tệp.
+     Tên font lấy từ bảng name của tệp. Tệp lưu một lần với sha256, như ảnh gốc. Mỗi dòng
+     có chữ mẫu, định dạng, dung lượng, người tải. Font thiếu chữ tiếng Việt có chấm vàng
+     "Thiếu n chữ tiếng Việt". Font tải lên hiện ở mọi ô chọn font (nhóm "Uploaded"), ở
+     font nhận diện của kênh, ở kiểu chữ của mẫu thiết kế, và trong danh sách font của
+     agent. Ô chọn font trong Properties có nút tải font ngay cạnh.
+   - Ai trong tổ chức cũng tải font được. Chỉ chủ tổ chức (org owner) bỏ được font khỏi
+     danh sách. Lý do: một font dùng chung cho mọi kênh, mọi thiết kế và mọi agent của tổ
+     chức; một thành viên bỏ font sẽ đổi lựa chọn của cả nhóm. Bỏ font không xoá tệp:
+     thiết kế đã dùng font đó vẫn vẽ và vẫn sửa được, chỉ không chọn mới được nữa.
    - Kênh nhớ chủ đề (topic standard) đã dùng. Dự án mới bắt đầu ở kênh của dự án gần nhất
      và ở chủ đề kênh đó dùng lần trước; đổi dự án chưa có chủ đề sang kênh khác thì nhận
      chủ đề của kênh đó. Cả hai đều ghi vào lịch sử.
@@ -501,16 +512,31 @@ Bố cục từ trái sang phải:
     dòng lịch sử); `[` và `]` đổi thứ tự; Esc bỏ chọn; phím chọn công cụ V (Move), M (Select
     area), L (Lasso), C (Crop), B (Brush), E (Eraser), R (Retouch), N (Pen), U (Shape),
     T (Text), P (Add image), I (Color picker), Z (Zoom).
-  - Layer chữ: chọn font (Anton, Inter, JetBrains Mono) và nút đổi nhanh chữ in hoa, chữ
+  - Layer chữ: chọn font và nút đổi nhanh chữ in hoa, chữ
     thường; căn dòng trái, giữa, phải; nút "Italic" (chữ nghiêng); "Letter spacing" (khoảng
     cách chữ) và "Line height" (khoảng cách dòng). Căn dòng chỉ thấy khác khi chữ có từ hai
     dòng. Font không có bản nghiêng riêng, nên chữ nghiêng là chữ thường nghiêng 12° quanh
     đường chân chữ, giống nhau trên trình duyệt, ảnh máy chủ vẽ và PSD (Faux Italic).
+  - Font có sẵn (12/2026, docs/12 #3): Anton, Inter, JetBrains Mono và mười font tiêu đề đậm
+    đủ dấu tiếng Việt, đều theo giấy phép SIL OFL: Be Vietnam Pro Black, Montserrat Black,
+    Oswald Bold, Roboto Condensed Bold, Bangers, Barlow Condensed ExtraBold, Saira Condensed
+    Black, Kanit Black, Paytone One, Bungee. Tệp giấy phép nằm cạnh font, trong
+    `apps/web/public/fonts/licences` và `apps/api/assets/fonts/render/licences`. Sau đó là
+    nhóm "Uploaded": font tổ chức đã tải lên. Trình duyệt và máy chủ vẽ cùng font, nên ảnh
+    agent nhìn khớp với canvas (sai lệch trung bình dưới 1,3/255). Thiết kế cũ vẫn mở được: font cũ giữ nguyên.
+  - **Channel text styles (docs/12 #8):** cuối Properties của layer chữ có danh sách kiểu chữ
+    của kênh. "Save this style" lưu font, màu hoặc gradient, viền, bóng, hiệu ứng, khoảng
+    cách chữ, chữ nghiêng và kiểu chữ hoa của layer thành một kiểu có tên. Bấm một kiểu để
+    áp cho layer đang chọn: một dòng lịch sử, ghi là sửa của bạn, nguồn gốc layer không
+    đổi. Kiểu đang khớp với layer có chấm "In use". Nút X xoá kiểu khỏi kênh; chữ đã dùng
+    kiểu đó giữ nguyên. Tên kiểu không trùng trong một kênh, tối đa 40 kiểu.
   - Dấu tiếng Việt chạm dòng trên: chữ hoa mang hai dấu chồng (Ấ, Ồ, Ẫ) cần khoảng cách
     dòng lớn hơn, nhất là khi dòng trên có dấu nặng hay chữ có đuôi (g, y, p) và khi chữ có
     viền. Khi có thể chạm, dưới "Line height" hiện thẻ "Accents may touch" (chấm vàng kèm
     chữ) nói dòng nào và mức nên dùng, cùng nút "Set line height to 1.25" đặt luôn mức đó.
-    Đây là quy tắc ước lượng theo font có sẵn: chỉ cảnh báo, không chặn.
+    Mức này tính theo số đo của chính font đang dùng: độ cao dấu chồng, độ sâu dấu nặng,
+    ascent và descent (docs/12 #3). Font tải lên được đo lúc tải. Font không rõ số đo thì
+    dùng quy tắc ước lượng cũ. Chỉ cảnh báo, không chặn.
   - Nút đồng hồ cạnh thanh zoom bật nhãn thời lượng "12:34" ở góc dưới phải, đúng chỗ YouTube
     đè lên thumbnail, để bạn tránh đặt chữ vào đó. Nhãn chỉ hiện trong lúc sửa, không nằm
     trong thiết kế, ảnh xuất hay PSD.

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { initializeCanvas, readPsd, writePsd, type Psd } from 'ag-psd';
-import { designDocumentSchema, type ImageLayer, type SourceImage, type TextLayer } from '@thumbdesk/shared';
+import { designDocumentSchema, orgFontRef, type ImageLayer, type SourceImage, type TextLayer } from '@thumbdesk/shared';
 import { nearestFont, piecesFromPsd, psdColor, psdPatch, zonesForPictures } from './psd-import';
 
 // Node has no canvas; reading with useImageData only needs pixel buffers.
@@ -125,6 +125,11 @@ test('colours and fonts', () => {
   assert.equal(nearestFont('BebasNeue-Bold'), 'Anton');
   assert.equal(nearestFont('Courier New'), 'JetBrains Mono');
   assert.equal(nearestFont('SVN-Gilroy'), 'Inter');
+  // The same font when ThumbDesk has it: bundled by PostScript or family name, or uploaded.
+  assert.equal(nearestFont('Montserrat-Black'), 'Montserrat Black');
+  assert.equal(nearestFont('Kanit Black'), 'Kanit Black');
+  const uploaded = { ref: orgFontRef('0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b'), family: 'SVN Gilroy', postscriptName: 'SVN-Gilroy' };
+  assert.equal(nearestFont('SVN-Gilroy', [uploaded]), uploaded.ref);
 });
 
 test('style runs come in as word colours and sizes around the look most letters have', () => {

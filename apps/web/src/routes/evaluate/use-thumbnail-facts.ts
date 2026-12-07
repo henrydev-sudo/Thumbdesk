@@ -1,8 +1,9 @@
-import { CANVAS_HEIGHT, CANVAS_WIDTH, diacriticClashes, styledLines, type DesignDocument, type Layer } from '@thumbdesk/shared';
+import { CANVAS_HEIGHT, CANVAS_WIDTH, diacriticClashes, fontFacts, styledLines, type DesignDocument, type Layer } from '@thumbdesk/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { loadAssets } from '@/canvas/assets';
 import { layerBounds, renderDocument } from '@/canvas/render';
 import { useDocumentAssets } from '@/canvas/use-document-assets';
+import { useOrgFonts } from '@/data/use-org-fonts';
 import { meanColor, parseHexColor, type Pixels, type Rgb, type TextColors } from './pixel-checks';
 import type { TextBox } from './placements';
 
@@ -37,6 +38,7 @@ export type ThumbnailFacts = { texts: TextBox[]; pixels: Pixels | null; allText:
 /** What the checks read from the design: its text boxes and a small render of the picture. */
 export function useThumbnailFacts(doc: DesignDocument | null): { facts: ThumbnailFacts | null; error: string | null; retry: () => void } {
   const { assets, error, retry } = useDocumentAssets(doc);
+  const orgFonts = useOrgFonts().data;
   const facts = useMemo(() => {
     if (!doc || !assets) return null;
     const layers: Array<Extract<Layer, { kind: 'text' }>> = [];
@@ -57,11 +59,11 @@ export function useThumbnailFacts(doc: DesignDocument | null): { facts: Thumbnai
       return [{ name: l.name, fill, stroke, box: { left: box.left * k, top: box.top * k, right: box.right * k, bottom: box.bottom * k } }];
     });
     const accentClashes = layers.flatMap((l): AccentClash[] => {
-      const found = diacriticClashes(l);
+      const found = diacriticClashes(l, fontFacts(l.fontFamily, orgFonts ?? []));
       return found.length > 0 ? [{ name: l.name, lines: found.map((c) => c.line), neededLineHeight: Math.max(...found.map((c) => c.neededLineHeight)) }] : [];
     });
     return { texts, pixels, allText: layers.map((l) => l.text).join(' '), textColors, accentClashes };
-  }, [doc, assets]);
+  }, [doc, assets, orgFonts]);
   return { facts, error, retry };
 }
 

@@ -23,8 +23,10 @@ import {
   hasPhotoEdits,
   DEFAULT_TEXT_LINE_HEIGHT,
   effectsReach,
+  extrudePixels,
   ITALIC_SLANT,
   regionPixels,
+  renderFontFamily,
   shapeGeometry,
   shapeReach,
   SMOOTH_PASSES,
@@ -68,7 +70,7 @@ function measurer(): OffscreenCanvasRenderingContext2D {
 
 /** The layer's font, or the font of words at `size` times the layer's font size (docs/11). */
 function textFont(layer: TextLayer, size = 1): string {
-  return `${layer.fontSize * size}px "${layer.fontFamily}", Impact, sans-serif`;
+  return `${layer.fontSize * size}px "${renderFontFamily(layer.fontFamily)}", Impact, sans-serif`;
 }
 
 export function textLines(layer: TextLayer): string[] {
@@ -831,6 +833,31 @@ export function renderLayerPixels(layer: Layer, assets: Assets, opts: { applyMas
   else if (visible.kind === 'paint') drawPaintLayer(ctx, visible, 1);
   else return null;
   return { left, top, width, height, data: ctx.getImageData(0, 0, width, height).data };
+}
+
+/**
+ * Only the 3D depth effect of a layer (docs/12 #8), at the effect's opacity, in document
+ * coordinates: the PSD bakes it into a layer of its own just under the layer. The layer is
+ * drawn and faded as layerSheet draws it, so the depth matches the canvas.
+ */
+export function renderExtrudePixels(layer: Layer, effectId: string, assets: Assets): LayerPixels | null {
+  const effects = visibleEffects(layer);
+  if (!effects.some((e) => e.id === effectId && e.kind === 'extrude')) return null;
+  const b = layerBounds(layer, assets);
+  const reach = effectsReach(effects, 1) + Math.ceil(layerPad(layer));
+  const left = Math.max(0, Math.floor(b.left) - reach);
+  const top = Math.max(0, Math.floor(b.top) - reach);
+  const right = Math.min(CANVAS_WIDTH, Math.ceil(b.right) + reach);
+  const bottom = Math.min(CANVAS_HEIGHT, Math.ceil(b.bottom) + reach);
+  if (right <= left || bottom <= top) return null;
+  const { ctx } = workCanvas(right - left, bottom - top);
+  ctx.translate(-left, -top);
+  drawPlainLayer(ctx, { ...layer, isVisible: true, opacity: 1 } as Layer, assets, { scale: 1, applyMasks: true });
+  const width = right - left;
+  const height = bottom - top;
+  const px = ctx.getImageData(0, 0, width, height);
+  applyFades({ left, top, width, height, data: px.data }, fadesOf(layer), layer.transform, layerBox(layer, assets), 1);
+  return { left, top, width, height, data: extrudePixels(px.data, width, height, effectId, effects, 1) };
 }
 
 /** A whole image (an original photo) as pixels. */

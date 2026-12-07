@@ -1,3 +1,4 @@
+import { assertUsableFonts } from '../org-fonts/org-fonts.service.js';
 import { briefStateOf } from '../../lib/brief-request.js';
 import {
   DEFAULT_PROJECT_NAME,
@@ -119,6 +120,7 @@ const CHANNEL_EXISTS = 'Đã có kênh tên này. Bạn chọn kênh đó trong 
 /** Adds a channel, with or without a saved design identity: the user chooses when adding. */
 export async function createChannel(userId: string, input: z.infer<typeof createChannelRequestSchema>): Promise<Channel> {
   if ((await findChannels(db)).some((c) => isSameChannelName(c.name, input.name))) throw new AppError('CONFLICT', CHANNEL_EXISTS);
+  if (input.identity) await assertUsableFonts(db, [input.identity.fontFamily]);
   return toChannelDto(await insertChannel(db, { id: uuidv7(), name: input.name, identity: input.identity, updatedBy: userId }));
 }
 
@@ -128,6 +130,8 @@ export async function updateChannel(channelId: string, userId: string, changes: 
   if (changes.name !== undefined && !isSameChannelName(changes.name, channel.name)) {
     if ((await findChannels(db)).some((c) => c.id !== channelId && isSameChannelName(c.name, changes.name ?? ''))) throw new AppError('CONFLICT', CHANNEL_EXISTS);
   }
+  // The channel's font: a bundled font or one in the organisation's list (docs/12 #3); a removed upload it already has stays allowed.
+  if (changes.identity) await assertUsableFonts(db, [changes.identity.fontFamily], channel.identity ? [channel.identity.fontFamily] : []);
   const row = await updateChannelRow(db, channelId, { ...changes, updatedBy: userId });
   return toChannelDto(row ?? channel);
 }

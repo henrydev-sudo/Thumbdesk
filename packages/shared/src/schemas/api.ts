@@ -1,8 +1,9 @@
 import { z } from 'zod';
-import { CANVAS_HEIGHT, CANVAS_WIDTH, CRITERION_LABEL_MAX, CUTOUT_METHODS, DEFAULT_YOUTUBE_OPTIONS, EXPORT_FILE_IDS, FIX_AGENT_IDS, LAYER_KINDS, LESSON_AGENT_IDS, OPTION_LABELS, RUBRIC_TOTAL, TEAMS, TEMPLATE_STARTER_KEYS, TEXT_FONTS, YOUTUBE_IMAGE_FORMATS, YOUTUBE_IMAGE_SIZES, YOUTUBE_SIZE_TARGETS , criteriaProblem } from '../constants.js';
+import { CANVAS_HEIGHT, CANVAS_WIDTH, CRITERION_LABEL_MAX, CUTOUT_METHODS, DEFAULT_YOUTUBE_OPTIONS, EXPORT_FILE_IDS, FIX_AGENT_IDS, LAYER_KINDS, LESSON_AGENT_IDS, OPTION_LABELS, RUBRIC_TOTAL, TEAMS, TEMPLATE_STARTER_KEYS, YOUTUBE_IMAGE_FORMATS, YOUTUBE_IMAGE_SIZES, YOUTUBE_SIZE_TARGETS , criteriaProblem } from '../constants.js';
 import { activeAgentIdSchema, agentIdSchema, designDocumentSchema, documentPatchSchema } from './design-document.js';
 import { copySourceSchema } from './reuse.js';
 import { photoEditSchema } from '../lib/photo-edits.js';
+import { fontFamilySchema, fontLabel, isOrgFontRef, type OrgFontInfo } from '../lib/fonts.js';
 
 const id = z.string().min(1);
 const isoDate = z.string();
@@ -20,7 +21,8 @@ export const hexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Màu phải
  * channel: the text style the idea agent builds options with, and notes every agent reads.
  */
 export const channelIdentitySchema = z.object({
-  fontFamily: z.enum(TEXT_FONTS),
+  /** A bundled font or one the organisation uploaded (docs/12 #3); the API checks the upload is the organisation's. */
+  fontFamily: fontFamilySchema,
   textFill: hexColorSchema,
   textStroke: hexColorSchema,
   /** The channel's own colour; a second choice for the text, and what the colour agent keeps. */
@@ -42,9 +44,9 @@ export const DEFAULT_CHANNEL_IDENTITY: ChannelIdentity = {
 };
 
 /** The identity in one line, as agents read it and as the history records it. */
-export function describeChannelIdentity(identity: ChannelIdentity): string {
+export function describeChannelIdentity(identity: ChannelIdentity, orgFonts: readonly Pick<OrgFontInfo, 'ref' | 'family'>[] = []): string {
   return [
-    `font ${identity.fontFamily}`,
+    `font ${isOrgFontRef(identity.fontFamily) ? `"${fontLabel(identity.fontFamily, orgFonts)}" (uploaded by the team)` : identity.fontFamily}`,
     `text colour ${identity.textFill} with outline ${identity.textStroke}`,
     `channel colour ${identity.accentColor}`,
     `at most ${identity.maxWords} words${identity.textCase === 'upper' ? ', in capitals' : ''}`,
@@ -255,7 +257,7 @@ export const templateLayoutSchema = z.object({
   /** A colour block behind the text. */
   band: slotBox.extend({ fill: hexColorSchema, opacity: z.number().min(0.05).max(1) }).nullable(),
   /** The template's own text style. Null: the channel identity's, or the idea agent's choice. */
-  textStyle: z.object({ fontFamily: z.enum(TEXT_FONTS), fill: hexColorSchema, strokeColor: hexColorSchema }).nullable(),
+  textStyle: z.object({ fontFamily: fontFamilySchema, fill: hexColorSchema, strokeColor: hexColorSchema }).nullable(),
 });
 export type TemplateLayout = z.infer<typeof templateLayoutSchema>;
 

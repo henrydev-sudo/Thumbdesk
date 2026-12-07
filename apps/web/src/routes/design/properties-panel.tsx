@@ -1,4 +1,4 @@
-import { DEFAULT_TEXT_LINE_HEIGHT, diacriticClashes, MAX_MARKS_PER_LAYER, MAX_WORD_SIZE, MIN_WORD_SIZE, shiftTextStyles, sizeAt, styleRange, TEXT_FONTS, type AdjustmentLayer, type DocumentPatch, type ImageLayer, type Layer, type LayerChanges, type PaintLayer, type ShapeLayer, type TextAlign, type TextLayer } from '@thumbdesk/shared';
+import { DEFAULT_TEXT_LINE_HEIGHT, diacriticClashes, MAX_MARKS_PER_LAYER, MAX_WORD_SIZE, MIN_WORD_SIZE, shiftTextStyles, sizeAt, styleRange, type AdjustmentLayer, type DocumentPatch, type ImageLayer, type Layer, type LayerChanges, type PaintLayer, type ShapeLayer, type TextAlign, type TextLayer } from '@thumbdesk/shared';
 import { AlignCenter, AlignLeft, AlignRight, Italic, type LucideIcon } from 'lucide-react';
 import { forwardRef, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -8,6 +8,9 @@ import { cn } from '@/lib/cn';
 import { BlendSection, GradientFields } from './blend-section';
 import { CurvesSection } from './curves-section';
 import { EffectsSection } from './effects-section';
+import { TextStylesSection } from './text-styles-section';
+import { FontSelect } from '@/components/font-select';
+import { useFontFacts } from '@/data/use-org-fonts';
 import { textLayerName } from './new-layers';
 import { ColorField, NumberField, SliderField } from './property-fields';
 
@@ -24,6 +27,8 @@ type Props = {
   /** The effect opened in the Effects list, shared with the Layers panel's effect rows. */
   openEffectId: string | null;
   onOpenEffect: (id: string | null) => void;
+  /** The project's channel, whose text styles are listed for a text layer (docs/12 #8). */
+  channelId?: string;
 };
 
 const ADJUSTMENT_GROUPS = [
@@ -215,13 +220,14 @@ function CutFields({ layer, onEdit, onMerge, isMerging, isReadOnly }: { layer: T
   );
 }
 
-const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<Props, 'layer' | 'onLive' | 'onMerge' | 'isMerging' | 'openEffectId' | 'onOpenEffect'>>(function TextFields({ layer, onEdit, isReadOnly }, ref) {
+const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<Props, 'layer' | 'onLive' | 'onMerge' | 'isMerging' | 'openEffectId' | 'onOpenEffect' | 'channelId'>>(function TextFields({ layer, onEdit, isReadOnly }, ref) {
   const [text, setText] = useState(layer.text);
   useEffect(() => setText(layer.text), [layer.text]);
   // The letters picked in the Text box, for colouring some words only.
   const [picked, setPicked] = useState<{ start: number; end: number }>({ start: 0, end: 0 });
   const change = (changes: LayerChanges, summary: string) => onEdit([{ op: 'updateLayer', layerId: layer.id, changes }], summary);
-  const clashes = diacriticClashes(layer);
+  // Where this font draws its marks (docs/12 #3); an unknown font falls back to the rule of thumb.
+  const clashes = diacriticClashes(layer, useFontFacts(layer.fontFamily));
   const isUpper = layer.text === layer.text.toUpperCase() && layer.text !== layer.text.toLowerCase();
   const commitText = () => {
     const next = text.trim() === '' ? layer.text : text;
@@ -272,20 +278,8 @@ const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<P
       <div className="grid grid-cols-[1fr_auto] items-end gap-2">
         <div>
           <Label htmlFor="font-family">Font</Label>
-          <select
-            id="font-family"
-            className="h-7 w-full rounded border border-border-strong bg-surface-2 px-2 text-xs"
-            value={layer.fontFamily}
-            disabled={isReadOnly}
-            onChange={(e) => change({ fontFamily: e.target.value }, `Set font to ${e.target.value}`)}
-          >
-            {/* A font the app does not offer (older designs) stays listed, so opening the layer changes nothing. */}
-            {[...new Set([layer.fontFamily, ...TEXT_FONTS])].map((font) => (
-              <option key={font} value={font}>
-                {font}
-              </option>
-            ))}
-          </select>
+          {/* A font the app no longer offers (older designs, a removed upload) stays listed, so opening the layer changes nothing. */}
+          <FontSelect id="font-family" value={layer.fontFamily} disabled={isReadOnly} canUpload onChange={(font, label) => font !== layer.fontFamily && change({ fontFamily: font }, `Set font to ${label}`)} />
         </div>
         <button
           type="button"
@@ -438,7 +432,7 @@ const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<P
  * and outline for shapes; light and colour sliders and curves for adjustments; the hand edits of a
  * photo with a way to take them back; the layer's effects.
  */
-export const PropertiesPanel = forwardRef<HTMLTextAreaElement, Props>(function PropertiesPanel({ layer, onEdit, onLive, onMerge, isMerging, isReadOnly, openEffectId, onOpenEffect }, ref) {
+export const PropertiesPanel = forwardRef<HTMLTextAreaElement, Props>(function PropertiesPanel({ layer, onEdit, onLive, onMerge, isMerging, isReadOnly, openEffectId, onOpenEffect, channelId }, ref) {
   const t = layer.transform;
   const disabled = isReadOnly || layer.isLocked;
   const setTransform = (changes: Partial<typeof t>, summary: string) => onEdit([{ op: 'updateLayer', layerId: layer.id, changes: { transform: { ...t, ...changes } } }], summary);
@@ -446,6 +440,7 @@ export const PropertiesPanel = forwardRef<HTMLTextAreaElement, Props>(function P
     <div className="space-y-2">
       {layer.isLocked && <p className="text-xs text-text-2">Layer đang khoá. Bạn mở khoá ở danh sách trên để sửa.</p>}
       {layer.kind === 'text' && <TextFields ref={ref} layer={layer} onEdit={onEdit} isReadOnly={disabled} />}
+      {layer.kind === 'text' && channelId && <TextStylesSection layer={layer} channelId={channelId} onEdit={onEdit} isReadOnly={disabled} />}
       {layer.kind === 'shape' && <ShapeFields layer={layer} onEdit={onEdit} isReadOnly={disabled} />}
       {layer.kind === 'image' && <ImageFields layer={layer} onEdit={onEdit} onMerge={onMerge} isMerging={isMerging} isReadOnly={disabled} />}
       {layer.kind === 'paint' && <p className="text-xs text-text-2">Layer nét vẽ tay, {layer.strokes.length} nét. Bạn dùng Brush để vẽ thêm và Eraser để xoá bớt.</p>}

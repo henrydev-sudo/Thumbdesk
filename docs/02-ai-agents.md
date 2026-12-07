@@ -11,7 +11,7 @@ Mười ba agent, mỗi agent một việc. Người dùng chỉ đưa yêu cầ
 | `research` | 1, 3, trang Standards | Chấm ảnh tham chiếu của chủ đề theo cùng bộ tiêu chí; ở trang Standards, đọc thumbnail chuẩn và đề xuất tiêu chí cùng mẫu thiết kế (mục 7) | bộ tiêu chuẩn của dự án, ảnh tham chiếu; thumbnail chuẩn kèm số liệu | danh sách `Benchmark` kèm điểm từng tiêu chí; đề xuất tiêu chí và mẫu | Keep / Discard với đề xuất |
 | `idea` | 1, 2 | Đề xuất phương án bố cục và chữ | brief, layer, benchmark, mẫu ý tưởng | 3 `DesignOption` (bước 1) hoặc 1 đề xuất đổi phương án (bước 2) | Chọn 1 |
 | `layout` | 2 | Sắp bố cục | thiết kế hiện tại | đề xuất đổi vị trí, cỡ, lật bố cục; đặt ảnh của người dùng; làm ảnh mờ dần vào nền, gom layer thành nhóm, kẹp layer vào layer dưới | Keep / Discard |
-| `text` | 2, 3 | Viết và dàn chữ | thiết kế, brief | đề xuất đổi nội dung, cỡ, vị trí, màu chữ; tô riêng hoặc phóng to từ khoá; tô gradient | Keep / Discard |
+| `text` | 2, 3 | Viết và dàn chữ | thiết kế, brief, font được dùng, kiểu chữ của kênh | đề xuất đổi nội dung, cỡ, vị trí, màu chữ; tô riêng hoặc phóng to từ khoá; tô gradient; đổi font; áp kiểu chữ của kênh; khối chữ 3D | Keep / Discard |
 | `retouch` | 2 | Chỉnh mặt, biểu cảm | layer nhân vật | đề xuất phóng mặt, làm rõ biểu cảm | Keep / Discard |
 | `color` | 2, 3 | Màu và ánh sáng | thiết kế, benchmark | đề xuất thêm hoặc đổi layer chỉnh màu (cả exposure, vibrance, nhiệt màu, vùng tối, vùng sáng, đường cong Curves, vignette, làm nét), làm mờ riêng ảnh nền, cách trộn cho layer ánh sáng | Keep / Discard |
 | `critic` | 2, 3 | Chấm theo danh sách tiêu chí của chủ đề, kiểm tra cỡ điện thoại | thiết kế, tiêu đề, benchmark | `Evaluation` kèm lý do từng tiêu chí; có thể kèm đề xuất | Đọc điểm |
@@ -54,6 +54,29 @@ Hai trường trả lời mới (07/12/2026):
 - Text agent, mỗi mục `highlights`: `size` là bội số cỡ chữ của layer, từ 0,5 đến 2, hoặc null để
   giữ cỡ của layer. Máy chủ kẹp số vào khoảng đó và tăng khoảng dòng khi chữ to làm dấu tiếng Việt
   chạm dòng trên.
+
+Ba trường trả lời mới của Text agent (07/12/2026, docs/12 #3 và #8), mỗi mục sửa có cả ba:
+
+- `font`: tên một font được dùng, hoặc null để giữ. Prompt liệt kê font có sẵn kèm một dòng
+  tả dáng chữ (`BUILT_IN_FONTS.look`), rồi font tổ chức đã tải lên theo tên họ font. Font thiếu
+  chữ tiếng Việt được ghi rõ để agent tránh. Máy chủ đổi tên họ font thành mã `org-font:<id>`.
+  Tên lạ bị bỏ.
+- `textStyle`: tên một kiểu chữ của kênh, hoặc null. Máy chủ tìm đúng tên (không phân biệt hoa
+  thường) trong kiểu chữ của kênh dự án. Có thì kiểu chữ đặt font, màu, viền, bóng, hiệu ứng,
+  khoảng cách chữ, chữ nghiêng và chữ hoa; màu, viền, nghiêng và font agent đưa riêng bị bỏ.
+  Nội dung, cỡ, vị trí và từ khoá vẫn theo agent.
+- `extrude`: khối chữ 3D `{ depth, angle, color, farColor }`, hoặc null để giữ. Máy chủ kẹp
+  `depth` từ 2 đến 40 đơn vị (người dùng tự kéo được tới 80), đưa `angle` về -180 đến 180,
+  màu không hợp lệ thì dùng màu tối hơn của màu chữ. `depth` 0 bỏ khối 3D. Khối 3D thêm vào
+  dưới viền và phát sáng, như khi bạn thêm ở Properties.
+- Tên font hay kiểu chữ bị bỏ được ghi trong ghi chú của lần chạy: "Bỏ qua ... vì kênh không
+  có". Khi người dùng giữ đề xuất, API kiểm font một lần nữa (font có sẵn hoặc font tổ chức
+  còn trong danh sách). Đổi font thì khoảng dòng được tính lại theo số đo của font mới.
+- Không thêm lần gọi model nào, nên không cần mã giá mới; tổ chức dùng khoá riêng chạy như cũ.
+
+Nhận diện kênh mô tả font tải lên bằng tên họ font. Idea agent dùng font nhận diện, kể cả font
+tải lên. Research agent, khi đọc thumbnail chuẩn, chọn font gần nhất trong font có sẵn theo
+dòng tả dáng chữ.
 
 ## 2. Hai loại agent
 

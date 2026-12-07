@@ -49,7 +49,7 @@ providers.setProvidersForTests({
       }
       if (request.purpose === 'text.design') {
         const layerId = /"id": "([^"]+)",\s*"kind": "text"/.exec(request.prompt)?.[1] ?? '';
-        return request.schema.parse({ label: 'Bigger text', note: 'Chữ lớn hơn.', edits: [{ layerId, text: null, fontSize: 150, fill: null, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null, highlights: null, gradient: null }] });
+        return request.schema.parse({ label: 'Bigger text', note: 'Chữ lớn hơn.', edits: [{ layerId, text: null, fontSize: 150, fill: null, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null, highlights: null, gradient: null, font: null, textStyle: null, extrude: null }] });
       }
       if (request.purpose === 'critic.score') return request.schema.parse(withMustHaves(request, { criteria: shared.RUBRIC_V1.map((c) => ({ id: c.id, score: 1, reason: 'x' })) }));
       throw new Error(`no stub answer for ${request.purpose}`);

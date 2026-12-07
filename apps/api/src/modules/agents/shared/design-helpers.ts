@@ -3,6 +3,7 @@ import {
   CUTOUT_NOTES,
   DEFAULT_TEXT_LINE_HEIGHT,
   diacriticClashes,
+  fontFacts,
   CANVAS_WIDTH,
   hasCurves,
   styledLines,
@@ -40,12 +41,10 @@ function cutoutNote(source: SourceImage): string | undefined {
 /** Margin between the text and the canvas edge. */
 const TEXT_MARGIN = 56;
 
-/** Rough average glyph width per font, as a share of the font size (on the wide side). */
-const GLYPH_WIDTH: Record<string, number> = { Anton: 0.46, Inter: 0.56, 'JetBrains Mono': 0.6 };
-
 /** Estimated drawn width of a text layer, outline and scale included. */
 export function textWidth(layer: Pick<TextLayer, 'text' | 'fontFamily' | 'fontSize' | 'strokeWidth' | 'transform' | 'styles'>): number {
-  const perChar = GLYPH_WIDTH[layer.fontFamily] ?? 0.5;
+  // Rough average glyph width, a share of the font size (on the wide side); an uploaded font counts as average.
+  const perChar = fontFacts(layer.fontFamily)?.glyphWidth ?? 0.5;
   // Letters count by their size (docs/11): a word twice as big is twice as wide.
   const longest = Math.max(1, ...styledLines(layer).map(({ runs }) => runs.reduce((sum, r) => sum + r.text.length * r.size, 0)));
   return (longest * perChar * layer.fontSize + (layer.strokeWidth ?? 0) * 2) * Math.abs(layer.transform.scaleX);
@@ -269,7 +268,7 @@ export function buildDocumentFromPlan(plan: OptionPlan, sources: SourceImage[], 
   const fontSize = sizeFor(text);
   const lines = text.split('\n').length;
   // Vietnamese marks between two lines (a dot below over a capital's accent) get the room they need.
-  const lineHeight = Math.max(DEFAULT_TEXT_LINE_HEIGHT, ...diacriticClashes({ text, fontSize, strokeWidth: 8, strokeColor: style.strokeColor }).map((c) => c.neededLineHeight));
+  const lineHeight = Math.max(DEFAULT_TEXT_LINE_HEIGHT, ...diacriticClashes({ text, fontSize, strokeWidth: 8, strokeColor: style.strokeColor }, fontFacts(fontFamily)).map((c) => c.neededLineHeight));
   const textHeight = Math.round(lines * fontSize * lineHeight);
   const textBox: Box = { x: 0, y: isBottom ? CANVAS_HEIGHT - 40 - textHeight : slot.y, width: Math.round(Math.min(slot.width, measure(text, fontSize))), height: textHeight };
   const spare = Math.max(0, slot.width - textBox.width);

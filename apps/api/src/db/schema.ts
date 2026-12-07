@@ -10,6 +10,7 @@ import type {
   DesignDocument,
   DocumentPatch,
   ExportFileId,
+  FontShape,
   Manifest,
   Proposal,
   PsdOptions,
@@ -19,6 +20,7 @@ import type {
   TemplateGuide,
   TemplateLayout,
   LessonAgentId,
+  SavedTextStyle,
   TrainingExample,
   YoutubeImageOptions,
 } from '@thumbdesk/shared';
@@ -195,6 +197,22 @@ export const channels = pgTable('channels', {
   defaultStandardId: uuid('default_standard_id').references((): AnyPgColumn => standards.id),
 });
 
+/** A channel's named text styles (docs/12 #8): a text layer's look, applied to other text in one click. */
+export const channelTextStyles = pgTable(
+  'channel_text_styles',
+  {
+    ...audit,
+    organizationId: ownedBy(),
+    channelId: uuid('channel_id').notNull().references(() => channels.id),
+    name: text('name').notNull(),
+    style: jsonb('style').$type<SavedTextStyle>().notNull(),
+    /** Who saved it; never changed. */
+    createdBy: uuid('created_by').notNull().references(() => users.id),
+    deletedAt: ts('deleted_at'),
+  },
+  (t) => [uniqueIndex('channel_text_styles_name_unique').on(t.channelId, sql`lower(${t.name})`).where(sql`${t.deletedAt} IS NULL`)],
+);
+
 /** A topic standard: how thumbnails on one topic are scored, and pictures to compare with. */
 export const standards = pgTable('standards', {
   ...audit,
@@ -342,6 +360,28 @@ export const files = pgTable(
     height: integer('height'),
   },
   (t) => [uniqueIndex('files_org_sha256_mime_unique').on(t.organizationId, t.sha256, t.mimeType)],
+);
+
+/**
+ * Fonts an organisation uploaded (docs/12 #3). The file is stored once (files, with its
+ * sha256) and never changed; removing a font sets deleted_at, so designs that use it keep
+ * drawing. The facts are read and measured from the file once, at upload.
+ */
+export const orgFonts = pgTable(
+  'org_fonts',
+  {
+    ...audit,
+    organizationId: ownedBy(),
+    fileId: uuid('file_id').notNull().references(() => files.id),
+    family: text('family').notNull(),
+    postscriptName: text('postscript_name').notNull(),
+    format: text('format', { enum: ['ttf', 'otf'] }).notNull(),
+    facts: jsonb('facts').$type<{ ascent: number; descent: number; shape: FontShape; glyphWidth: number; missingVietnamese: string[] }>().notNull(),
+    /** Who uploaded it; never changed. */
+    createdBy: uuid('created_by').notNull().references(() => users.id),
+    deletedAt: ts('deleted_at'),
+  },
+  (t) => [uniqueIndex('org_fonts_file_unique').on(t.organizationId, t.fileId).where(sql`${t.deletedAt} IS NULL`)],
 );
 
 export const sourceImages = pgTable(

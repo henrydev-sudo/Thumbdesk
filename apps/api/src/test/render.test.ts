@@ -334,6 +334,41 @@ test('layer effects: an outline and a shadow are drawn around one layer at its o
   assert.ok(Math.abs(half[0] - 192) <= 2, `the outline fades with the layer: ${half.join(',')}`);
 });
 
+test('3D depth (docs/12 #8): drawn by the shared maths under a shape and under text, as the browser draws it', async () => {
+  const { applyLayerEffects } = await import('@thumbdesk/shared');
+  const load = async () => Buffer.alloc(0);
+  const depth = { id: 'x', kind: 'extrude', isVisible: true, color: '#804000', farColor: '#000000', angle: 0, depth: 30, opacity: 1 } as const;
+  const box = { ...base, id: 'box', name: 'Box', kind: 'shape', shape: 'rectangle', transform: { ...base.transform, x: 400, y: 200 }, width: 200, height: 100, isFilled: true, fill: '#00FF00', strokeColor: '#000000', strokeWidth: 0, effects: [depth] } as Layer;
+  const png = await renderDocumentPng(doc([box]), load);
+  assert.deepEqual(await pixel(png, 500, 250), [0, 255, 0], 'the shape covers its depth');
+  // The same slices the shared function paints: 1 px out is the near colour, 30 px out the far one.
+  const expected = new Uint8ClampedArray(64 * 3 * 4);
+  for (let y = 0; y < 3; y += 1) for (let x = 0; x < 20; x += 1) expected.set([0, 255, 0, 255], (y * 64 + x) * 4);
+  applyLayerEffects(expected, 64, 3, [depth], 1);
+  for (const dx of [1, 15, 29]) {
+    const i = (1 * 64 + 19 + dx) * 4;
+    assert.deepEqual(await pixel(png, 599 + dx, 250), [expected[i], expected[i + 1], expected[i + 2]], `${dx} px right of the shape`);
+  }
+  assert.deepEqual(await pixel(png, 640, 250), [0, 0, 0], 'nothing beyond the depth (black canvas)');
+  assert.deepEqual(await pixel(png, 500, 320), [0, 0, 0], 'only towards the angle');
+
+  // Text: the block comes out of the letters' outline, the letters stay on top.
+  const text = { ...base, id: 't', name: 'Text', kind: 'text', text: 'II', fontFamily: 'Anton', fontSize: 200, fill: '#FFFFFF', transform: { ...base.transform, x: 100, y: 100 }, effects: [{ ...depth, angle: 90, farColor: undefined }] } as Layer;
+  const plain = await renderDocumentPng(doc([{ ...text, effects: [] } as Layer]), load);
+  const deep = await renderDocumentPng(doc([text]), load);
+  const { data: a, info } = await sharp(plain).raw().toBuffer({ resolveWithObject: true });
+  const { data: b } = await sharp(deep).raw().toBuffer({ resolveWithObject: true });
+  let below = 0;
+  let changedLetters = 0;
+  for (let i = 0; i < a.length; i += info.channels) {
+    const isLetter = (a[i] ?? 0) > 250;
+    if (isLetter && (b[i] ?? 0) < 250) changedLetters += 1;
+    if (!isLetter && b[i] === 0x80 && b[i + 1] === 0x40 && b[i + 2] === 0) below += 1;
+  }
+  assert.equal(changedLetters, 0, 'the letters are drawn over their depth');
+  assert.ok(below > 1000, `the depth shows under the letters (${below} px)`);
+});
+
 const rect = (id: string, x: number, y: number, width: number, height: number, fill: string, extra: Record<string, unknown> = {}): Layer =>
   ({ ...base, id, name: id, kind: 'shape', shape: 'rectangle', transform: { ...base.transform, x, y }, width, height, isFilled: true, fill, strokeColor: '#000000', strokeWidth: 0, ...extra }) as Layer;
 

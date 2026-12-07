@@ -86,7 +86,13 @@ Hạn chế đã biết của `ag-psd`, phải xử lý:
   Cách xử lý: tự vẽ ảnh của chữ từ canvas và gắn vào layer, để dù người mở chọn gì thì
   hình vẫn đúng. Ghi chú hành vi này vào `ownership-statement.pdf`.
 - Chữ viết dọc có thể làm hỏng file. Bản đầu không cho chữ dọc.
-- Font phải có trên máy người mở thì mới sửa chữ được. Bộ font mặc định: Anton, Inter.
+- Font phải có trên máy người mở thì mới sửa chữ được. Layer chữ ghi tên PostScript của
+  font, là tên Photoshop dùng để tìm font (ví dụ `Anton-Regular`, `BeVietnamPro-Black`).
+  Mười ba font có sẵn đều miễn phí theo SIL OFL; người mở cần cài chúng.
+- **Font tổ chức tải lên (docs/12 #3) phải được cài trong Photoshop** trên máy người mở.
+  PSD ghi tên PostScript đọc từ tệp font lúc tải lên; ghi chú của layer ghi tên họ font kèm
+  "(font tải lên, cần cài trong Photoshop)". Không cài thì Photoshop thay bằng font khác khi
+  sửa chữ; điểm ảnh của chữ vẫn đúng vì phần mềm vẽ sẵn từ canvas.
 - Thư viện không tự vẽ lại ảnh tổng hợp. Phải tự vẽ ảnh phẳng 1280 × 720 từ canvas và gắn
   vào file làm ảnh xem trước.
 
@@ -122,6 +128,15 @@ Hiệu ứng của layer (thêm 12/2026, `docs/10-layer-effects.md`):
 - Đã đọc lại file bằng `ag-psd` và thấy đủ Layer Style và cờ clipping; chưa mở thử bằng
   Photoshop. Cách Photoshop vẽ bóng và phát sáng gần giống, không trùng từng điểm ảnh với
   ảnh xuất PNG.
+- **3D depth (docs/12 #8):** Photoshop không có Layer Style nào giống khối 3D. Mỗi khối 3D
+  được vẽ thành một layer ảnh riêng, nằm ngay dưới layer của nó, tên `<layer> · 3D depth`.
+  Điểm ảnh lấy từ cùng hàm `extrudePixels` trong `packages/shared`, nên khớp với PNG. Khối
+  3D ẩn thì layer đó ẩn. Đổi chữ trong Photoshop thì khối 3D không đổi theo: bạn sửa chữ ở
+  ThumbDesk rồi xuất lại, hoặc tự vẽ lại khối.
+- Drop shadow của layer nằm dưới chính layer đó trong Photoshop, nên bóng rơi lên layer
+  3D depth bên dưới. Trong ThumbDesk bóng cũng nằm dưới layer và trên khối 3D; hai bản gần
+  giống nhau. Đã đọc lại bằng `ag-psd` (07/12/2026): thứ tự layer và tên PostScript đúng;
+  chưa mở thử bằng Photoshop.
 
 Layer (thêm 12/2026, `docs/11-layers-gap-analysis.md`):
 

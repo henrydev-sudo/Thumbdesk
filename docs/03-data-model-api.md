@@ -61,6 +61,9 @@ type Smooth = { points: number[]; width: number; blur: number }; // một nét l
 type Clone = { points: number[]; width: number; dx: number; dy: number };
 type ImageLayer = LayerBase & PixelLayerFields & { kind: 'image'; fileId: string; maskFileId?: string; editedFileId?: string; cuts?: Cut[]; smooths?: Smooth[]; clones?: Clone[] };
 type TextLayer = LayerBase & PixelLayerFields & {
+  // fontFamily: tên font có sẵn (TEXT_FONTS) hoặc 'org-font:<file id>', font tổ chức tải lên
+  // (docs/12 #3). Schema đọc vẫn nhận mọi chuỗi để thiết kế cũ còn hợp lệ; API chỉ cho chọn
+  // font có sẵn, font tổ chức còn trong danh sách, hoặc font layer đã dùng từ trước.
   kind: 'text'; text: string; fontFamily: string; fontSize: number; fill: string;
   strokeColor?: string; strokeWidth?: number; shadow?: { color: string; blur: number; x: number; y: number };
   cuts?: Cut[];                        // phần xoá tay, đơn vị là cỡ chữ (1 = fontSize), nên đi theo khi đổi cỡ
@@ -150,6 +153,8 @@ là của người dùng, và không được mang mask hay trỏ tới file ngo
 | `ab_tests` | `project_id`, `method` (`take_turns` \| `youtube_test`), `option_a_id`, `option_b_id`, `option_c_id`, `duration_days`, `status`, `is_simulated`, `started_at`, `finished_at`, `winner_option_id`, `results_entered_at` | |
 | `ab_test_arms` | `ab_test_id`, `option_id`, `image_file_id`, `watch_time_share_bp`, `impressions`, `ctr_bp` | YouTube test: ảnh cho từng phương án và kết quả người dùng nhập |
 | `ab_test_days` | `ab_test_id`, `day`, `option_id`, `impressions`, `ctr_bp`, `watch_time_share_bp` | Số liệu từng ngày |
+| `org_fonts` | `file_id` (tệp TTF hoặc OTF trong `files`, lưu một lần với sha256), `family`, `postscript_name`, `format` (`ttf` \| `otf`), `facts` (jsonb: `ascent`, `descent`, `shape` (độ cao dấu đo trên font), `glyphWidth`, `missingVietnamese`), `created_by`, `deleted_at` | Font của tổ chức (docs/12 #3). Một tệp một dòng đang dùng trong tổ chức (unique `organization_id`, `file_id` khi chưa xoá). Xoá mềm; tệp không bao giờ bị xoá nên thiết kế cũ vẫn vẽ được. Migration 0024 |
+| `channel_text_styles` | `channel_id`, `name`, `style` (jsonb: `fontFamily`, `fill`, `fillGradient`, `strokeColor`, `strokeWidth`, `shadow`, `effects`, `letterSpacing`, `italic`, `textCase`), `created_by`, `deleted_at` | Kiểu chữ có tên của kênh (docs/12 #8). Tên không trùng trong kênh (unique `channel_id`, `lower(name)` khi chưa xoá), tối đa 40 kiểu. Migration 0024 |
 | `exports` | `project_id`, `option_id`, `psd_options` (jsonb), `youtube_options` (jsonb: `sizes`, `formats`, `target`), `selected_files` (jsonb), `composite_file_id`, `hd_composite_file_id`, `manifest` (jsonb), `zip_file_id`, `status` | Mỗi lần xuất |
 
 | `organizations` | `name`, `status` (`active` \| `suspended`), `plan`, `anthropic_key_enc`, `anthropic_key_hint`, `fal_key_enc`, `fal_key_hint` | Một khách hàng. Khoá AI riêng mã hoá AES-256-GCM bằng `TOTP_ENCRYPTION_KEY`; `*_hint` là 4 ký tự cuối, thứ duy nhất hiện lại cho chủ tổ chức (migration 0021). Dữ liệu có từ trước bản thương mại thuộc tổ chức DIGINOVATE (migration 0018). Mọi bảng dữ liệu có `organization_id`, lọc ở lớp queries (migration 0019) |
@@ -183,7 +188,14 @@ qua Zod. Tiền tố `/api`.
 | PATCH | `/projects/:id` | Sửa mô tả, tiêu đề, video, `channelId` (chọn kênh đã lưu), `standardId` (đổi chủ đề: xoá điểm ảnh tham chiếu cũ, bỏ duyệt nếu đã duyệt, ghi lịch sử; kênh nhớ chủ đề này), `templateId` (mẫu của chủ đề dự án đang dùng, hoặc `null` để Idea agent chọn; mẫu của chủ đề khác trả 404; ghi lịch sử `template_chosen`) |
 | GET | `/channels` | Các kênh để chọn: kênh đang có dự án và kênh đã lưu nhận diện |
 | POST | `/channels` | Thêm kênh: `{ name, identity }`, `identity: null` là không lưu nhận diện; trùng tên trả 409 |
-| PATCH | `/channels/:id` | Sửa tên, lưu, đổi hoặc bỏ (`null`) nhận diện |
+| PATCH | `/channels/:id` | Sửa tên, lưu, đổi hoặc bỏ (`null`) nhận diện. Font nhận diện là font có sẵn hoặc font tổ chức; font lạ trả 400 |
+| GET | `/channels/:id/text-styles` | Kiểu chữ của kênh, cũ trước. Kênh của tổ chức khác trả 404 |
+| POST | `/channels/:id/text-styles` | `{ name, style }`: lưu kiểu chữ. Font được kiểm như trên; tên trùng trả 409; quá 40 kiểu trả 409 |
+| DELETE | `/text-styles/:id` | Xoá mềm một kiểu chữ. Chữ đã dùng kiểu đó giữ nguyên |
+| GET | `/org-fonts` | Font tổ chức đã tải lên, kèm số đo và người tải |
+| POST | `/org-fonts` | Thân là tệp font (`application/octet-stream`), tối đa 5 MB. Máy chủ đọc chữ ký đầu tệp (TTF hoặc OTF, không nhận WOFF hay tệp khác), lấy tên họ font từ bảng name, đo độ cao dấu tiếng Việt. Tệp sai trả 415, quá cỡ 413, font đã có trả 409. Thành viên và chủ tổ chức đều tải được |
+| DELETE | `/org-fonts/:id` | Chỉ chủ tổ chức: bỏ font khỏi danh sách (xoá mềm). Thành viên trả 403 |
+| GET | `/files/:id` | Đọc một tệp của tổ chức. Font tải lên đọc qua đây; trình duyệt nạp bằng `FontFace` dưới tên `TDF<id>` (`renderFontFamily`) |
 | POST | `/projects/:id/source-images` | Tải ảnh gốc (multipart), tham số `layerKind` |
 | POST | `/projects/:id/source-images/from-link` | `{ url, layerKind }`: máy chủ tải ảnh từ link https công khai (kiểm tra lại sau mỗi chuyển hướng, từ chối địa chỉ nội bộ, tối đa `MAX_IMAGE_BYTES`, phải là JPG/PNG/WebP thật) rồi lưu như ảnh tải lên; lịch sử ghi link. Vùng đầy trả 409 trước khi tải |
 | PATCH | `/source-images/:id` | `{ layerKind }`: chuyển ảnh sang vùng khác; file gốc không đổi, vùng đầy trả 409, ghi lịch sử `source_image_moved` |

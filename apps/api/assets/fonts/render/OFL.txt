@@ -9,3 +9,25 @@ then the three subsets merged into one file per family with fontTools. The serve
 Copyright 2020 The Anton Project Authors (https://github.com/googlefonts/AntonFont.git)
 Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
 Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
+
+Display fonts added 12/2026 (docs/12 #3), each with full Vietnamese coverage, all licensed
+under the SIL Open Font License, Version 1.1. The full licence text of each family, with its
+copyright line and any Reserved Font Name, is in licences/. Files from the google/fonts
+repository (ofl/<family>/):
+
+- be-vietnam-pro-black.ttf: BeVietnamPro-Black.ttf, unchanged.
+- bangers.ttf: Bangers-Regular.ttf, unchanged.
+- barlow-condensed-extrabold.ttf: BarlowCondensed-ExtraBold.ttf, unchanged.
+- bungee.ttf: Bungee-Regular.ttf, unchanged.
+- kanit-black.ttf: Kanit-Black.ttf, unchanged.
+- paytone-one.ttf: PaytoneOne-Regular.ttf, unchanged (Reserved Font Names "Paytone",
+  "Paytone One": never modified, so the web app ships this same TTF, not a WOFF2).
+- saira-condensed-black.ttf: SairaCondensed-Black.ttf, unchanged (Reserved Font Name "Saira":
+  never modified, the web app ships this same TTF).
+- montserrat-black.ttf, oswald-bold.ttf, roboto-condensed-bold.ttf: only variable fonts are
+  published (Montserrat[wght], Oswald[wght], RobotoCondensed[wght]), so each is instanced at
+  one weight (900, 700, 700) with fontTools and named "Montserrat Black", "Oswald Bold",
+  "Roboto Condensed Bold". None of these families declares a Reserved Font Name.
+
+The web app (apps/web/public/fonts) ships the same files, as WOFF2 where the font may be
+repackaged, so both renderers draw the same glyphs with the same metrics.

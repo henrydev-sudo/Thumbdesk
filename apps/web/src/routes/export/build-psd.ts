@@ -1,5 +1,6 @@
 import {
   applyFades,
+  BUILT_IN_FONTS,
   blendModeOf,
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
@@ -7,6 +8,7 @@ import {
   DEFAULT_TEXT_LINE_HEIGHT,
   fadesOf,
   findLayer,
+  isBuiltInFont,
   isClippedLayer,
   hasWordSizes,
   PSD_BLEND_NAMES,
@@ -18,6 +20,7 @@ import {
   type Layer,
   type LayerEffect,
   type OptionLabel,
+  type OrgFontInfo,
   type PsdPlanEntry,
   type Region,
   type SourceImage,
@@ -25,7 +28,7 @@ import {
 } from '@thumbdesk/shared';
 import type { BlendMode, Layer as PsdLayer, LayerEffectsInfo, Psd } from 'ag-psd';
 import type { Assets } from '@/canvas/assets';
-import { bitmapPixels, cutsMaskPixels, layerBox, maskPixels, renderDocument, renderLayerPixels, textBaselines, textLayout, type LayerPixels } from '@/canvas/render';
+import { bitmapPixels, cutsMaskPixels, layerBox, maskPixels, renderDocument, renderExtrudePixels, renderLayerPixels, textBaselines, textLayout, type LayerPixels } from '@/canvas/render';
 import type { PsdWorkerRequest, PsdWorkerResponse } from './psd.worker';
 
 type Rgb = { r: number; g: number; b: number };
@@ -46,7 +49,14 @@ export function parseColor(value: string): { rgb: Rgb; alpha: number } {
 }
 
 /** PostScript names for the fonts ThumbDesk uses. */
-const POSTSCRIPT: Record<string, string> = { Anton: 'Anton-Regular', Inter: 'Inter-Regular' };
+/**
+ * The name Photoshop looks a font up by: the bundled fonts' PostScript names, an uploaded
+ * font's own name from its file (docs/12 #3; it has to be installed where the PSD is opened).
+ */
+function psdFontName(fontFamily: string, orgFonts: readonly Pick<OrgFontInfo, 'ref' | 'postscriptName'>[]): string {
+  if (isBuiltInFont(fontFamily)) return BUILT_IN_FONTS[fontFamily].postscriptName;
+  return orgFonts.find((f) => f.ref === fontFamily)?.postscriptName ?? fontFamily;
+}
 
 function textEffects(layer: TextLayer): LayerEffectsInfo | undefined {
   const scale = Math.abs(layer.transform.scaleY);
@@ -132,7 +142,7 @@ function pixelLayer(px: LayerPixels | null): Pick<PsdLayer, 'left' | 'top' | 'im
   return { left: px.left, top: px.top, imageData: { width: px.width, height: px.height, data: px.data } };
 }
 
-function textData(layer: TextLayer): NonNullable<PsdLayer['text']> {
+function textData(layer: TextLayer, orgFonts: PsdSources['orgFonts']): NonNullable<PsdLayer['text']> {
   const t = layer.transform;
   const rad = (t.rotation * Math.PI) / 180;
   const cos = Math.cos(rad);
@@ -150,7 +160,7 @@ function textData(layer: TextLayer): NonNullable<PsdLayer['text']> {
     text: layer.text,
     transform: [cos * t.scaleX, sin * t.scaleX, -sin * t.scaleY, cos * t.scaleY, x, y],
     style: {
-      font: { name: POSTSCRIPT[layer.fontFamily] ?? layer.fontFamily },
+      font: { name: psdFontName(layer.fontFamily, orgFonts ?? []) },
       fontSize: layer.fontSize,
       fillColor: parseColor(layer.fill).rgb,
       leading: layer.fontSize * (layer.lineHeight ?? DEFAULT_TEXT_LINE_HEIGHT),
@@ -281,6 +291,8 @@ export type PsdSources = {
   assets: Assets;
   sourceImages: SourceImage[];
   optionDocuments: Partial<Record<OptionLabel, { document: DesignDocument; assets: Assets }>>;
+  /** The organisation's uploaded fonts, for their PostScript names. */
+  orgFonts?: readonly Pick<OrgFontInfo, 'ref' | 'postscriptName'>[];
 };
 
 function flatOption(doc: DesignDocument, assets: Assets): LayerPixels {
@@ -313,6 +325,10 @@ function toPsdLayer(entry: PsdPlanEntry, src: PsdSources): PsdLayer {
   if (r.type === 'adjustment' && layer.kind === 'adjustment') {
     return { ...base, opacity, adjustment: adjustmentData(layer, r.adjustment), ...(layer.region ? { mask: regionMask(layer.region) } : {}) };
   }
+  if (r.type === 'extrudeBaked') {
+    // The 3D depth (docs/12 #8): a picture under the layer, at the layer's opacity, as the canvas draws it.
+    return { ...base, opacity, ...pixelLayer(renderExtrudePixels(layer, r.effectId, src.assets)) };
+  }
   if (r.type === 'clippedAdjustment') {
     const light = 'effects' in layer ? layer.effects?.find((e) => e.id === r.effectId) : undefined;
     return light?.kind === 'light' ? { ...base, clipping: true, adjustment: adjustmentData(light, r.adjustment) } : base;
@@ -330,7 +346,7 @@ function layerEntry(base: PsdLayer, layer: Layer, r: Extract<PsdPlanEntry['rende
       const effects = textEffects(layer);
       // Photoshop draws editable text itself, so the hand-cut parts go into a layer mask.
       const cuts = cutsMaskPixels(layer);
-      const out: PsdLayer = { ...base, opacity, ...pixelLayer(renderLayerPixels({ ...layer, cuts: undefined }, src.assets, { applyMask: false, textEffects: false })), text: textData(layer), ...(effects ? { effects } : {}) };
+      const out: PsdLayer = { ...base, opacity, ...pixelLayer(renderLayerPixels({ ...layer, cuts: undefined }, src.assets, { applyMask: false, textEffects: false })), text: textData(layer, src.orgFonts), ...(effects ? { effects } : {}) };
       if (cuts) out.mask = { left: 0, top: 0, right: cuts.width, bottom: cuts.height, defaultColor: 255, imageData: { width: cuts.width, height: cuts.height, data: cuts.data } };
       return out;
     }

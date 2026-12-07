@@ -169,6 +169,13 @@
       "when": 1796660190561,
       "tag": "0023_speed",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796660743263,
+      "tag": "0024_fonts",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,4 @@
-import { defaultEffect, EFFECT_KINDS, EFFECT_LABELS, MAX_EFFECTS_PER_LAYER, type DocumentPatch, type EffectKind, type ImageLayer, type LayerChanges, type LayerEffect, type PaintLayer, type ShapeLayer, type TextLayer } from '@thumbdesk/shared';
+import { darkerShade, defaultEffect, EFFECT_KINDS, EFFECT_LABELS, MAX_EFFECTS_PER_LAYER, type DocumentPatch, type EffectKind, type ImageLayer, type LayerChanges, type LayerEffect, type PaintLayer, type ShapeLayer, type TextLayer } from '@thumbdesk/shared';
 import { ChevronDown, ChevronRight, Eye, EyeOff, Sparkles, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/cn';
@@ -35,6 +35,11 @@ const SLIDERS: { [K in EffectKind]: Array<Slider<Extract<LayerEffect, { kind: K 
     { key: 'saturation', label: 'Saturation', min: -100, max: 100 },
     { key: 'hue', label: 'Hue', min: -180, max: 180 },
   ],
+  extrude: [
+    { key: 'depth', label: 'Depth', min: 1, max: 80 },
+    { key: 'angle', label: 'Angle', min: -180, max: 180 },
+    { key: 'opacity', label: 'Opacity', min: 0, max: 100, percent: true },
+  ],
 };
 
 /** Vietnamese one-liner under an open effect. */
@@ -44,6 +49,7 @@ const EFFECT_HELP: Record<EffectKind, string> = {
   glow: 'Quầng sáng mềm quanh mép layer, nằm dưới layer.',
   rimLight: 'Ánh sáng chạy dọc mép trong của layer, làm người nổi khỏi nền.',
   light: 'Chỉnh sáng và màu chỉ cho layer này, các layer khác giữ nguyên.',
+  extrude: 'Khối 3D: hình của layer kéo dài theo góc, nằm dưới layer. Góc 45 là xuống bên phải. Màu thứ hai tô đầu xa của khối.',
 };
 
 function newEffectId(): string {
@@ -51,6 +57,11 @@ function newEffectId(): string {
 }
 
 const lower = (kind: EffectKind) => EFFECT_LABELS[kind].toLowerCase();
+
+/** The colour of the layer's letters or shape, for a 3D depth a few steps darker. */
+function fillOf(layer: EffectHost): string | null {
+  return layer.kind === 'text' || layer.kind === 'shape' ? layer.fill : null;
+}
 
 /** One numeric setting of an effect, read without widening to every effect kind. */
 function valueOf(effect: LayerEffect, key: string): number {
@@ -84,8 +95,13 @@ export function EffectsSection({
   const replace = (id: string, changes: Partial<LayerEffect>): LayerEffect[] => effects.map((e) => (e.id === id ? ({ ...e, ...changes } as LayerEffect) : e));
 
   const add = (kind: EffectKind) => {
-    const effect = defaultEffect(kind, newEffectId());
-    save([...effects, effect], `Added ${lower(kind)} to ${layer.name}`);
+    const made = defaultEffect(kind, newEffectId());
+    const fill = fillOf(layer);
+    const effect: LayerEffect = made.kind === 'extrude' && fill ? { ...made, color: darkerShade(fill) } : made;
+    // A 3D depth goes under the outline and glow, so they wrap the whole block.
+    const at = kind === 'extrude' ? effects.findIndex((e) => e.kind === 'stroke' || e.kind === 'glow') : -1;
+    const next = at < 0 ? [...effects, effect] : [...effects.slice(0, at), effect, ...effects.slice(at)];
+    save(next, `Added ${lower(kind)} to ${layer.name}`);
     onOpenEffect(effect.id);
   };
   const addSticker = () => {
@@ -186,6 +202,9 @@ export function EffectsSection({
                         onCommit={(v) => save(replace(effect.id, { color: v.toUpperCase() }), `Set the ${lower(effect.kind)} color of ${layer.name} to ${v}`)}
                       />
                     )}
+                    {effect.kind === 'extrude' && (
+                      <ExtrudeColors effect={effect} fill={fillOf(layer)} isReadOnly={isReadOnly} onSave={(changes, summary) => save(replace(effect.id, changes), `${summary} of ${layer.name}`)} />
+                    )}
                     {(SLIDERS[effect.kind] as Array<Slider<LayerEffect>>).map((s) => {
                       const key = String(s.key);
                       const stored = valueOf(effect, key);
@@ -213,5 +232,48 @@ export function EffectsSection({
         </ul>
       )}
     </section>
+  );
+}
+
+/** The 3D depth's shades: a darker shade of the fill in one click, and an optional second shade for the far end. */
+function ExtrudeColors({
+  effect,
+  fill,
+  isReadOnly,
+  onSave,
+}: {
+  effect: Extract<LayerEffect, { kind: 'extrude' }>;
+  fill: string | null;
+  isReadOnly: boolean;
+  onSave: (changes: Partial<LayerEffect>, summary: string) => void;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <div className="flex flex-wrap gap-1">
+        {fill && (
+          <Button size="sm" variant="ghost" disabled={isReadOnly} onClick={() => onSave({ color: darkerShade(fill) }, 'Set the 3D depth to a darker shade of the fill')}>
+            Darker shade of the fill
+          </Button>
+        )}
+        {effect.farColor ? (
+          <Button size="sm" variant="ghost" disabled={isReadOnly} onClick={() => onSave({ farColor: undefined }, 'Removed the second shade of the 3D depth')}>
+            Remove second shade
+          </Button>
+        ) : (
+          <Button size="sm" variant="ghost" disabled={isReadOnly} onClick={() => onSave({ farColor: darkerShade(effect.color, 0.5) }, 'Added a second shade to the 3D depth')}>
+            Add second shade
+          </Button>
+        )}
+      </div>
+      {effect.farColor && (
+        <ColorField
+          id={`effect-${effect.id}-far-color`}
+          label="Far end"
+          value={effect.farColor.toLowerCase()}
+          disabled={isReadOnly}
+          onCommit={(v) => onSave({ farColor: v.toUpperCase() }, `Set the far shade of the 3D depth to ${v}`)}
+        />
+      )}
+    </div>
   );
 }

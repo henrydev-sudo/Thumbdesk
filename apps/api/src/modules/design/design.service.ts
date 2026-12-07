@@ -5,9 +5,9 @@ import {
   isLayerCopy,
   PatchError,
   stampProvenance,
-  TEXT_FONTS,
   uuidv7,
   type ImageLayer,
+  type Layer,
   type DesignDocument,
   type DesignEvent,
   type DesignOption,
@@ -18,6 +18,7 @@ import { db, type DbOrTx } from '../../db/client.js';
 import { storage } from '../../deps.js';
 import { layerPicture, photoPicture } from '../../lib/render/render-document.js';
 import { readFileBytes, saveFile } from '../files/files.service.js';
+import { assertUsableFonts } from '../org-fonts/org-fonts.service.js';
 import { AppError, notFound } from '../../lib/app-error.js';
 import { appendEvent, DOCUMENT_ACTIONS, toEventDto, type EventRow } from '../history/history.service.js';
 import { findLastProjectEventOfAction } from '../history/history.queries.js';
@@ -81,6 +82,15 @@ export async function recordPickBeforeChange(tx: DbOrTx, option: { id: string; p
   });
 }
 
+function layerFonts(layers: readonly Layer[]): string[] {
+  return layers.flatMap((l) => (l.kind === 'text' ? [l.fontFamily] : l.kind === 'group' ? layerFonts(l.children) : []));
+}
+
+/** The fonts a patch sets: on new text layers and on changed ones. */
+function patchFonts(patch: DocumentPatch): string[] {
+  return patch.flatMap((op) => (op.op === 'addLayer' ? layerFonts([op.layer]) : op.op === 'updateLayer' && op.changes.fontFamily !== undefined ? [op.changes.fontFamily] : []));
+}
+
 type Change =
   | { kind: 'manual'; userId: string; patch: DocumentPatch; summary: string; merged?: Merged }
   | { kind: 'agent'; agentId: AgentId; approvedByUserId: string; patch: DocumentPatch; summary: string };
@@ -131,12 +141,11 @@ export async function commitPatch(tx: DbOrTx, optionId: string, baseVersion: num
       if (op.op === 'addLayer' && op.layer.kind === 'image' && op.layer.maskFileId !== undefined) {
         throw new AppError('VALIDATION_FAILED', 'Masks are made by the Cutout agent, not by hand');
       }
-      const fontFamily = op.op === 'addLayer' ? (op.layer.kind === 'text' ? op.layer.fontFamily : undefined) : op.op === 'updateLayer' ? op.changes.fontFamily : undefined;
-      if (fontFamily !== undefined && !(TEXT_FONTS as readonly string[]).includes(fontFamily)) {
-        throw new AppError('VALIDATION_FAILED', `Chữ chỉ dùng được các font có sẵn: ${TEXT_FONTS.join(', ')}`);
-      }
     }
   }
+  // Fonts, by hand or from an agent: bundled, or in the organisation's list (docs/12 #3).
+  // A font the design already uses stays allowed (a duplicate, or an upload removed since).
+  await assertUsableFonts(tx, patchFonts(change.patch), layerFonts(option.document.layers));
   const after = applyOrFail(option.document, change.patch);
   const actor =
     change.kind === 'manual'
@@ -218,7 +227,7 @@ export async function mergeLayerEdits(input: { optionId: string; layerId: string
     picture = await photoPicture(layer, load);
   } else {
     marks = (layer.cuts?.length ?? 0) + (layer.kind === 'paint' ? layer.strokes.length : 0);
-    const drawn = await layerPicture(layer);
+    const drawn = await layerPicture(layer, load);
     if (!drawn) throw new AppError('VALIDATION_FAILED', 'Layer này không còn phần nào hiện ra để gộp.');
     const size = await sharp(drawn.png).metadata();
     picture = { png: drawn.png, width: size.width ?? 1, height: size.height ?? 1, place: { x: drawn.x, y: drawn.y, scale: drawn.scale } };

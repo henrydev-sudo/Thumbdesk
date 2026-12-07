@@ -17,6 +17,8 @@ import { copiesRoutes } from './modules/copies/copies.routes.js';
 import { evaluationsRoutes } from './modules/evaluations/evaluations.routes.js';
 import { exportsRoutes } from './modules/exports/exports.routes.js';
 import { filesRoutes } from './modules/files/files.routes.js';
+import { orgFontsRoutes } from './modules/org-fonts/org-fonts.routes.js';
+import { channelTextStylesRoutes } from './modules/channel-text-styles/channel-text-styles.routes.js';
 import { aiGatewayRoutes, mcpEndpoint } from './modules/ai-gateway/ai-gateway.routes.js';
 import { lessonsRoutes } from './modules/lessons/lessons.routes.js';
 import { projectsRoutes } from './modules/projects/projects.routes.js';
@@ -63,6 +65,8 @@ export async function buildApp(options: { logger?: boolean } = {}): Promise<Fast
       await api.register(projectsRoutes);
       await api.register(resourcesRoutes);
       await api.register(filesRoutes);
+      await api.register(orgFontsRoutes);
+      await api.register(channelTextStylesRoutes);
       await api.register(standardsRoutes);
       await api.register(standardAnalysesRoutes);
       await api.register(agentsRoutes);

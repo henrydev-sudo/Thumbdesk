@@ -1338,7 +1338,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
                   copiedStyleFrom={copiedStyle?.fromName ?? null}
                   isReadOnly={isReadOnly}
                 />}
-              <PropertiesPanel key={selected.id} ref={textInput} layer={selected} onEdit={edit} onLive={(changes) => setLive(changes ? [{ layerId: selected.id, changes }] : null)}
+              <PropertiesPanel key={selected.id} ref={textInput} layer={selected} onEdit={edit} channelId={bundle.project.channelId} onLive={(changes) => setLive(changes ? [{ layerId: selected.id, changes }] : null)}
                 onMerge={() => !isReadOnly && editor.mergeEdits(selected.id)}
                 isMerging={editor.mergingLayerIds.includes(selected.id)}
                 isReadOnly={isReadOnly}

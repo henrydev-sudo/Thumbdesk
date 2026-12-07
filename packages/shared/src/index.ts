@@ -10,6 +10,7 @@ export * from './lib/psd-plan.js';
 export * from './lib/ids.js';
 export * from './lib/project-name.js';
 export * from './lib/adjust.js';
+export * from './lib/curves.js';
 export * from './lib/layer-effects.js';
 export * from './lib/shapes.js';
 export * from './lib/layer-geometry.js';

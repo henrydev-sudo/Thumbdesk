@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import sharp from 'sharp';
-import type { DesignDocument, Layer } from '@thumbdesk/shared';
+import { CURVE_PRESETS, curveTable, type DesignDocument, type Layer } from '@thumbdesk/shared';
 import { configureFonts } from '../lib/render/fonts.js';
 import { renderDocumentPng, resizePng } from '../lib/render/render-document.js';
 
@@ -404,4 +404,20 @@ test('docs/11: gradient fills, coloured words, a soft eraser and the new adjustm
   const corner = await pixel(blurred, 1270, 10);
   const middle = await pixel(blurred, 1000, 360);
   assert.ok(corner[0] < middle[0], `vignette ${corner} vs ${middle}`);
+});
+
+test('docs/11: curves bend the levels under them as the shared table says, in their region only', async () => {
+  const files = new Map<string, Buffer>([['grey', await solid(1280, 720, '#404040')]]);
+  const curves = CURVE_PRESETS.find((p) => p.id === 'fade-blacks')?.curves;
+  assert.ok(curves?.rgb);
+  const layers = [
+    { ...base, id: 'warm', name: 'Warm', kind: 'adjustment', brightness: 0, contrast: 0, saturation: 0, hue: 0, curves: { red: [{ x: 0, y: 0 }, { x: 64, y: 128 }, { x: 255, y: 255 }] }, region: { x: 640, y: 0, width: 640, height: 720 } },
+    { ...base, id: 'fade', name: 'Fade', kind: 'adjustment', brightness: 0, contrast: 0, saturation: 0, hue: 0, curves },
+    { ...base, id: 'bg', name: 'Background', kind: 'image', fileId: 'grey' },
+  ] as Layer[];
+  const png = await renderDocumentPng(doc(layers), mapLoader(files));
+  const faded = Math.round(curveTable(curves.rgb)[0x40] as number);
+  assert.deepEqual(await pixel(png, 100, 100), [faded, faded, faded], 'the master curve on every colour');
+  const right = await pixel(png, 1000, 100);
+  assert.ok(right[0] > faded + 20 && right[1] === faded && right[2] === faded, `the red curve only in its region ${right}`);
 });

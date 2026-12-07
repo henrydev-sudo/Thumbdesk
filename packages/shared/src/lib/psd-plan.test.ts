@@ -42,3 +42,20 @@ test('docs/11: groups become PSD folders, special adjustments are baked, outline
   assert.match(outlined?.note ?? '', /viền màu riêng/);
   assert.deepEqual(adjustment?.render, { type: 'bakedAdjustment', layerId: 'adj' });
 });
+
+test('curves become a Curves layer on top of the slider layers; with blur they are baked with the rest', () => {
+  const curves = { rgb: [{ x: 0, y: 0 }, { x: 64, y: 48 }, { x: 192, y: 210 }, { x: 255, y: 255 }] };
+  const adj = (id: string, extra: Record<string, unknown>): Layer => ({ ...base, id, name: id, kind: 'adjustment', brightness: 0, contrast: 0, saturation: 0, hue: 0, ...extra }) as Layer;
+  const doc: DesignDocument = { width: 1280, height: 720, layers: [adj('only', { curves }), adj('both', { curves, saturation: 20 }), adj('blurred', { curves, blur: 4 })] };
+  const plan = buildPsdPlan(input(doc));
+  assert.deepEqual(
+    plan.map((e) => e.render),
+    [
+      { type: 'adjustment', layerId: 'only', adjustment: 'curves' },
+      { type: 'adjustment', layerId: 'both', adjustment: 'curves' },
+      { type: 'adjustment', layerId: 'both', adjustment: 'hue/saturation' },
+      { type: 'bakedAdjustment', layerId: 'blurred' },
+    ],
+  );
+  assert.match(plan[0]?.note ?? '', /Curves/);
+});

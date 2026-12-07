@@ -370,6 +370,32 @@ const adjustmentExtraShape = {
 export const ADJUSTMENT_EXTRA_KEYS = ['exposure', 'vibrance', 'temperature', 'shadows', 'highlights', 'vignette', 'blur', 'sharpen'] as const;
 export type AdjustmentExtraKey = (typeof ADJUSTMENT_EXTRA_KEYS)[number];
 
+/** Most points one tone curve may have, its two ends included (five inside). */
+export const MAX_CURVE_POINTS = 7;
+
+/** One point of a tone curve: input level `x` becomes output level `y`, both 0 to 255. */
+export const curvePointSchema = z.object({ x: z.number().int().min(0).max(255), y: z.number().int().min(0).max(255) });
+export type CurvePoint = z.infer<typeof curvePointSchema>;
+
+/** A tone curve: its points left to right, one per input level. Levels before the first point and after the last stay flat. */
+export const curvePointsSchema = z
+  .array(curvePointSchema)
+  .min(2)
+  .max(MAX_CURVE_POINTS)
+  .refine((points) => points.every((p, i) => i === 0 || p.x > (points[i - 1]?.x ?? 255)), 'curve points go left to right, one per input level');
+
+export const CURVE_CHANNELS = ['rgb', 'red', 'green', 'blue'] as const;
+export type CurveChannel = (typeof CURVE_CHANNELS)[number];
+
+/**
+ * Curves (docs/11): a master curve for all three colours and, optionally, one per colour.
+ * A colour's own curve acts first, then the master curve. Absent channels are unchanged.
+ */
+export const curvesSchema = z
+  .object({ rgb: curvePointsSchema.optional(), red: curvePointsSchema.optional(), green: curvePointsSchema.optional(), blue: curvePointsSchema.optional() })
+  .strict();
+export type Curves = z.infer<typeof curvesSchema>;
+
 export const adjustmentLayerSchema = z.object({
   ...layerBaseShape,
   kind: z.literal('adjustment'),
@@ -384,6 +410,8 @@ export const adjustmentLayerSchema = z.object({
   /** -180..180 degrees */
   hue: z.number().min(-180).max(180),
   ...adjustmentExtraShape,
+  /** Tone curves, applied after the sliders' tone and colour. Absent: none. */
+  curves: curvesSchema.optional(),
 });
 
 export type ImageLayer = z.infer<typeof imageLayerSchema>;
@@ -470,12 +498,14 @@ export const layerChangesSchema = z
     vignette: z.number().min(0).max(100),
     blur: z.number().min(0).max(40),
     sharpen: z.number().min(0).max(100),
+    /** Null removes the curves. */
+    curves: curvesSchema.nullable(),
   })
   .partial()
   .strict();
 
 /** Changes whose null value removes the field. */
-const NULLABLE_KEYS = ['groupId', 'fillGradient'] as const;
+const NULLABLE_KEYS = ['groupId', 'fillGradient', 'curves'] as const;
 
 export type LayerChanges = z.infer<typeof layerChangesSchema>;
 
@@ -570,7 +600,7 @@ const OPTIONAL_KEYS: Record<Layer['kind'], string[]> = {
   image: ['maskFileId', 'editedFileId', 'cuts', 'smooths', 'clones', 'effects', ...PIXEL_KEYS],
   text: ['strokeColor', 'strokeWidth', 'shadow', 'align', 'letterSpacing', 'lineHeight', 'italic', 'cuts', 'effects', 'styles', 'fillGradient', ...PIXEL_KEYS],
   shape: ['points', 'cuts', 'effects', 'fillGradient', ...PIXEL_KEYS],
-  adjustment: ['region', 'groupId', ...ADJUSTMENT_EXTRA_KEYS],
+  adjustment: ['region', 'groupId', 'curves', ...ADJUSTMENT_EXTRA_KEYS],
   paint: ['cuts', 'effects', ...PIXEL_KEYS],
   group: ['groupId'],
 };

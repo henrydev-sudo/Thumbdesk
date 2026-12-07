@@ -1,9 +1,10 @@
 import { ACCEPTED_IMAGE_TYPES, LAYER_KIND_LABELS, LAYER_KINDS, type LayerKind, type ProjectBundle, type SourceImage } from '@thumbdesk/shared';
 import { useQueryClient } from '@tanstack/react-query';
-import { FileImage, Upload, X } from 'lucide-react';
+import { FileImage, Film, Upload, X } from 'lucide-react';
 import { useRef, useState, type DragEvent } from 'react';
 import { LinkImport } from '@/components/link-import';
 import { ChannelAssetPicker } from '@/components/channel-asset-picker';
+import { VideoFramePicker } from '@/components/video-frame-picker';
 import { Button } from '@/components/ui/button';
 import { ProgressBar } from '@/components/ui/feedback';
 import { keys } from '@/data/keys';
@@ -69,6 +70,7 @@ export function PhotoPicker({
   const [kind, setKind] = useState<LayerKind>('character');
   const [pending, setPending] = useState<Pending[]>([]);
   const [isOver, setIsOver] = useState(false);
+  const [isVideoOpen, setIsVideoOpen] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const queryClient = useQueryClient();
   const inZone = bundle.sourceImages.filter((s) => s.layerKind === kind).length;
@@ -198,7 +200,12 @@ export function PhotoPicker({
         <div className="mt-2">
           <LinkImport projectId={projectId} isDisabled={isDisabled} kind={kind} onAdded={onUploaded} idPrefix="design" />
         </div>
+        <Button size="sm" variant="outline" className="mt-2" disabled={isDisabled} onClick={() => setIsVideoOpen(true)}>
+          <Film className="h-3.5 w-3.5" aria-hidden />
+          From a video file
+        </Button>
       </div>
+      {isVideoOpen && <VideoFramePicker projectId={projectId} maxImageBytes={maxImageBytes} defaultKind={kind} onUploaded={onUploaded} onClose={() => setIsVideoOpen(false)} />}
 
       <div className="mt-2">
         <h3 className="mb-1 text-[11px] font-medium text-text-3">From this channel</h3>

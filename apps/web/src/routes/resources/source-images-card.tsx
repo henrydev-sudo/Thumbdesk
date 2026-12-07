@@ -1,6 +1,6 @@
 import { ACCEPTED_IMAGE_TYPES, CUTOUT_NOTES, LAYER_KIND_LABELS as ZONE_LABEL, LAYER_KINDS, lowResolutionNote, type LayerKind, type ProjectBundle, type SourceImage } from '@thumbdesk/shared';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowRightLeft, ImagePlus, Library, Trash2, X } from 'lucide-react';
+import { ArrowRightLeft, Film, ImagePlus, Library, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { errorMessage, fileUrl } from '@/lib/api';
 import { cn } from '@/lib/cn';
@@ -13,6 +13,7 @@ import { Dot } from '@/components/ui/status';
 import { clipboardImages, linkFromText, uploadSourceImage, useAddImageFromLink } from '@/data/use-source-images';
 import { LinkImport } from '@/components/link-import';
 import { ChannelAssetPicker } from '@/components/channel-asset-picker';
+import { VideoFramePicker } from '@/components/video-frame-picker';
 import { useMoveSourceImage, useRemoveSourceImage } from './useResources';
 
 const ZONE_HINT: Record<LayerKind, string> = {
@@ -226,7 +227,7 @@ function Zone({ kind, bundle, images, disabled, pasted, onHover }: { kind: Layer
 export function SourceImagesCard({ bundle, disabled }: { bundle: ProjectBundle; disabled: boolean }) {
   const hovered = useRef<LayerKind | null>(null);
   const [pasted, setPasted] = useState<Pasted | null>(null);
-  const [extra, setExtra] = useState<'channel' | null>(null);
+  const [extra, setExtra] = useState<'channel' | 'video' | null>(null);
   const pasteLink = useAddImageFromLink(bundle.project.id);
   const pasteLinkRef = useRef(pasteLink.mutate);
   pasteLinkRef.current = pasteLink.mutate;
@@ -285,6 +286,10 @@ export function SourceImagesCard({ bundle, disabled }: { bundle: ProjectBundle; 
           <Library className="h-3.5 w-3.5" aria-hidden />
           From this channel
         </Button>
+        <Button size="sm" variant="outline" disabled={disabled} onClick={() => setExtra('video')}>
+          <Film className="h-3.5 w-3.5" aria-hidden />
+          From a video file
+        </Button>
       </div>
       {extra === 'channel' && (
         <div className="mt-2 rounded border border-border bg-bg/40 p-2">
@@ -292,6 +297,7 @@ export function SourceImagesCard({ bundle, disabled }: { bundle: ProjectBundle; 
           <ChannelAssetPicker bundle={bundle} isDisabled={disabled} />
         </div>
       )}
+      {extra === 'video' && <VideoFramePicker projectId={bundle.project.id} maxImageBytes={bundle.limits.maxImageBytes} defaultKind="background" onClose={() => setExtra(null)} />}
     </Card>
   );
 }

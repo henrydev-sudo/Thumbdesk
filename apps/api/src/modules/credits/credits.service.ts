@@ -18,7 +18,7 @@ import { db, type DbOrTx } from '../../db/client.js';
 import { env } from '../../env.js';
 import { AppError } from '../../lib/app-error.js';
 import { currentContext, currentOrganizationId, requireRole } from '../../lib/request-context.js';
-import { CODE_AGENT_IDS, resolveAgent, usesOwnKeys } from '../agents/registry.js';
+import { CODE_AGENT_IDS, photoEditsUseOwnKey, resolveAgent, usesOwnKeys } from '../agents/registry.js';
 import type { RunUsage } from '../agents/usage-meter.js';
 import {
   balanceAfterLastTopUp,
@@ -74,7 +74,10 @@ export async function currentPrices(dbx: DbOrTx = db): Promise<CreditPrices> {
 const DEFAULT_OWN_KEY_PERCENT = 20;
 
 function agentOf(key: PriceKey): AgentId {
-  return key === 'standard_analysis' ? 'research' : key;
+  if (key === 'standard_analysis') return 'research';
+  // AI photo and face edits are work of the Image agent.
+  if (key === 'photo_edit' || key === 'face_edit') return 'image';
+  return key;
 }
 
 /** Whether this kind of work calls a real model now; simulated and code work is free. */
@@ -85,6 +88,7 @@ function isChargeable(key: PriceKey): boolean {
 
 /** Whether this kind of work runs on the organisation's own AI keys: only the software fee is charged. */
 export function isOwnKeyWork(key: PriceKey): boolean {
+  if (key === 'photo_edit' || key === 'face_edit') return photoEditsUseOwnKey();
   const agentId = agentOf(key);
   return isActiveAgentId(agentId) && usesOwnKeys(agentId);
 }

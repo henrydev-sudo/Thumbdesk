@@ -16,7 +16,7 @@ import {
   type TeamId,
   type TeamRun,
 } from '@thumbdesk/shared';
-import { isActiveAgentId, isCriterionGood, priceKeyOf, uuidv7 } from '@thumbdesk/shared';
+import { isActiveAgentId, isCriterionGood, photoEditOf, priceKeyOfRun, uuidv7 } from '@thumbdesk/shared';
 import { db, type DbOrTx } from '../../db/client.js';
 import { briefStateOf } from '../../lib/brief-request.js';
 import { storage } from '../../deps.js';
@@ -49,7 +49,8 @@ import {
   type TeamRunRow,
 } from './agents.queries.js';
 import { keywordRouter, modelRouter, type MessageRouter } from './chat-router.js';
-import { handlerFor, usesOwnKeys } from './registry.js';
+import { handlerFor, photoEditAvailability, usesOwnKeysFor } from './registry.js';
+import { checkPhotoEditStart } from './image/photo-edit.js';
 import { runScope } from './run-scope.js';
 import { currentSettings } from './settings-cache.js';
 import { cancelBridgeRequests } from '../ai-gateway/ai-gateway.service.js';
@@ -136,7 +137,7 @@ async function executeRun(runId: string, userId: string, document?: DesignDocume
   try {
     const started = await findAgentRun(db, runId);
     if (!started) throw new Error('Run disappeared');
-    isOwnKeyRun = isActiveAgentId(started.agentId) && usesOwnKeys(started.agentId);
+    isOwnKeyRun = isActiveAgentId(started.agentId) && usesOwnKeysFor(started.agentId, started.input);
     const handler = handlerFor(started.agentId);
     if (handler.isFake) await delay(env.FAKE_AGENT_DELAY_MS);
     throwIfStopped(runId);
@@ -260,7 +261,7 @@ async function insertRunningRun(input: {
       startedAt: new Date(),
       updatedBy: input.userId,
       });
-      await holdFor(tx, { agentRunId: run.id }, priceKeyOf(input.agentId), input.userId);
+      await holdFor(tx, { agentRunId: run.id }, priceKeyOfRun(input.agentId, input.input), input.userId);
       return run;
     });
   } catch (error) {
@@ -280,8 +281,10 @@ const READS_BRIEF: ReadonlySet<AgentId> = new Set<AgentId>(['research', 'idea', 
 const waitingForBrief = new Map<string, AgentId>();
 
 /** True when the title or description changed after the brief was written (docs/02 §1). */
-async function isBriefOutOfDate(projectId: string, agentId: AgentId): Promise<boolean> {
+async function isBriefOutOfDate(projectId: string, agentId: AgentId, input: unknown): Promise<boolean> {
   if (!READS_BRIEF.has(agentId)) return false;
+  // An AI photo edit changes one picture as asked; it does not read the brief.
+  if (agentId === 'image' && photoEditOf(input)) return false;
   const project = await requireProject(db, projectId);
   return briefStateOf(project) === 'stale' && project.description.trim() !== '';
 }
@@ -304,6 +307,9 @@ export async function startAgentRun(input: {
   if (!parsed.success) throw new AppError('VALIDATION_FAILED', `Invalid input for ${AGENT_META[input.agentId].label}`);
   const optionId = await resolveOptionId(input.projectId, input.agentId, input.optionId);
   await ensureIdle(input.projectId);
+  // An AI photo edit is refused here, before any credit is held: no fal.ai key, a layer it cannot work on.
+  const edit = input.agentId === 'image' ? photoEditOf(input.input) : null;
+  if (edit && optionId) await checkPhotoEditStart(db, optionId, edit);
   let runInput = (input.input ?? {}) as Record<string, unknown>;
   // "Fix with AI" on one criterion: the agent gets what the critic said, as in the fix team.
   if (runInput.mode === 'fix' && optionId) {
@@ -312,7 +318,7 @@ export async function startAgentRun(input: {
     if (evaluation) runInput = { ...runInput, critique: critiqueFor(evaluation.criteria, input.agentId) };
   }
   const target = { projectId: input.projectId, agentId: input.agentId, optionId, input: runInput, teamRunId: null, userId: input.userId };
-  if (await isBriefOutOfDate(input.projectId, input.agentId)) {
+  if (await isBriefOutOfDate(input.projectId, input.agentId, runInput)) {
     // Both runs must be covered before the brief starts, so the asked agent is not refused after it.
     await requireSpendable(['brief', input.agentId], input.userId);
     const briefRun = await insertRunningRun({ projectId: input.projectId, agentId: 'brief', optionId: null, input: { reason: 'request_changed' }, teamRunId: null, userId: input.userId });
@@ -652,6 +658,7 @@ export async function getAgentState(projectId: string): Promise<AgentState> {
     runningAgentId: running?.agentId ?? waitingAfterBrief ?? null,
     latest: [...latest.values()].map(toRunDto),
     activeTeamRun: isActiveTeam && team ? toTeamDto(team) : null,
+    photoEdits: photoEditAvailability(),
   };
 }
 

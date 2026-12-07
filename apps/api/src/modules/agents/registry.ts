@@ -1,4 +1,4 @@
-import { AGENT_META, isActiveAgentId, type ActiveAgentId, type AgentId } from '@thumbdesk/shared';
+import { AGENT_META, isActiveAgentId, photoEditOf, type ActiveAgentId, type AgentId } from '@thumbdesk/shared';
 import { AppError } from '../../lib/app-error.js';
 import { ownAiKey } from '../ai-keys/ai-keys.cache.js';
 import { env, type RealAgentChoice } from '../../env.js';
@@ -96,6 +96,29 @@ export function usesOwnKeys(agentId: ActiveAgentId): boolean {
   if (agentId === 'cutout') return Boolean(ownAiKey('fal'));
   if (agentId === 'image') return Boolean(ownAiKey('fal')) || (Boolean(ownAiKey('anthropic')) && !env.FAL_KEY);
   return Boolean(ownAiKey('anthropic'));
+}
+
+/** AI photo edits run on fal.ai only: with the organisation's own fal.ai key they cost just the software fee. */
+export function photoEditsUseOwnKey(): boolean {
+  return Boolean(ownAiKey('fal'));
+}
+
+/** usesOwnKeys for one run: an Image agent run that edits a photo uses fal.ai only. */
+export function usesOwnKeysFor(agentId: ActiveAgentId, input: unknown): boolean {
+  return agentId === 'image' && photoEditOf(input) ? photoEditsUseOwnKey() : usesOwnKeys(agentId);
+}
+
+export const NO_FAL_KEY_FOR_EDITS = 'Chưa có khoá fal.ai nên chưa sửa ảnh bằng AI được. Chủ tổ chức thêm khoá fal.ai ở trang Team, hoặc người cài ThumbDesk đặt FAL_KEY.';
+
+/**
+ * Whether the AI photo edits can run now (docs/02 §6, Image agent). They follow the Image
+ * agent: simulated, they give labelled stand-ins; real, they need a fal.ai key (the
+ * organisation's or the server's), else the buttons are off with the reason.
+ */
+export function photoEditAvailability(): { isAvailable: boolean; isSimulated: boolean; reason: string | null } {
+  if (!resolveAgent('image').isReal) return { isAvailable: true, isSimulated: true, reason: null };
+  if (env.FAL_KEY || ownAiKey('fal')) return { isAvailable: true, isSimulated: false, reason: null };
+  return { isAvailable: false, isSimulated: false, reason: NO_FAL_KEY_FOR_EDITS };
 }
 
 /** Why a real run is not possible on this server, or null when it is. */

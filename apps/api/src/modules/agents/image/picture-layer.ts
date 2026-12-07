@@ -1,4 +1,4 @@
-import { CANVAS_HEIGHT, CANVAS_WIDTH, uuidv7, type DesignDocument, type DocumentPatch, type ImageLayer } from '@thumbdesk/shared';
+import { CANVAS_HEIGHT, CANVAS_WIDTH, PHOTO_EDIT_KINDS, photoEditSchema, uuidv7, type DesignDocument, type DocumentPatch, type ImageLayer } from '@thumbdesk/shared';
 import { z } from 'zod';
 
 /** A picture for behind everything, or one thing (cut out) to put in the scene. */
@@ -11,9 +11,18 @@ export const imageInputSchema = z
     request: z.string().max(600).optional(),
     /** Unset: the agent decides from the request. */
     pictureKind: z.enum(PICTURE_KINDS).optional(),
+    /** Set: the agent edits the picture of one photo layer instead of drawing a new one (photo-edit.ts). */
+    edit: photoEditSchema.optional(),
   })
   .passthrough();
 export type ImageInput = z.infer<typeof imageInputSchema>;
+
+/** What a run of the Image agent returns: a drawn picture, or an edited one. */
+export const imageOutputSchema = z.union([
+  z.object({ pictureKind: z.enum(PICTURE_KINDS), prompt: z.string() }),
+  z.object({ edit: z.enum(PHOTO_EDIT_KINDS), layerId: z.string(), fileId: z.string(), isSimulated: z.boolean(), prompt: z.string().nullable() }),
+]);
+export type ImageOutput = z.infer<typeof imageOutputSchema>;
 
 /** The size the model draws at: the full canvas for a background, a square for one object. */
 export function drawSize(kind: PictureKind): { width: number; height: number } {

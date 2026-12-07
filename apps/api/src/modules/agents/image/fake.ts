@@ -1,10 +1,11 @@
 import { AI_PICTURE_NOTES } from '@thumbdesk/shared';
 import sharp from 'sharp';
-import { z } from 'zod';
 import { AgentFailure, defineAgent } from '../agent-types.js';
 import { saveFile } from '../../files/files.service.js';
 import { agentLabel } from '../shared/agent-inputs.js';
-import { drawSize, guessKind, imageInputSchema, pictureLayerPatch, type PictureKind } from './picture-layer.js';
+import { photoEditOutcome, preparePhotoEdit, type PreparedEdit } from './photo-edit.js';
+import { drawSize, guessKind, imageInputSchema, imageOutputSchema, pictureLayerPatch, type ImageInput, type ImageOutput, type PictureKind } from './picture-layer.js';
+import { simulatedPhotoEditor } from './simulated-editor.js';
 
 function escapeXml(text: string): string {
   return text.replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[c] ?? c);
@@ -21,13 +22,20 @@ async function placeholder(kind: PictureKind, request: string): Promise<Buffer> 
   return sharp(Buffer.from(svg)).png().toBuffer();
 }
 
-/** Fake: draws a labelled stand-in picture instead of calling an image model. */
-export const imageAgent = defineAgent({
+/**
+ * Fake: draws a labelled stand-in picture instead of calling an image model. A photo edit is
+ * made by the simulated editor: the same steps as a real edit, with a labelled stand-in result.
+ */
+export const imageAgent = defineAgent<ImageInput, ImageOutput, PreparedEdit | undefined>({
   id: 'image',
   needsOption: true,
   inputSchema: imageInputSchema,
-  outputSchema: z.object({ pictureKind: z.enum(['background', 'object']), prompt: z.string() }),
-  async run(input, ctx) {
+  outputSchema: imageOutputSchema,
+  async prepare(input, ctx) {
+    return input.edit ? preparePhotoEdit(input.edit, ctx, simulatedPhotoEditor) : undefined;
+  },
+  async run(input, ctx, prepared) {
+    if (prepared) return photoEditOutcome(prepared, ctx);
     const doc = ctx.document;
     if (!doc) throw new AgentFailure('Chưa có thiết kế.');
     const request = input.request?.trim();

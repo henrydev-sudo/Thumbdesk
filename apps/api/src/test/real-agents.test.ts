@@ -491,7 +491,7 @@ test('docs/11 tools: text colours key words and fills with a gradient, color blu
     return {
       label: 'Key word yellow',
       note: 'Tô vàng từ khoá.',
-      edits: [{ layerId: text.id, text: 'GỈ sét', fontSize: null, fill: null, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null, highlights: [{ words: 'gỉ', fill: '#ffd400', strokeColor: null }, { words: 'not in the text', fill: '#ff0000', strokeColor: null }], gradient: { from: '#ffffff', to: '#ff8800', angle: 90 } }],
+      edits: [{ layerId: text.id, text: 'GỈ sét', fontSize: null, fill: null, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null, highlights: [{ words: 'gỉ', fill: '#ffd400', strokeColor: null, size: null }, { words: 'not in the text', fill: '#ff0000', strokeColor: null, size: null }], gradient: { from: '#ffffff', to: '#ff8800', angle: 90 } }],
     };
   });
   answers.set('text.design.shorten', () => ({ texts: ['GỈ sét'] }));
@@ -593,6 +593,31 @@ test('color: curves from the model are cleaned before they become a proposal, ke
   const after = doc.layers.find((l) => l.id === light.id);
   assert.ok(after?.kind === 'adjustment');
   assert.equal(after.curves, undefined, 'all channels null removes the curves');
+});
+
+test('text: a key word in its own size is clamped to 0.5 to 2, and the line height clears the accents it pushes up', async () => {
+  const doc = (await call<DesignOption>('GET', `/design-options/${optionA.id}`)).json.data.document;
+  const text = doc.layers.find((l): l is TextLayer => l.kind === 'text' && !l.isLocked);
+  assert.ok(text);
+  answers.set('text.design', (request) => {
+    assert.match(request.prompt, /"size" is a multiple of the layer's font size/, 'the text agent is told about word sizes');
+    return {
+      label: 'Bigger key word',
+      note: 'Từ khoá to hơn.',
+      edits: [{ layerId: text.id, text: 'TO\nẢNH', fontSize: null, fill: null, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null, highlights: [{ words: 'to', fill: '#FFD400', strokeColor: null, size: 9 }, { words: 'ảnh', fill: null, strokeColor: null, size: null }], gradient: null }],
+    };
+  });
+  answers.set('text.design.shorten', () => ({ texts: ['TO\nẢNH'] }));
+  const run = await runAgent(pid, { agentId: 'text', optionId: optionA.id });
+  assert.equal(run.status, 'done', run.errorMessage ?? '');
+  assert.equal((await call('POST', `/agent-runs/${run.id}/decision`, { decision: 'kept' })).status, 200);
+  const kept = (await call<DesignOption>('GET', `/design-options/${optionA.id}`)).json.data.document;
+  const sized = kept.layers.find((l): l is TextLayer => l.id === text.id);
+  assert.ok(sized);
+  assert.deepEqual(sized.styles, [{ start: 0, end: 2, fill: '#FFD400', size: 2 }], 'the size is clamped; a highlight with no colour and no size is ignored');
+  assert.deepEqual(shared.diacriticClashes(sized), [], 'the accents on the line under the big word clear it');
+  assert.ok((sized.lineHeight ?? 0) > shared.DEFAULT_TEXT_LINE_HEIGHT);
+  assert.equal(sized.provenance.origin, text.provenance.origin, 'who made the layer does not change');
 });
 
 test('image: draws a new picture as one image layer; an object is cut out; keeping it records the agent and the approver', async () => {

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import * as z4 from 'zod/v4';
-import { normalizeTextStyles, phraseStyles, shiftTextStyles, type DocumentPatch, type LayerChanges } from '@thumbdesk/shared';
+import { DEFAULT_TEXT_LINE_HEIGHT, diacriticClashes, hasWordSizes, MAX_WORD_SIZE, MIN_WORD_SIZE, normalizeTextStyles, phraseStyles, shiftTextStyles, type DocumentPatch, type LayerChanges } from '@thumbdesk/shared';
 import { AgentFailure, defineAgent } from '../agent-types.js';
 import { getTextProvider } from '../providers/index.js';
 import { agentLabel, criticNotes, describeLayers, describeProject, designImages, userRequest } from '../shared/agent-inputs.js';
@@ -24,8 +24,8 @@ const answerSchema = z4.object({
       italic: z4.boolean().nullable(),
       x: z4.number().nullable(),
       y: z4.number().nullable(),
-      /** Words to colour on their own (a key word in yellow); null keeps the current ones, [] removes them. */
-      highlights: z4.array(z4.object({ words: z4.string(), fill: z4.string().nullable(), strokeColor: z4.string().nullable() })).nullable(),
+      /** Words to colour or size on their own (a key word in yellow, 1.5 times bigger); null keeps the current ones, [] removes them. */
+      highlights: z4.array(z4.object({ words: z4.string(), fill: z4.string().nullable(), strokeColor: z4.string().nullable(), size: z4.number().nullable() })).nullable(),
       /** A two-colour gradient on the letters; null keeps the current fill, "none" in from removes the gradient. */
       gradient: z4.object({ from: z4.string(), to: z4.string(), angle: z4.number() }).nullable(),
     }),
@@ -58,7 +58,7 @@ export const textAgent = defineAgent<z.infer<typeof inputSchema>, Record<string,
       images,
       prompt: `${project}\n\nLayers:\n${describeLayers(doc, ctx)}\n\n${task}
 Rules: change only unlocked text layers, by id; at most ${maxWords} words per layer, as a complete phrase (it is never shortened for you); italic true for slanted letters, false for upright; font size 40 to 300; colours as #RRGGBB; x and y are the layer's top-left corner; use null for anything you keep.
-Tools beyond plain colour: "highlights" colours a few words of the layer on their own, e.g. the one key word in yellow while the rest stays white ("words" must appear in the final text; null keeps the current coloured words, an empty list removes them). "gradient" fills the letters with two colours (angle 90 runs top to bottom; from "none" removes a gradient). Use them when they make the key idea pop, not on every layer. Text is in the language of the video title. label: 2 to 5 English words saying what changed. note: one sentence in Vietnamese.${criticNotes(input)}${userRequest(input)}`,
+Tools beyond plain colour: "highlights" colours or sizes a few words of the layer on their own, e.g. the one key word in yellow and 1.5 times bigger while the rest stays white ("words" must appear in the final text; "size" is a multiple of the layer's font size from ${MIN_WORD_SIZE} to ${MAX_WORD_SIZE}, null keeps the layer's size; null keeps the current highlighted words, an empty list removes them). "gradient" fills the letters with two colours (angle 90 runs top to bottom; from "none" removes a gradient). Use them when they make the key idea pop, not on every layer. Text is in the language of the video title. label: 2 to 5 English words saying what changed. note: one sentence in Vietnamese.${criticNotes(input)}${userRequest(input)}`,
       schema: answerSchema,
       effort: 'medium',
     });
@@ -92,12 +92,19 @@ Tools beyond plain colour: "highlights" colours a few words of the layer on thei
           edit.highlights.flatMap((h) => {
             const fill = hexOrUndefined(h.fill);
             const strokeColor = hexOrUndefined(h.strokeColor);
-            return phraseStyles(finalText, h.words, { ...(fill ? { fill } : {}), ...(strokeColor ? { strokeColor } : {}) });
+            const size = typeof h.size === 'number' && Number.isFinite(h.size) ? clamp(h.size, MIN_WORD_SIZE, MAX_WORD_SIZE) : undefined;
+            return phraseStyles(finalText, h.words, { ...(fill ? { fill } : {}), ...(strokeColor ? { strokeColor } : {}), ...(size !== undefined ? { size } : {}) });
           }),
         );
         if (styles.length > 0 || layer.styles?.length) changes.styles = styles;
       } else if (changes.text && layer.styles?.length) {
         changes.styles = shiftTextStyles(layer.text, changes.text, layer.styles);
+      }
+      // Bigger words reach higher: when the proposed sizes make accents touch the line above, the line height clears them.
+      if (changes.styles && hasWordSizes({ styles: changes.styles })) {
+        const final = { ...layer, ...changes, styles: changes.styles };
+        const needed = Math.max(0, ...diacriticClashes(final).map((c) => c.neededLineHeight));
+        if (needed > (layer.lineHeight ?? DEFAULT_TEXT_LINE_HEIGHT)) changes.lineHeight = Math.min(3, needed);
       }
       if (edit.gradient) {
         const from = hexOrUndefined(edit.gradient.from);

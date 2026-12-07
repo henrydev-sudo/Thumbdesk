@@ -5,6 +5,7 @@ import {
   diacriticClashes,
   CANVAS_WIDTH,
   hasCurves,
+  styledLines,
   OPTION_LABELS,
   OPTIONS_PER_ROUND,
   optionSlot,
@@ -43,9 +44,10 @@ const TEXT_MARGIN = 56;
 const GLYPH_WIDTH: Record<string, number> = { Anton: 0.46, Inter: 0.56, 'JetBrains Mono': 0.6 };
 
 /** Estimated drawn width of a text layer, outline and scale included. */
-export function textWidth(layer: Pick<TextLayer, 'text' | 'fontFamily' | 'fontSize' | 'strokeWidth' | 'transform'>): number {
+export function textWidth(layer: Pick<TextLayer, 'text' | 'fontFamily' | 'fontSize' | 'strokeWidth' | 'transform' | 'styles'>): number {
   const perChar = GLYPH_WIDTH[layer.fontFamily] ?? 0.5;
-  const longest = Math.max(1, ...layer.text.split('\n').map((l) => l.length));
+  // Letters count by their size (docs/11): a word twice as big is twice as wide.
+  const longest = Math.max(1, ...styledLines(layer).map(({ runs }) => runs.reduce((sum, r) => sum + r.text.length * r.size, 0)));
   return (longest * perChar * layer.fontSize + (layer.strokeWidth ?? 0) * 2) * Math.abs(layer.transform.scaleX);
 }
 

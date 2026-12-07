@@ -109,15 +109,21 @@ export type Gradient = z.infer<typeof gradientSchema>;
 /** Most coloured runs one text layer may carry. */
 export const MAX_TEXT_STYLES = 40;
 
+/** Smallest and largest size of some words, as a multiple of the layer's font size. */
+export const MIN_WORD_SIZE = 0.5;
+export const MAX_WORD_SIZE = 2;
+
 /**
- * Some letters of a text layer in other colours (docs/11), e.g. one key word in red.
- * `start` and `end` count UTF-16 units of `text` (end not included), line breaks included.
+ * Some letters of a text layer in other colours or another size (docs/11), e.g. one key
+ * word in red and twice as big. `start` and `end` count UTF-16 units of `text` (end not
+ * included), line breaks included. `size` is a multiple of the layer's font size.
  */
 export const textStyleSchema = z.object({
   start: z.number().int().min(0).max(200),
   end: z.number().int().min(1).max(200),
   fill: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
   strokeColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  size: z.number().min(MIN_WORD_SIZE).max(MAX_WORD_SIZE).optional(),
 });
 export type TextStyle = z.infer<typeof textStyleSchema>;
 const textStylesSchema = z.array(textStyleSchema).max(MAX_TEXT_STYLES);
@@ -267,7 +273,7 @@ export const textLayerSchema = z.object({
   /** Slanted letters, drawn as a 12° skew of the font (every renderer and the PSD use the same slant). Absent: upright. */
   italic: z.boolean().optional(),
   effects: effectsSchema.optional(),
-  /** Letters in other colours than the layer's own. Absent: all letters alike. */
+  /** Letters in other colours or sizes than the layer's own. Absent: all letters alike. */
   styles: textStylesSchema.optional(),
   /** Letters filled with a gradient instead of `fill`. Coloured runs keep their own colour. */
   fillGradient: gradientSchema.optional(),

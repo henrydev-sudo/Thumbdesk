@@ -2,6 +2,7 @@ import type { OptionLabel, PsdOptions, SourceImage } from '../schemas/api.js';
 import { ADJUSTMENT_EXTRA_KEYS, type AdjustmentLayer, type DesignDocument, type Layer, type LayerEffect, type Provenance, type TextLayer } from '../schemas/design-document.js';
 import { BLEND_LABELS, blendModeOf, fadesOf, isClippedLayer } from './compositing.js';
 import { hasCurves } from './curves.js';
+import { hasWordSizes } from './text-styles.js';
 import { provenanceLabel, provenanceTone, type ProvenanceContext, type ProvenanceTone } from './provenance.js';
 
 export type PsdPlanEntry = {
@@ -181,7 +182,7 @@ function entryForLayer(layer: Layer, input: PsdPlanInput): PsdPlanEntry[] {
   if (layer.kind === 'text') {
     const reason = textKeptAsPixels(layer);
     const editable = input.psdOptions.keepTextEditable && !reason;
-    const colours = layer.styles?.length ? `, ${layer.styles.length} đoạn màu riêng` : '';
+    const colours = layer.styles?.length ? `, ${layer.styles.length} đoạn ${hasWordSizes(layer) ? 'màu hoặc cỡ chữ' : 'màu'} riêng` : '';
     const gradient = layer.fillGradient ? ', tô gradient (Layer Style)' : '';
     return [
       {

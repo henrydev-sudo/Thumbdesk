@@ -20,3 +20,10 @@ test('a dot below on the upper line and an outline add to what is needed', () =>
   assert.deepEqual(diacriticClashes({ text: 'BỊ\nẢ', fontSize: 100, lineHeight: 1.25, strokeColor: '#000', strokeWidth: 8 }), [{ line: 2, neededLineHeight: 1.4 }]);
   assert.deepEqual(diacriticClashes({ text: 'A\nẢ', fontSize: 100, lineHeight: 1.02 }), [{ line: 2, neededLineHeight: 1.15 }]);
 });
+
+test('words in their own size: a big line above leaves less room under it, big marks reach higher', () => {
+  assert.deepEqual(diacriticClashes({ text: 'TO\nẢNH', fontSize: 100 }), []);
+  assert.deepEqual(diacriticClashes({ text: 'TO\nẢNH', fontSize: 100, styles: [{ start: 0, end: 2, size: 2 }] }), [{ line: 2, neededLineHeight: 1.35 }]);
+  assert.deepEqual(diacriticClashes({ text: 'TO\nẢNH', fontSize: 100, lineHeight: 1.35, styles: [{ start: 0, end: 2, size: 2 }] }), []);
+  assert.deepEqual(diacriticClashes({ text: 'TRẢ GIÙM\nRỒI', fontSize: 100, styles: [{ start: 9, end: 12, size: 1.5 }] }), [{ line: 2, neededLineHeight: 1.15 }]);
+});

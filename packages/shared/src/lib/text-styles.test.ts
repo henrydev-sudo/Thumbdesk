@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { normalizeTextStyles, phraseStyles, shiftTextStyles, styledLines, styleRange } from './text-styles.js';
+import { hasWordSizes, normalizeTextStyles, phraseStyles, shiftTextStyles, sizeAt, styledLines, styleRange, textLineBoxes } from './text-styles.js';
 
 test('a coloured word splits its line into runs', () => {
   const lines = styledLines({ text: 'THẺ BỊ\nTỪ CHỐI', styles: [{ start: 7, end: 14, fill: '#FF0000' }] });
   assert.equal(lines.length, 2);
   assert.deepEqual(lines[0]?.runs.map((r) => r.text), ['THẺ BỊ']);
-  assert.deepEqual(lines[1]?.runs, [{ text: 'TỪ CHỐI', from: 0, fill: '#FF0000', strokeColor: null }]);
+  assert.deepEqual(lines[1]?.runs, [{ text: 'TỪ CHỐI', from: 0, fill: '#FF0000', strokeColor: null, size: 1 }]);
 });
 
 test('colouring a selection merges with neighbours and clearing removes it', () => {
@@ -35,4 +35,27 @@ test('typing keeps colours on the letters they were on', () => {
 test('an agent names the words to colour', () => {
   assert.deepEqual(phraseStyles('Thẻ bị TỪ CHỐI', 'từ chối', { fill: '#FF3B30' }), [{ start: 7, end: 14, fill: '#FF3B30' }]);
   assert.deepEqual(phraseStyles('Thẻ bị', 'xyz', { fill: '#FF3B30' }), []);
+});
+
+test('some words in their own size: runs split by size, sizes stay on 0.5 to 2, size 1 clears', () => {
+  let styles = styleRange('BIG small', undefined, 0, 3, { size: 1.8 });
+  assert.deepEqual(styles, [{ start: 0, end: 3, size: 1.8 }]);
+  styles = styleRange('BIG small', styles, 1, 3, { fill: '#FF0000' });
+  assert.deepEqual(styles, [{ start: 0, end: 1, size: 1.8 }, { start: 1, end: 3, fill: '#FF0000', size: 1.8 }]);
+  const runs = styledLines({ text: 'BIG small', styles })[0]?.runs ?? [];
+  assert.deepEqual(runs.map((r) => [r.text, r.size]), [['B', 1.8], ['IG', 1.8], [' small', 1]]);
+  assert.equal(sizeAt('BIG small', styles, 2), 1.8);
+  assert.equal(sizeAt('BIG small', styles, 5), 1);
+  assert.deepEqual(styleRange('BIG', undefined, 0, 3, { size: 9 }), [{ start: 0, end: 3, size: 2 }], 'kept on the allowed range');
+  assert.deepEqual(styleRange('BIG', [{ start: 0, end: 3, size: 1.5 }], 0, 3, { size: 1 }), [], 'the layer size again');
+  assert.equal(hasWordSizes({ styles }), true);
+  assert.equal(hasWordSizes({ styles: [{ start: 0, end: 1, fill: '#FF0000' }] }), false);
+  assert.deepEqual(shiftTextStyles('BIG small', 'BIIIG small', [{ start: 0, end: 3, size: 1.8 }]), [{ start: 0, end: 5, size: 1.8 }], 'letters typed inside take the size');
+  assert.deepEqual(phraseStyles('Thẻ bị TỪ CHỐI', 'từ chối', { size: 1.5 }), [{ start: 7, end: 14, size: 1.5 }]);
+});
+
+test('each line is as tall as its largest words; lines without sizes are 1', () => {
+  assert.deepEqual(textLineBoxes({ text: 'A\nB' }), { lines: [{ top: 0, scale: 1 }, { top: 1, scale: 1 }], height: 2, maxScale: 1 });
+  const boxes = textLineBoxes({ text: 'SMALL BIG\n\nlittle', styles: [{ start: 6, end: 9, size: 2 }, { start: 11, end: 17, size: 0.5 }] });
+  assert.deepEqual(boxes, { lines: [{ top: 0, scale: 2 }, { top: 2, scale: 1 }, { top: 3, scale: 0.5 }], height: 3.5, maxScale: 2 });
 });

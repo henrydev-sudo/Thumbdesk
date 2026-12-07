@@ -56,6 +56,8 @@ export function VideoFramePicker({
   const queryClient = useQueryClient();
   const video = useRef<HTMLVideoElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  /** True while the length of a file that does not store it is being found. */
+  const isProbing = useRef(false);
   const [file, setFile] = useState<File | null>(null);
   const [url, setUrl] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -86,6 +88,7 @@ export function VideoFramePicker({
     setIsReady(false);
     setTime(0);
     setDuration(0);
+    isProbing.current = false;
     setFile(picked);
     setUrl(URL.createObjectURL(picked));
   };
@@ -189,12 +192,23 @@ export function VideoFramePicker({
                         const v = e.currentTarget;
                         // A file the browser reads but cannot draw (no picture track, or an unsupported codec) has no size.
                         if (!v.videoWidth || !v.videoHeight) return setLoadError(UNSUPPORTED);
-                        setDuration(Number.isFinite(v.duration) ? v.duration : 0);
+                        if (Number.isFinite(v.duration)) return setDuration(v.duration);
+                        // Recorded webm files often do not store their length: seeking far ahead makes the browser find it.
+                        isProbing.current = true;
+                        v.currentTime = 1e7;
                       }}
                       onLoadedData={() => setIsReady(true)}
-                      onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
-                      onSeeked={(e) => setTime(e.currentTarget.currentTime)}
-                      onDurationChange={(e) => Number.isFinite(e.currentTarget.duration) && setDuration(e.currentTarget.duration)}
+                      onTimeUpdate={(e) => !isProbing.current && setTime(e.currentTarget.currentTime)}
+                      onSeeked={(e) => !isProbing.current && setTime(e.currentTarget.currentTime)}
+                      onDurationChange={(e) => {
+                        const v = e.currentTarget;
+                        if (!Number.isFinite(v.duration)) return;
+                        setDuration(v.duration);
+                        if (isProbing.current) {
+                          isProbing.current = false;
+                          v.currentTime = 0;
+                        }
+                      }}
                       onError={() => setLoadError(UNSUPPORTED)}
                     />
                   </div>

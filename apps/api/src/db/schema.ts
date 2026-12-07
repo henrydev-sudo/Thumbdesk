@@ -22,7 +22,7 @@ import type {
   TrainingExample,
   YoutubeImageOptions,
 } from '@thumbdesk/shared';
-import { AGENT_MODES, DEFAULT_YOUTUBE_OPTIONS, LAYER_KINDS, OPTION_LABELS } from '@thumbdesk/shared';
+import { ACCOUNT_ROLES, AGENT_MODES, DEFAULT_YOUTUBE_OPTIONS, LAYER_KINDS, OPTION_LABELS } from '@thumbdesk/shared';
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 
@@ -34,11 +34,111 @@ const audit = {
   updatedBy: text('updated_by').notNull(),
 };
 
-export const users = pgTable('users', {
+/** A customer of the commercial edition (docs/09). A person belongs to exactly one. */
+export const organizations = pgTable('organizations', {
   ...audit,
   name: text('name').notNull(),
-  initials: text('initials').notNull(),
+  status: text('status', { enum: ['active', 'suspended'] }).notNull().default('active'),
+  plan: text('plan').notNull().default('standard'),
 });
+
+export const users = pgTable(
+  'users',
+  {
+    ...audit,
+    name: text('name').notNull(),
+    initials: text('initials').notNull(),
+    /** Null only for a platform admin. */
+    organizationId: uuid('organization_id').references(() => organizations.id),
+    role: text('role', { enum: ACCOUNT_ROLES }).notNull().default('member'),
+    /** Stored lower-case. Null for the single-user account that never signs in. */
+    email: text('email'),
+    /** Argon2id (m = 64 MB, t = 3, p = 1). Null: the account cannot sign in. */
+    passwordHash: text('password_hash'),
+    passwordChangedAt: ts('password_changed_at'),
+    isDisabled: boolean('is_disabled').notNull().default(false),
+    /** Set with a temporary password; cleared when the person picks their own. */
+    mustChangePassword: boolean('must_change_password').notNull().default(false),
+    /** A temporary password stops working after this time, changed or not. */
+    tempPasswordExpiresAt: ts('temp_password_expires_at'),
+    /** AES-256-GCM with TOTP_ENCRYPTION_KEY; see lib/secret-box.ts. */
+    totpSecretEnc: text('totp_secret_enc'),
+    /** A secret shown in setup and not confirmed with a code yet. */
+    totpPendingEnc: text('totp_pending_enc'),
+    totpEnabledAt: ts('totp_enabled_at'),
+    /** The last 30-second step a code was accepted for: a code works once. */
+    totpLastStep: bigint('totp_last_step', { mode: 'number' }),
+    lastLoginAt: ts('last_login_at'),
+  },
+  (t) => [
+    uniqueIndex('users_email_unique').on(t.email),
+    check('users_role_org', sql`(${t.role} = 'platform_admin') = (${t.organizationId} IS NULL)`),
+    check('users_email_lower', sql`${t.email} IS NULL OR ${t.email} = lower(${t.email})`),
+  ],
+);
+
+/** A signed-in browser. The cookie holds a random token; only its sha256 is stored. */
+export const sessions = pgTable(
+  'sessions',
+  {
+    ...audit,
+    userId: uuid('user_id').notNull().references(() => users.id),
+    tokenHash: text('token_hash').notNull(),
+    expiresAt: ts('expires_at').notNull(),
+    lastSeenAt: ts('last_seen_at').notNull(),
+    revokedAt: ts('revoked_at'),
+    /** The account's sign-in before this one: notices cover what happened since. */
+    previousLoginAt: ts('previous_login_at'),
+    ip: text('ip'),
+    userAgent: text('user_agent'),
+  },
+  (t) => [uniqueIndex('sessions_token_hash_unique').on(t.tokenHash), index('sessions_user_idx').on(t.userId)],
+);
+
+/** Failed sign-in counters per email and per IP address (docs/09 section 3). */
+export const authAttempts = pgTable(
+  'auth_attempts',
+  {
+    ...audit,
+    /** 'email:<address>' or 'ip:<address>'. */
+    key: text('key').notNull(),
+    failures: integer('failures').notNull().default(0),
+    lastFailureAt: ts('last_failure_at'),
+    lockedUntil: ts('locked_until'),
+  },
+  (t) => [uniqueIndex('auth_attempts_key_unique').on(t.key)],
+);
+
+/** Recovery codes for two-step sign-in: sha256 of each code, usable once. */
+export const totpRecoveryCodes = pgTable(
+  'totp_recovery_codes',
+  {
+    ...audit,
+    userId: uuid('user_id').notNull().references(() => users.id),
+    codeHash: text('code_hash').notNull(),
+    usedAt: ts('used_at'),
+    /** Set when a new set replaces this one. */
+    replacedAt: ts('replaced_at'),
+  },
+  (t) => [index('totp_recovery_codes_user_idx').on(t.userId)],
+);
+
+/** Append-only log of sign-ins and account changes. A trigger rejects UPDATE and DELETE. */
+export const accountEvents = pgTable(
+  'account_events',
+  {
+    ...audit,
+    organizationId: uuid('organization_id').references(() => organizations.id),
+    /** The account the event is about; null for a sign-in with an unknown email. */
+    userId: uuid('user_id').references(() => users.id),
+    /** Who did it: the same person, an owner, a platform admin, or null for the system. */
+    actorUserId: uuid('actor_user_id').references(() => users.id),
+    kind: text('kind').notNull(),
+    ip: text('ip'),
+    details: jsonb('details').$type<Record<string, string | number | boolean | null>>().notNull().default({}),
+  },
+  (t) => [index('account_events_user_idx').on(t.userId, t.createdAt), index('account_events_org_idx').on(t.organizationId, t.createdAt)],
+);
 
 export const channels = pgTable('channels', {
   ...audit,

@@ -10,6 +10,7 @@ import { agentsPath, Link, navigate, screenPath, SCREENS, standardsPath, useRout
 import { useRecentProjects } from '@/data/use-project';
 import { keys } from '@/data/keys';
 import { AiStatus } from './ai-status';
+import { UserMenu } from './user-menu';
 
 const LABELS: Record<Screen, string> = { resources: 'Resources', design: 'Design', evaluate: 'Evaluate', export: 'Export' };
 
@@ -230,12 +231,7 @@ export function AppBar({ projectId, fileName, screen, userInitials, userName }: 
       <Link href={agentsPath(null, projectId)} className="flex h-8 items-center rounded px-3 text-sm text-text-2 hover:bg-surface-2 hover:text-text">
         Agents
       </Link>
-      <div className="flex items-center gap-2" title={userName}>
-        <span className="text-xs text-text-2">{userName}</span>
-        <span className="flex h-8 w-8 items-center justify-center rounded-full border border-border-strong bg-surface-2 text-xs font-semibold" aria-hidden>
-          {userInitials}
-        </span>
-      </div>
+      <UserMenu projectId={projectId} fallbackName={userName} fallbackInitials={userInitials} />
     </header>
   );
 }

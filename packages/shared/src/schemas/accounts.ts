@@ -1,0 +1,115 @@
+import { z } from 'zod';
+
+/**
+ * Accounts of the commercial edition (docs/09-commercial-edition.md). A platform admin runs
+ * ThumbDesk and belongs to no organisation; an owner and members belong to exactly one.
+ */
+export const ACCOUNT_ROLES = ['platform_admin', 'org_owner', 'member'] as const;
+export const accountRoleSchema = z.enum(ACCOUNT_ROLES);
+export type AccountRole = z.infer<typeof accountRoleSchema>;
+
+export const ROLE_LABELS: Record<AccountRole, string> = { platform_admin: 'Platform admin', org_owner: 'Owner', member: 'Member' };
+
+/** single-user: today's one-person app with no sign-in. accounts: sign-in with email and password. */
+export const AUTH_MODES = ['single-user', 'accounts'] as const;
+export type AuthMode = (typeof AUTH_MODES)[number];
+
+/** Two-step sign-in is required for the roles that manage people or money (docs/09 section 3). */
+export function roleNeedsTotp(role: AccountRole): boolean {
+  return role === 'platform_admin' || role === 'org_owner';
+}
+
+export const MIN_PASSWORD_LENGTH = 10;
+export const MAX_PASSWORD_LENGTH = 128;
+
+export const emailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(254)
+  .email('Email chưa đúng dạng, ví dụ ten@congty.vn.');
+
+export const newPasswordSchema = z
+  .string()
+  .min(MIN_PASSWORD_LENGTH, `Mật khẩu cần ít nhất ${MIN_PASSWORD_LENGTH} ký tự.`)
+  .max(MAX_PASSWORD_LENGTH, `Mật khẩu dài tối đa ${MAX_PASSWORD_LENGTH} ký tự.`)
+  .refine((v) => new Set(v).size >= 4, 'Mật khẩu cần ít nhất 4 ký tự khác nhau.');
+
+/** A 6-digit code from the authenticator app, or a recovery code like ABCDE-FGHJK. */
+export const signInCodeSchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .transform((v) => v.replace(/\s+/g, ''))
+  .refine((v) => /^\d{6}$/.test(v) || /^[A-Z2-9]{5}-?[A-Z2-9]{5}$/.test(v), 'Mã gồm 6 số, hoặc mã dự phòng dạng ABCDE-FGHJK.');
+
+export const loginRequestSchema = z.object({
+  email: emailSchema,
+  // Not the new-password rules: an old password that breaks them must still sign in.
+  password: z.string().min(1, 'Bạn nhập mật khẩu.').max(MAX_PASSWORD_LENGTH),
+  code: signInCodeSchema.optional(),
+});
+export type LoginRequest = z.infer<typeof loginRequestSchema>;
+
+export const accountSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  initials: z.string(),
+  email: z.string().nullable(),
+  role: accountRoleSchema,
+  organization: z.object({ id: z.string().uuid(), name: z.string() }).nullable(),
+  hasTotp: z.boolean(),
+  /** Signed in with a temporary password: only changing it is allowed until then. */
+  mustChangePassword: z.boolean(),
+  /** The role needs two-step sign-in and it is not set up yet: only setting it up is allowed. */
+  needsTotpSetup: z.boolean(),
+  recoveryCodesLeft: z.number().int(),
+  lastLoginAt: z.string().nullable(),
+});
+export type Account = z.infer<typeof accountSchema>;
+
+/** Things that happened to the account since the last sign-in, told once on the next one. */
+export const accountNoticeSchema = z.object({
+  kind: z.enum(['password_reset', 'totp_reset', 'recovery_code_used', 'failed_sign_ins']),
+  at: z.string(),
+  text: z.string(),
+});
+export type AccountNotice = z.infer<typeof accountNoticeSchema>;
+
+export const sessionInfoSchema = z.object({
+  mode: z.enum(AUTH_MODES),
+  /** Null when nobody is signed in (accounts mode only). */
+  account: accountSchema.nullable(),
+  notices: z.array(accountNoticeSchema),
+});
+export type SessionInfo = z.infer<typeof sessionInfoSchema>;
+
+export const loginResultSchema = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('signed_in'), account: accountSchema }),
+  /** The password was right and the account has two-step sign-in: send it again with a code. */
+  z.object({ status: z.literal('code_required') }),
+]);
+export type LoginResult = z.infer<typeof loginResultSchema>;
+
+export const changePasswordRequestSchema = z.object({
+  currentPassword: z.string().min(1, 'Bạn nhập mật khẩu hiện tại.').max(MAX_PASSWORD_LENGTH),
+  newPassword: newPasswordSchema,
+});
+export type ChangePasswordRequest = z.infer<typeof changePasswordRequestSchema>;
+
+export const totpSetupSchema = z.object({
+  /** Base32, for typing into the app when the QR code cannot be scanned. */
+  secret: z.string(),
+  uri: z.string(),
+  qrSvg: z.string(),
+});
+export type TotpSetup = z.infer<typeof totpSetupSchema>;
+
+export const totpEnableRequestSchema = z.object({ code: z.string().trim().regex(/^\d{6}$/, 'Mã gồm 6 số trong ứng dụng xác thực.') });
+export const totpEnableResultSchema = z.object({ recoveryCodes: z.array(z.string()), account: accountSchema });
+export type TotpEnableResult = z.infer<typeof totpEnableResultSchema>;
+
+export const totpDisableRequestSchema = z.object({
+  password: z.string().min(1).max(MAX_PASSWORD_LENGTH),
+  code: signInCodeSchema,
+});

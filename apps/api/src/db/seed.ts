@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { defaultStandardCriteria, uuidv7 } from '@thumbdesk/shared';
 import { storage } from '../deps.js';
+import { DIGINOVATE_ORG_ID } from '../plugins/current-user.js';
 import { env } from '../env.js';
 import { barnPhoto, mechanicPhoto, thumbnailCard, truckPhoto } from '../lib/placeholder-images.js';
 import { saveImage } from '../modules/files/files.service.js';
@@ -22,7 +23,10 @@ if (existing) {
 
 let [user] = await db.select().from(users).where(eq(users.name, env.DEV_USER_NAME));
 if (!user) {
-  [user] = await db.insert(users).values({ id: uuidv7(), name: env.DEV_USER_NAME, initials: env.DEV_USER_NAME.slice(0, 2).toUpperCase(), updatedBy: 'system' }).returning();
+  [user] = await db
+    .insert(users)
+    .values({ id: uuidv7(), name: env.DEV_USER_NAME, initials: env.DEV_USER_NAME.slice(0, 2).toUpperCase(), organizationId: DIGINOVATE_ORG_ID, role: 'org_owner', updatedBy: 'system' })
+    .returning();
 }
 if (!user) throw new Error('no user');
 const userId = user.id;

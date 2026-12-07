@@ -36,6 +36,27 @@ const envSchema = z.object({
   DATABASE_URL: z.string().url(),
   STORAGE_DIR: z.string().min(1).default('./storage'),
   DEV_USER_NAME: z.string().min(1).default('Henry'),
+  /**
+   * single-user: no sign-in, every request acts as DEV_USER_NAME (the Mac app). accounts:
+   * people sign in with email and password; organisations and roles apply (docs/09).
+   */
+  AUTH_MODE: z.enum(['single-user', 'accounts']).default('single-user'),
+  /** 32 random bytes in base64 that encrypt two-step sign-in secrets. Required in accounts mode. */
+  TOTP_ENCRYPTION_KEY: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z
+      .string()
+      .refine((v) => Buffer.from(v, 'base64').length === 32, 'must be 32 bytes in base64 (openssl rand -base64 32)')
+      .optional(),
+  ),
+  /** A session ends after this many hours without a request. */
+  SESSION_IDLE_HOURS: z.coerce.number().positive().default(12),
+  /** A session ends this many days after sign-in, used or not. */
+  SESSION_MAX_DAYS: z.coerce.number().positive().default(7),
+  /** auto: Secure cookies in production only (browsers keep them on http://localhost too, except Safari). */
+  COOKIE_SECURE: z.enum(['auto', 'true', 'false']).default('auto'),
+  /** true when a reverse proxy sits in front of the API and sets X-Forwarded-For. */
+  TRUST_PROXY: z.preprocess((v) => v === 'true' || v === true, z.boolean()).default(false),
   FAKE_AGENT_DELAY_MS: z.coerce.number().int().min(0).default(1000),
   AB_TEST_DAY_MS: z.coerce.number().int().min(10).default(1000),
   MAX_IMAGE_BYTES: z.coerce.number().int().positive().default(25 * 1024 * 1024),
@@ -100,6 +121,9 @@ const envSchema = z.object({
   if (v.TEXT_PROVIDER === 'mcp-bridge' && v.NODE_ENV === 'production' && !v.AI_GATEWAY_TOKEN) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['AI_GATEWAY_TOKEN'], message: 'required when TEXT_PROVIDER is mcp-bridge in production' });
   }
+  if (v.AUTH_MODE === 'accounts' && !v.TOTP_ENCRYPTION_KEY) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['TOTP_ENCRYPTION_KEY'], message: 'required when AUTH_MODE is accounts' });
+  }
   if (v.REAL_AGENTS.includes('cutout') && !v.FAL_KEY && !v.CUTOUT_COMMAND) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['FAL_KEY'], message: 'FAL_KEY or CUTOUT_COMMAND is required when REAL_AGENTS includes cutout' });
   }
@@ -122,3 +146,7 @@ function load(): Env {
 }
 
 export const env = load();
+
+export function cookiesAreSecure(v: Pick<Env, 'COOKIE_SECURE' | 'NODE_ENV'> = env): boolean {
+  return v.COOKIE_SECURE === 'auto' ? v.NODE_ENV === 'production' : v.COOKIE_SECURE === 'true';
+}

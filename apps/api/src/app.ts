@@ -7,6 +7,7 @@ import { hasRunningRuns } from './modules/agents/agents.queries.js';
 import { agentSettingsRoutes } from './modules/agent-settings/agent-settings.routes.js';
 import { feedRoutes } from './modules/feed/feed.routes.js';
 import { agentsRoutes } from './modules/agents/agents.routes.js';
+import { authRoutes } from './modules/auth/auth.routes.js';
 import { designRoutes } from './modules/design/design.routes.js';
 import { evaluationsRoutes } from './modules/evaluations/evaluations.routes.js';
 import { exportsRoutes } from './modules/exports/exports.routes.js';
@@ -30,6 +31,7 @@ export async function buildApp(options: { logger?: boolean } = {}): Promise<Fast
         ? false
         : { level: env.NODE_ENV === 'production' ? 'info' : 'debug', redact: ['req.headers.authorization', 'req.headers.cookie'] },
     bodyLimit: 1024 * 1024,
+    trustProxy: env.TRUST_PROXY,
   });
 
   // Raw bytes for uploads; each route sets its own size limit.
@@ -45,6 +47,7 @@ export async function buildApp(options: { logger?: boolean } = {}): Promise<Fast
   });
   await app.register(
     async (api) => {
+      await api.register(authRoutes);
       await api.register(projectsRoutes);
       await api.register(resourcesRoutes);
       await api.register(filesRoutes);

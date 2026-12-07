@@ -10,6 +10,7 @@ export type Route =
   | { name: 'project'; projectId: string; screen: Screen }
   | { name: 'standards'; standardId: string | null }
   | { name: 'agents'; agentId: ActiveAgentId | null }
+  | { name: 'account' }
   | { name: 'not-found' };
 
 function subscribe(onChange: () => void): () => void {
@@ -23,6 +24,7 @@ function getPath(): string {
 
 export function parseRoute(path: string): Route {
   if (path === '/' || path === '') return { name: 'home' };
+  if (/^\/account\/?$/.test(path)) return { name: 'account' };
   const standards = /^\/standards(?:\/([0-9a-f-]{36}))?\/?$/.exec(path);
   if (standards) return { name: 'standards', standardId: standards[1] ?? null };
   const agents = /^\/agents(?:\/([a-z]+))?\/?$/.exec(path);
@@ -63,6 +65,11 @@ export function standardsPath(standardId?: string | null, from?: string | null):
 /** The Agents page; `from` is the project to go back to. */
 export function agentsPath(agentId?: ActiveAgentId | null, from?: string | null): string {
   return `/agents${agentId ? `/${agentId}` : ''}${from ? `?from=${from}` : ''}`;
+}
+
+/** The signed-in person's account page; `from` is the project to go back to. */
+export function accountPath(from?: string | null): string {
+  return `/account${from ? `?from=${from}` : ''}`;
 }
 
 export function useSearchParam(name: string): string | null {

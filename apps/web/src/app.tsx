@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { ErrorState, Skeleton } from '@/components/ui/feedback';
 import { UpdateNotice } from '@/components/update-notice';
 import { ResourcesPage } from '@/routes/resources/ResourcesPage';
+import { AuthGate } from '@/routes/account/auth-gate';
 
 const RELOADED_KEY = 'thumbdesk:reloaded-for-update';
 
@@ -35,6 +36,7 @@ const DesignPage = lazy(() => loadScreen(() => import('@/routes/design/DesignPag
 const EvaluatePage = lazy(() => loadScreen(() => import('@/routes/evaluate/EvaluatePage')).then((m) => ({ default: m.EvaluatePage })));
 const ExportPage = lazy(() => loadScreen(() => import('@/routes/export/ExportPage')).then((m) => ({ default: m.ExportPage })));
 const AgentsPage = lazy(() => loadScreen(() => import('@/routes/agents/AgentsPage')).then((m) => ({ default: m.AgentsPage })));
+const AccountPage = lazy(() => loadScreen(() => import('@/routes/account/AccountPage')).then((m) => ({ default: m.AccountPage })));
 const StandardsPage = lazy(() => loadScreen(() => import('@/routes/standards/StandardsPage')).then((m) => ({ default: m.StandardsPage })));
 
 function ScreenSkeleton() {
@@ -137,7 +139,9 @@ function ProjectShell({ projectId, screen }: { projectId: string; screen: Screen
 export function App() {
   return (
     <>
-      <Screens />
+      <AuthGate>
+        <Screens />
+      </AuthGate>
       <UpdateNotice />
     </>
   );
@@ -157,6 +161,13 @@ function Screens() {
     return (
       <Suspense fallback={<ScreenSkeleton />}>
         <AgentsPage agentId={route.agentId} />
+      </Suspense>
+    );
+  }
+  if (route.name === 'account') {
+    return (
+      <Suspense fallback={<ScreenSkeleton />}>
+        <AccountPage />
       </Suspense>
     );
   }

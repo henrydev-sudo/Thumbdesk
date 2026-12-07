@@ -520,6 +520,19 @@ export type ProjectLessons = z.infer<typeof projectLessonsSchema>;
 
 export const createLessonRequestSchema = z.object({ scope: lessonScopeSchema, agentId: z.enum(LESSON_AGENT_IDS).nullable().default(null), text: lessonText });
 export const decideLessonRequestSchema = z.object({ decision: z.enum(['kept', 'discarded']) });
+/**
+ * Keep or discard several proposed lessons at once (docs/08 #18). Still one decision per
+ * lesson, each logged like a single one; the whole batch is refused if one cannot be decided.
+ */
+export const decideLessonsRequestSchema = z.object({
+  ids: z
+    .array(z.string().uuid())
+    .min(1, 'Chọn ít nhất một bài học.')
+    .max(100)
+    .refine((ids) => new Set(ids).size === ids.length, 'Một bài học được chọn hai lần.'),
+  decision: z.enum(['kept', 'discarded']),
+});
+export type DecideLessonsRequest = z.infer<typeof decideLessonsRequestSchema>;
 
 export const teamIdSchema = z.enum(Object.keys(TEAMS) as [keyof typeof TEAMS, ...Array<keyof typeof TEAMS>]);
 
@@ -667,6 +680,10 @@ export const youtubeImageOptionsSchema = z.object({
 });
 export type YoutubeImageOptions = z.infer<typeof youtubeImageOptionsSchema>;
 
+/** One uploaded original in the zip: where it is, what it was called, its hash and upload time. */
+export const manifestOriginalSchema = z.object({ path: z.string(), originalFileName: z.string(), sha256: z.string(), uploadedAt: isoDate });
+export type ManifestOriginal = z.infer<typeof manifestOriginalSchema>;
+
 export const manifestSchema = z.object({
   project: z.string(),
   owner: z.string(),
@@ -677,6 +694,17 @@ export const manifestSchema = z.object({
   score: z.number().int(),
   files: z.array(z.object({ path: z.string(), sha256: z.string(), bytes: z.number().int() })),
   historyHeadHash: z.string(),
+  /**
+   * The uploaded originals in the zip, as two lists (docs/08 #19): the ones the approved design
+   * uses, and the project's other photos. Each file is byte-identical to the upload. Absent in
+   * exports made before the split, and when originals were not chosen.
+   */
+  originals: z
+    .object({
+      usedInDesign: z.array(manifestOriginalSchema),
+      otherProjectPhotos: z.array(manifestOriginalSchema),
+    })
+    .optional(),
   humanWork: z.object({
     originalPhotos: z.number().int(),
     manualEdits: z.number().int(),

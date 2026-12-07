@@ -100,30 +100,62 @@ export async function createLesson(projectId: string, userId: string, input: z.i
 }
 
 /**
- * Keep or discard a lesson the coach proposed. Both decisions are written to the history of
- * the project it came from. The lesson stays the agent's (`origin`), approved by the user.
+ * One decision on one locked lesson. Both decisions are written to the history of the project
+ * it came from. The lesson stays the agent's (`origin`), approved by the user. Single and bulk
+ * decisions both go through here, so they are checked and logged the same way.
  */
+async function applyDecision(tx: DbOrTx, lesson: LessonRow, decision: 'kept' | 'discarded', userId: string): Promise<LessonRow> {
+  if (lesson.status !== 'proposed') throw new AppError('PROPOSAL_ALREADY_DECIDED', 'Bài học này đã được quyết định.');
+  if (decision === 'kept') await requireRoom(tx, lesson);
+  const updated = await updateLesson(tx, lesson.id, { status: decision, decidedBy: userId, decidedAt: new Date(), updatedBy: userId });
+  if (!updated) throw notFound('Lesson');
+  if (lesson.sourceProjectId) {
+    await appendEvent(tx, {
+      projectId: lesson.sourceProjectId,
+      actorType: 'user',
+      actorUserId: userId,
+      agentId: 'coach',
+      action: 'lesson_decided',
+      summary: `${decision === 'kept' ? 'Kept' : 'Discarded'} lesson: "${lesson.text}"`,
+    });
+  }
+  return updated;
+}
+
+/** Keep or discard a lesson the coach proposed. */
 export async function decideLesson(lessonId: string, decision: 'kept' | 'discarded', userId: string): Promise<Lesson> {
   const row = await db.transaction(async (tx) => {
     const lesson = await findLessonForUpdate(tx, lessonId);
     if (!lesson) throw notFound('Lesson');
-    if (lesson.status !== 'proposed') throw new AppError('PROPOSAL_ALREADY_DECIDED', 'Bài học này đã được quyết định.');
-    if (decision === 'kept') await requireRoom(tx, lesson);
-    const updated = await updateLesson(tx, lessonId, { status: decision, decidedBy: userId, decidedAt: new Date(), updatedBy: userId });
-    if (!updated) throw notFound('Lesson');
-    if (lesson.sourceProjectId) {
-      await appendEvent(tx, {
-        projectId: lesson.sourceProjectId,
-        actorType: 'user',
-        actorUserId: userId,
-        agentId: 'coach',
-        action: 'lesson_decided',
-        summary: `${decision === 'kept' ? 'Kept' : 'Discarded'} lesson: "${lesson.text}"`,
-      });
-    }
-    return updated;
+    return applyDecision(tx, lesson, decision, userId);
   });
   return toLessonDto(row, await namesOfLesson(row), undefined);
+}
+
+/**
+ * Keep or discard several proposed lessons at once (docs/08 #18). Each lesson still gets its
+ * own decision and its own history row, exactly as when decided one by one. All or nothing:
+ * when one lesson is missing, already decided, or has no room to be kept, nothing changes.
+ * Every lesson is locked (in id order) before any history is written, and the history rows
+ * are written project by project, so two batches at the same time cannot deadlock.
+ */
+export async function decideLessons(ids: readonly string[], decision: 'kept' | 'discarded', userId: string): Promise<Lesson[]> {
+  const rows = await db.transaction(async (tx) => {
+    const locked = new Map<string, LessonRow>();
+    for (const id of [...ids].sort()) {
+      const lesson = await findLessonForUpdate(tx, id);
+      if (!lesson) throw notFound('Lesson');
+      if (lesson.status !== 'proposed') throw new AppError('PROPOSAL_ALREADY_DECIDED', `Bài học "${lesson.text}" đã được quyết định. Bạn tải lại danh sách rồi chọn lại.`);
+      locked.set(id, lesson);
+    }
+    // The user's order within one project; projects in a fixed order (the project locks).
+    const ordered = ids.flatMap((id) => locked.get(id) ?? []).sort((a, b) => (a.sourceProjectId ?? '').localeCompare(b.sourceProjectId ?? ''));
+    const decided = new Map<string, LessonRow>();
+    for (const lesson of ordered) decided.set(lesson.id, await applyDecision(tx, lesson, decision, userId));
+    return ids.flatMap((id) => decided.get(id) ?? []);
+  });
+  const names = await Promise.all(rows.map((r) => namesOfLesson(r)));
+  return rows.map((r, i) => toLessonDto(r, names[i] ?? { channel: 'unknown', topic: null }, undefined));
 }
 
 /** Takes a lesson out of use. It is not edited or erased: runs that used it still point to it. */

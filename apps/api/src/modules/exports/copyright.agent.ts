@@ -2,11 +2,15 @@ import { ZipArchive } from 'archiver';
 import { z } from 'zod';
 import {
   AGENT_META,
+  ORIGINALS_OTHER_FOLDER,
+  ORIGINALS_USED_FOLDER,
   OWNER_NAME,
   slugify,
+  splitOriginals,
   youtubeWatchUrl,
   type AgentId,
   type Manifest,
+  type ManifestOriginal,
 } from '@thumbdesk/shared';
 import { sha256 } from '../../lib/hash.js';
 import { AgentFailure, defineAgent } from '../agents/agent-types.js';
@@ -83,6 +87,14 @@ export const copyrightAgent = defineAgent({
     // Pictures the Image agent drew are not the owner's photos; the statement says so.
     const approvedDocument = [...events].reverse().find((e) => e.optionId === option.id && e.documentVersion === project.approvedDocumentVersion)?.documentAfter ?? option.document;
     const aiPictures = approvedDocument.layers.filter((l) => l.kind === 'image' && l.provenance.agentId === 'image' && l.provenance.origin === 'agent').length;
+    // docs/08 #19: the photos the approved design is built from, and the project's other photos.
+    const photos = splitOriginals(approvedDocument, ctx.sourceImages);
+    const photoByFile = new Map(ctx.sourceImages.map((s) => [s.fileId, s]));
+    const originalsIn = (folder: string): ManifestOriginal[] =>
+      exportRow.contents.flatMap((c) => {
+        const photo = c.path.startsWith(`${folder}/`) ? photoByFile.get(c.fileId) : undefined;
+        return photo ? [{ path: c.path, originalFileName: photo.originalFileName, sha256: photo.sha256, uploadedAt: photo.uploadedAt }] : [];
+      });
 
     const entries: Array<{ path: string; data: Buffer }> = [];
     for (const item of exportRow.contents) {
@@ -155,7 +167,17 @@ export const copyrightAgent = defineAgent({
           ['Score', `${evaluation.total} of 100 (${scoredOn})`],
         ]);
         w.heading('Tuyên bố');
-        w.paragraph(`${OWNER_NAME} là chủ sở hữu thumbnail này. Thumbnail được dựng từ ${human.originalPhotos} ảnh gốc do người của ${OWNER_NAME} tải lên, qua ${human.manualEdits} thao tác tay và ${human.decisions} quyết định của người, cùng ${human.agentSteps} bước do AI agent làm theo yêu cầu và được người duyệt.`);
+        w.paragraph(`${OWNER_NAME} là chủ sở hữu thumbnail này. Thumbnail được dựng từ ${photos.used.length} ảnh gốc do người của ${OWNER_NAME} tải lên, qua ${human.manualEdits} thao tác tay và ${human.decisions} quyết định của người, cùng ${human.agentSteps} bước do AI agent làm theo yêu cầu và được người duyệt.`);
+        const photoRows = (list: typeof photos.used) => list.map((s) => [s.originalFileName, fmt(new Date(s.uploadedAt)), `${s.sha256.slice(0, 16)}…`]);
+        if (photos.used.length > 0) {
+          w.heading('Ảnh gốc dùng trong thiết kế');
+          w.table(['Ảnh', 'Tải lên lúc', 'sha256'], photoRows(photos.used), [229, 130, 140]);
+        }
+        if (photos.other.length > 0) {
+          w.heading('Ảnh gốc khác của dự án');
+          w.paragraph(`${photos.other.length} ảnh dưới đây được tải lên cho dự án nhưng không có trong bản đã duyệt.${selected.has('originals') ? ` Trong file zip, chúng nằm riêng ở ${ORIGINALS_OTHER_FOLDER}.` : ''}`);
+          w.table(['Ảnh', 'Tải lên lúc', 'sha256'], photoRows(photos.other), [229, 130, 140]);
+        }
         if (aiPictures > 0) {
           w.paragraph(`Thumbnail có ${aiPictures} ảnh do Image agent vẽ bằng mô hình tạo ảnh AI theo mô tả của người, được người duyệt. Các ảnh này không phải ảnh gốc do người tải lên; layer của chúng ghi "AI picture" và tên Image agent.`);
         }
@@ -201,6 +223,7 @@ export const copyrightAgent = defineAgent({
       score: evaluation.total,
       files: entries.map((e) => ({ path: e.path, sha256: sha256(e.data), bytes: e.data.byteLength })),
       historyHeadHash: headHash,
+      ...(selected.has('originals') ? { originals: { usedInDesign: originalsIn(ORIGINALS_USED_FOLDER), otherProjectPhotos: originalsIn(ORIGINALS_OTHER_FOLDER) } } : {}),
       humanWork: human,
     };
     entries.push({ path: 'manifest.json', data: Buffer.from(JSON.stringify(manifest, null, 2)) });

@@ -3,12 +3,16 @@ import { z } from 'zod';
 import {
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
+  ORIGINALS_OTHER_FOLDER,
+  ORIGINALS_USED_FOLDER,
+  splitOriginals,
   YOUTUBE_IMAGE_SIZES,
   YOUTUBE_SIZE_TARGETS,
   youtubeImagePath,
   type YoutubeImageFormat,
 } from '@thumbdesk/shared';
 import { AgentFailure, defineAgent, type AgentContext } from '../agents/agent-types.js';
+import { findOption } from '../design/design.queries.js';
 import { readFileBytes, saveFile } from '../files/files.service.js';
 import { findExport, updateExport, type ExportRow } from './exports.queries.js';
 import { encodeForYoutube } from './youtube-image.js';
@@ -89,8 +93,15 @@ export const exportAgent = defineAgent<{ exportId: string }, { fileCount: number
       contents.push({ path: 'design.psd', fileId: exportRow.psdFileId });
     }
     if (selected.has('originals')) {
-      const names = uniqueNames(ctx.sourceImages.map((s) => s.originalFileName));
-      ctx.sourceImages.forEach((s, i) => contents.push({ path: `originals/${names[i] ?? s.originalFileName}`, fileId: s.fileId }));
+      // docs/08 #19: the photos the approved design uses, apart from the project's other photos.
+      // Both are the uploaded files themselves, byte for byte (trust rule 1).
+      const option = await findOption(ctx.tx, exportRow.optionId);
+      if (!option || option.documentVersion !== project.approvedDocumentVersion) throw new AgentFailure('Thiết kế đã đổi sau khi duyệt. Bạn chấm và duyệt lại rồi xuất.');
+      const { used, other } = splitOriginals(option.document, ctx.sourceImages);
+      for (const [folder, photos] of [[ORIGINALS_USED_FOLDER, used], [ORIGINALS_OTHER_FOLDER, other]] as const) {
+        const names = uniqueNames(photos.map((s) => s.originalFileName));
+        photos.forEach((s, i) => contents.push({ path: `${folder}/${names[i] ?? s.originalFileName}`, fileId: s.fileId }));
+      }
     }
     await updateExport(ctx.tx, exportRow.id, { contents, updatedBy: 'system' });
     const made = staged.map((i) => `${i.path} (${i.detail}, ${Math.round(i.data.byteLength / 1000)} KB)`);

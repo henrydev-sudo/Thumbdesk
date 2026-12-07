@@ -68,7 +68,9 @@ export function gatewayStatus(): AiGatewayStatus {
   if (!usesModelBridge(env)) return { provider: 'claude-api', state: 'ready', waitingCount: 0, clients: [], worker: { state: 'off', lastError: null }, lastAnswer: null };
   const counts = bridgeCounts();
   const canAnswer = hasListeningSession() || worker.state === 'ready' || worker.state === 'working';
-  const state: AiGatewayStatus['state'] = counts.held > 0 ? 'working' : !canAnswer ? 'not_connected' : counts.waiting > 0 ? 'waiting' : 'ready';
+  // A worker run under way is an AI answering, whatever the leases say (docs/08 #20).
+  const isAnswering = counts.held > 0 || worker.state === 'working';
+  const state: AiGatewayStatus['state'] = isAnswering ? 'working' : !canAnswer ? 'not_connected' : counts.waiting > 0 ? 'waiting' : 'ready';
   return { provider: 'mcp-bridge', state, waitingCount: counts.waiting, clients: gatewayClients(), worker, lastAnswer };
 }
 
@@ -120,9 +122,14 @@ export async function mcpEndpoint(app: FastifyInstance): Promise<void> {
       touchClient(clientId, { name: clientNameOf(first) });
       void reply.header('mcp-session-id', sessionId);
     }
+    // The caller hanging up ends its wait for work: a client that left is not listening (docs/08 #20).
+    const gone = new AbortController();
+    reply.raw.on('close', () => {
+      if (!reply.raw.writableEnded) gone.abort();
+    });
     const answers: McpResponse[] = [];
     for (const message of messages) {
-      const answer = await handleMcpMessage(message, clientId);
+      const answer = await handleMcpMessage(message, clientId, gone.signal);
       if (answer) answers.push(answer);
     }
     if (answers.length === 0) return reply.status(202).send();

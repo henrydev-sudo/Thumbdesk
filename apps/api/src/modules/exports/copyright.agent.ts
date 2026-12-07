@@ -2,13 +2,16 @@ import { ZipArchive } from 'archiver';
 import { z } from 'zod';
 import {
   AGENT_META,
+  isPhotoEditLayer,
   ORIGINALS_OTHER_FOLDER,
+  photoEditCounts,
   ORIGINALS_USED_FOLDER,
   OWNER_NAME,
   slugify,
   splitOriginals,
   youtubeWatchUrl,
   type AgentId,
+  type Layer,
   type Manifest,
   type ManifestOriginal,
 } from '@thumbdesk/shared';
@@ -52,6 +55,17 @@ async function zip(folder: string, entries: Array<{ path: string; data: Buffer }
  * note), the manifest with a sha256 for every file, and the zip. All numbers come from
  * stored rows. Nothing made by an agent is labelled as made by a person.
  */
+/**
+ * What AI made in the approved design, for the ownership statement: pictures the Image agent
+ * drew, pictures an AI edit changed (docs/12 #1, #11) and, of those, the ones whose face it
+ * changed. Hidden layers count: they are in the PSD.
+ */
+export function aiWorkCounts(layers: readonly Layer[]): { aiPictures: number; aiEdited: number; aiFaces: number } {
+  const aiPictures = layers.filter((l) => l.kind === 'image' && l.provenance.agentId === 'image' && l.provenance.origin === 'agent' && !isPhotoEditLayer(l)).length;
+  const { edited, faces } = photoEditCounts(layers);
+  return { aiPictures, aiEdited: edited, aiFaces: faces };
+}
+
 export const copyrightAgent = defineAgent({
   id: 'copyright',
   needsOption: false,
@@ -86,7 +100,7 @@ export const copyrightAgent = defineAgent({
     const agentsUsed = [...new Set(events.filter((e) => e.actorType === 'agent').map((e) => e.agentId as AgentId))];
     // Pictures the Image agent drew are not the owner's photos; the statement says so.
     const approvedDocument = [...events].reverse().find((e) => e.optionId === option.id && e.documentVersion === project.approvedDocumentVersion)?.documentAfter ?? option.document;
-    const aiPictures = approvedDocument.layers.filter((l) => l.kind === 'image' && l.provenance.agentId === 'image' && l.provenance.origin === 'agent').length;
+    const { aiPictures, aiEdited, aiFaces } = aiWorkCounts(approvedDocument.layers);
     // docs/08 #19: the photos the approved design is built from, and the project's other photos.
     const photos = splitOriginals(approvedDocument, ctx.sourceImages);
     const photoByFile = new Map(ctx.sourceImages.map((s) => [s.fileId, s]));
@@ -180,6 +194,13 @@ export const copyrightAgent = defineAgent({
         }
         if (aiPictures > 0) {
           w.paragraph(`Thumbnail có ${aiPictures} ảnh do Image agent vẽ bằng mô hình tạo ảnh AI theo mô tả của người, được người duyệt. Các ảnh này không phải ảnh gốc do người tải lên; layer của chúng ghi "AI picture" và tên Image agent.`);
+        }
+        if (aiEdited > 0) {
+          w.paragraph(`Thumbnail có ${aiEdited} ảnh được Image agent sửa bằng AI (mở rộng ảnh, xoá vật, làm nét hoặc sửa mặt người) theo yêu cầu của người, được người duyệt. Ảnh đã sửa là file mới; ảnh gốc vẫn giữ nguyên, có sha256 ở trên. Layer của chúng ghi "AI edit" hoặc "AI edited face" và tên Image agent.`);
+        }
+        if (aiFaces > 0) {
+          w.heading('Cảnh báo: khuôn mặt đã bị AI sửa');
+          w.paragraph(`${aiFaces} ảnh trong thumbnail có khuôn mặt người đã bị AI sửa (đổi biểu cảm hoặc ánh sáng). Khuôn mặt trong thumbnail không còn đúng như ảnh chụp gốc. Người duyệt đã đồng ý với thay đổi này.`);
         }
         w.paragraph('Mỗi layer trong design.psd ghi nguồn gốc trong tên layer: ảnh gốc của người dùng, phần người làm, hoặc phần AI làm kèm người duyệt. Phần AI làm không bị ghi thành người làm.');
         w.heading('AI agents đã tham gia');

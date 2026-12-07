@@ -173,13 +173,13 @@ Năm việc trên một layer ảnh: **Expand** (vẽ thêm cho ảnh phủ kín
   trang Agents (thật hay giả lập, lịch sử chạy), luồng khoá riêng của tổ chức, Keep và
   Discard, thẻ Image trong cột AI team. Không thêm vai, quyền hay màn hình. Giá tính theo
   việc, không theo agent: `photo_edit` cho ba việc đầu, `face_edit` cho hai việc sửa mặt.
-- **Thật hay giả lập theo Image agent.** Image agent thật thì cần khoá fal.ai (khoá riêng của
-  tổ chức ở trang Team, hoặc `FAL_KEY` của máy chủ); không có khoá thì nút tắt, ghi một câu
-  lý do, và API từ chối trước khi giữ credit (`AgentState.photoEdits`). Image agent giả lập
-  thì kết quả là ảnh mẫu có chữ "Simulated AI …", ghi chú layer có chữ "Simulated".
-  Hạn chế đã biết: Image agent chỉ thật khi có Claude (khoá và model), dù việc sửa ảnh không
-  dùng Claude. Máy chủ có `FAL_KEY` mà chưa có Claude thì sửa ảnh chỉ cho kết quả giả lập;
-  có Claude nhưng chưa agent nào thật thì bật Image agent là Real ở trang Agents.
+- **Chỉ phụ thuộc fal.ai.** Có khoá fal.ai (khoá riêng của tổ chức ở trang Team, hoặc
+  `FAL_KEY` của máy chủ) thì sửa ảnh luôn chạy thật và tính giá, dù Image agent đang thật hay
+  giả lập, dù có Claude hay không. Không có khoá fal.ai: Image agent giả lập thì kết quả là
+  ảnh mẫu có chữ "Simulated AI …" (ghi chú layer có chữ "Simulated", không tính credit);
+  Image agent thật thì nút tắt, ghi một câu lý do, và API từ chối trước khi giữ credit
+  (`AgentState.photoEdits`). Tổ chức có khoá fal.ai riêng chỉ trả phí phần mềm, kể cả khi
+  không có khoá Claude riêng.
 - **Không gọi mô hình chữ.** Chỉ gửi ảnh của layer (đã áp vùng cắt và nét sửa tay) và, khi
   Remove, ảnh mặt nạ. Không gửi phần khác của thiết kế, tên dự án hay mô tả. Ảnh lớn hơn
   2048 px được gửi nhỏ lại rồi khớp về đúng chỗ. Ảnh đã tách nền được gửi trên nền xám,
@@ -190,8 +190,12 @@ Năm việc trên một layer ảnh: **Expand** (vẽ thêm cho ảnh phủ kín
 - **Relight**: code đọc màu và hướng sáng của phần thiết kế nằm dưới layer (sáng hay tối, ấm
   hay lạnh, sáng từ bên nào) rồi viết câu lệnh tiếng Anh cho mô hình. Câu lệnh luôn đòi giữ
   nguyên người, khuôn mặt, tư thế và khung hình.
-- **Sửa mặt chỉ trên ảnh người dùng tải lên** (hoặc ảnh đã sửa bằng AI từ ảnh đó, giữ
-  `sourceImageId`). Ảnh do AI vẽ bị từ chối.
+- **Sửa mặt chỉ trên ảnh người:** ảnh người dùng tải lên ở ô Character (hoặc ảnh đã sửa bằng
+  AI từ ảnh đó, giữ `sourceImageId`). Ô Character là dấu hiệu "đây là người" duy nhất đáng
+  tin mà phần mềm có; Brief và Cutout không đánh dấu người. Ảnh nền, đồ vật, graphic và ảnh
+  do AI vẽ bị từ chối, và nút "Edit face" không hiện với chúng.
+- **Try again** sau một lần sửa lỗi chạy lại đúng việc sửa đó với cùng đầu vào
+  (`AgentRun.photoEdit`). Keep xong thì layer mới được chọn.
 - **Đề xuất, không ghi thẳng.** Kết quả là file mới (sha256, lưu một lần); ảnh gốc không đổi.
   Đề xuất thêm một layer mới ngay trên ảnh (`origin: 'agent'`, `agentId: 'image'`, ghi chú
   "AI edit: expand", "AI edit: remove", "AI edit: sharpen", "AI edited face: expression"

@@ -302,14 +302,16 @@ Bố cục từ trái sang phải:
   - **Sửa ảnh bằng AI (thêm 12/2026, docs/12 #1 và #11):** chọn một layer ảnh, mục "AI edits"
     ở cột Properties và menu chuột phải của layer có "Expand to fill the frame with AI" (chỉ
     hiện khi ảnh chưa phủ kín khung và chưa tách nền), "Sharpen with AI" (ảnh tới 2048 px) và
-    "Edit face" (chỉ với ảnh bạn tự tải lên). "Edit face" mở ô chọn biểu cảm (More surprised,
+    "Edit face" (chỉ với ảnh người bạn tải lên ở ô Character). "Edit face" mở ô chọn biểu cảm (More surprised,
     Happier, Angrier, Scared, Sad, Confident), ô gõ thêm, nút "Change expression" và nút
     "Relight to match the background". Xoá vật thì dùng "Remove with AI" của Lasso hoặc Pen.
     - Mỗi nút ghi giá credit. Bấm thì Image agent làm việc, tiến độ và đề xuất hiện ở cột AI
-      team. Keep thì có layer mới ngay trên ảnh, ảnh cũ ẩn ngay dưới (bật lại được); Discard
-      thì không đổi gì. Ảnh gốc không bao giờ bị sửa.
-    - Chưa có khoá fal.ai (của tổ chức hoặc máy chủ) thì các nút tắt và ghi lý do một câu.
-      Image agent giả lập thì kết quả là ảnh mẫu có chữ "Simulated".
+      team. Keep thì có layer mới ngay trên ảnh và layer đó được chọn, ảnh cũ ẩn ngay dưới
+      (bật lại được); Discard thì không đổi gì. Ảnh gốc không bao giờ bị sửa. Lỗi thì "Try
+      again" chạy lại đúng việc sửa đó.
+    - Có khoá fal.ai (của tổ chức hoặc máy chủ) thì luôn sửa thật. Không có khoá: Image agent
+      giả lập thì kết quả là ảnh mẫu có chữ "Simulated"; Image agent thật thì các nút tắt và
+      ghi lý do một câu.
     - Layer sửa mặt ghi "AI edited face"; tuyên bố sở hữu khi xuất có cảnh báo khuôn mặt đã
       bị AI sửa.
   - **Effects (lớp con của một layer, thêm 12/2026, chi tiết ở `docs/10-layer-effects.md`):**

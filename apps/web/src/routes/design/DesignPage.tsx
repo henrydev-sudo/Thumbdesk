@@ -1,10 +1,12 @@
-import { applyPatch, OPTION_LABELS, bendCurvedArrow, clampRegion, curvedArrowHandle, groupPatch, isPixelLayer, leaveGroupPatch, penLine, selectionFor, stepPatch, ungroupPatch, wholeGroupOf, withEmptyGroupsRemoved, provenanceLabel, simplifyPoints, uuidv7, type PenAnchor, type DesignDocument, type DocumentPatch, type ElementKind, type ImageLayer, type LabelPreset, type Layer, type PatchOp, type LayerChanges, type ProjectBundle, type Region, type SourceImage, type Transform } from '@thumbdesk/shared';
+import { applyPatch, APPROVAL_THRESHOLD, OPTION_LABELS, bendCurvedArrow, clampRegion, curvedArrowHandle, groupPatch, isPixelLayer, leaveGroupPatch, penLine, selectionFor, stepPatch, ungroupPatch, wholeGroupOf, withEmptyGroupsRemoved, provenanceLabel, simplifyPoints, uuidv7, type PenAnchor, type DesignDocument, type DocumentPatch, type ElementKind, type ImageLayer, type LabelPreset, type Layer, type PatchOp, type LayerChanges, type ProjectBundle, type Region, type SourceImage, type Transform } from '@thumbdesk/shared';
 import { ArrowRight, Clock, History, Minus, Plus, Redo2, Sparkles, Trash2, Type, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { navigate, screenPath } from '@/lib/router';
 import { layerBox } from '@/canvas/render';
 import { useDocumentAssets } from '@/canvas/use-document-assets';
 import { useAgentState, useRunAgent } from '@/data/use-agent-state';
+import { useEvaluations } from '@/data/use-evaluations';
+import { useDraftScore } from './use-draft-score';
 import { priceSuffix, useCreditSummary } from '@/components/use-credits';
 import { selectedOption, useNameMaps } from '@/data/use-project';
 import { Button } from '@/components/ui/button';
@@ -103,6 +105,8 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
   const events = useProjectEvents(projectId);
   const select = useSelectOption(projectId);
   const runAgent = useRunAgent(projectId);
+  const draftScoring = useDraftScore(projectId);
+  const evaluations = useEvaluations(projectId);
   const credits = useCreditSummary().data;
   const names = useNameMaps(bundle);
   const [tool, setTool] = useState<ToolId>('move');
@@ -175,6 +179,25 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
           ? errorMessage(runAgent.error)
           : null,
     onRun: () => optionId && runAgent.mutate({ agentId: 'idea', optionId, input: { mode: 'variants' } }),
+  };
+  // Draft score (docs/12 #13): the score the open option has now, draft or full, and a quick draft.
+  const shownScore = evaluations.data?.find((e) => e.optionId === optionId);
+  const shownEvaluation = shownScore?.isCurrent ? shownScore.evaluation : null;
+  const isDraftScoring = draftScoring.isPending || Boolean(agentState.data?.latest.some((r) => r.id === draftScoring.data?.id && r.status === 'running'));
+  const draftScore = {
+    label: `Draft score${priceSuffix(credits, ['critic_draft'])}`,
+    isDisabled: !optionId || Boolean(shownScore?.isKept) || agentState.isWorking || draftScoring.isPending || Boolean(pending) || editor.pendingCount > 0,
+    reason: shownScore?.isKept ? null : draftScoring.error ? errorMessage(draftScoring.error) : null,
+    onRun: () => optionId && draftScoring.mutate(optionId),
+    status: isDraftScoring
+      ? { tone: 'accent' as const, label: 'Scoring…', isPulsing: true }
+      : shownEvaluation
+        ? {
+            tone: shownEvaluation.isDraft || shownEvaluation.isSimulated ? ('warning' as const) : shownEvaluation.total >= APPROVAL_THRESHOLD ? ('success' as const) : ('danger' as const),
+            label: `${shownEvaluation.total}/100 · ${shownEvaluation.isDraft ? 'Draft score' : shownScore?.isKept ? 'Full score, kept' : 'Full score'}${shownEvaluation.isSimulated ? ', simulated' : ''}`,
+            isPulsing: false,
+          }
+        : null,
   };
   const selectedLayers = useMemo(() => (doc ? doc.layers.filter((l) => selectedIds.includes(l.id)) : []), [doc, selectedIds]);
   /** The one selected layer; undefined when none or several are selected. */
@@ -1106,6 +1129,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
               isDisabled={select.isPending || agentState.isWorking || editor.pendingCount > 0}
               onCompare={() => setIsComparing(true)}
               moreLikeThis={moreLikeThis}
+              draftScore={draftScore}
             />
           )}
           {workingDoc && isComparing && (

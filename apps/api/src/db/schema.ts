@@ -568,6 +568,8 @@ export const agentSettings = pgTable(
     mode: text('mode', { enum: AGENT_MODES }).notNull(),
     textModel: text('text_model'),
     imageModel: text('image_model'),
+    /** Critic only: the model of a draft score (docs/12 #13); null uses the agent's model. */
+    draftModel: text('draft_model'),
     instructions: text('instructions').notNull().default(''),
     examples: jsonb('examples').$type<TrainingExample[]>().notNull().default([]),
     /** System prompts the team replaced, by prompt id; a missing id uses the built-in prompt. */
@@ -621,6 +623,8 @@ export const evaluations = pgTable(
     briefHash: text('brief_hash'),
     /** The brief's must-haves, each seen or not (docs/08 #11); null on older rows. */
     mustHaves: jsonb('must_haves').$type<MustHaveResult[]>(),
+    /** A quick draft score (docs/12 #13): shown, never accepted by the approval gate. */
+    isDraft: boolean('is_draft').notNull().default(false),
   },
   (t) => [index('evaluations_option_idx').on(t.optionId)],
 );

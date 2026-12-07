@@ -7,7 +7,7 @@ import { AppError, notFound } from '../../lib/app-error.js';
 import { startExportTeam } from '../agents/agents.service.js';
 import { findTeamRun } from '../agents/agents.queries.js';
 import { requireOption } from '../design/design.service.js';
-import { findLatestEvaluationForVersion, isSimulatedEvaluation } from '../evaluations/evaluations.queries.js';
+import { findLatestFullEvaluationForVersion, isSimulatedEvaluation } from '../evaluations/evaluations.queries.js';
 import { SIMULATED_SCORE_MESSAGE } from '../evaluations/evaluations.service.js';
 import { findFile } from '../files/files.queries.js';
 import { countHumanWork, listProjectEvents, toEventDto } from '../history/history.service.js';
@@ -56,7 +56,7 @@ export async function createExport(projectId: string, body: z.infer<typeof creat
     throw new AppError('PROJECT_NOT_APPROVED', 'Thiết kế đã đổi sau khi duyệt. Chấm và duyệt lại.');
   }
   // The records print the latest score of the approved version; a simulated one is never printed as real.
-  const evaluation = await findLatestEvaluationForVersion(db, option.id, option.documentVersion);
+  const evaluation = await findLatestFullEvaluationForVersion(db, option.id, option.documentVersion);
   if (evaluation && (await isSimulatedEvaluation(db, evaluation.id))) throw new AppError('SCORE_SIMULATED', SIMULATED_SCORE_MESSAGE);
   const composite = await findFile(db, body.compositeFileId);
   if (!composite || composite.mimeType !== 'image/png') throw new AppError('VALIDATION_FAILED', 'compositeFileId must be an uploaded PNG');

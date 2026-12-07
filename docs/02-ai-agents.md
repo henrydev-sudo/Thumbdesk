@@ -239,6 +239,16 @@ giả bằng agent thật mà không đổi giao diện.
 - Khi phương án đã có điểm thật, đúng phiên bản thiết kế, bộ tiêu chí và brief, và đã kiểm tra
   must-have, `critic` trả lại điểm đó mà không gọi mô hình (docs/08 #9, #10). Chấm qua
   `/design-options/:id/evaluations` thì bị từ chối `ALREADY_SCORED`.
+- Điểm nháp (12/2026, `docs/12` #13): `critic` với `input: { mode: 'score', isDraft: true }`
+  (hoặc body `{ isDraft: true }` ở `/design-options/:id/evaluations`). Mô hình nhận ảnh thiết kế
+  rộng 640 px và ảnh cỡ điện thoại, không kèm ảnh tham chiếu hay mốc so sánh, `effort: 'low'`,
+  `purpose: 'critic.draft'`, cùng khung lệnh "Score the design". Yêu cầu mang `isDraft`, nên
+  model nháp của Critic (trang Agents) trả lời khi có. Dòng `evaluations` ghi `is_draft = true`.
+  Điểm nháp không bao giờ được giữ, không mở cổng duyệt, không vào hồ sơ xuất hay YouTube test:
+  các chỗ đó đọc điểm đầy đủ mới nhất. Bản đã có điểm đầy đủ được giữ thì chấm nháp bị từ chối
+  `ALREADY_SCORED`. Giá `critic_draft` (mặc định 0,01 credit, nhãn "Draft score").
+- Sau khi giữ một lần sửa, `critic` chấm lại bằng điểm nháp khi Critic có model nháp, không thì
+  chấm đầy đủ như trước.
 - Khi `research` lỗi trong đội "Create with AI" (mô hình không trả lời), thẻ research báo
   lỗi, điểm ảnh tham chiếu cũ giữ nguyên và đội vẫn làm tiếp các bước sau. Dự án chưa chọn
   chủ đề hoặc chủ đề chưa có ảnh thì research xong ngay và nói rõ lý do.

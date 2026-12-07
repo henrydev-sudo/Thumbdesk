@@ -8,7 +8,7 @@ import type { AgentId } from '../constants.js';
 export const MC_PER_CREDIT = 1000;
 
 /** What a price is for: an AI agent's run, or a topic analysis on the Standards page. */
-export const PRICE_KEYS = ['brief', 'cutout', 'research', 'idea', 'layout', 'text', 'retouch', 'color', 'critic', 'image', 'coach', 'standard_analysis'] as const;
+export const PRICE_KEYS = ['brief', 'cutout', 'research', 'idea', 'layout', 'text', 'retouch', 'color', 'critic', 'critic_draft', 'image', 'coach', 'standard_analysis'] as const;
 export type PriceKey = (typeof PRICE_KEYS)[number];
 export const priceKeySchema = z.enum(PRICE_KEYS);
 
@@ -23,6 +23,7 @@ export const DEFAULT_PRICES_MC: Record<PriceKey, number> = {
   retouch: 10,
   color: 10,
   critic: 20,
+  critic_draft: 10,
   image: 50,
   coach: 10,
   standard_analysis: 30,
@@ -38,6 +39,7 @@ export const PRICE_LABELS: Record<PriceKey, string> = {
   retouch: 'Retouch',
   color: 'Color',
   critic: 'Score',
+  critic_draft: 'Draft score',
   image: 'Draw a new picture',
   coach: 'Coach',
   standard_analysis: 'Topic analysis',
@@ -46,6 +48,15 @@ export const PRICE_LABELS: Record<PriceKey, string> = {
 /** The price of an agent's run; agents that work in code (export, copyright, test) are free. */
 export function priceKeyOf(agentId: AgentId): PriceKey | null {
   return (PRICE_KEYS as readonly string[]).includes(agentId) ? (agentId as PriceKey) : null;
+}
+
+/**
+ * The price of one run with its input: a draft score (docs/12 #13) has its own, lower price;
+ * every other run costs its agent's price.
+ */
+export function priceKeyOfRun(agentId: AgentId, input: Record<string, unknown> | undefined): PriceKey | null {
+  if (agentId === 'critic' && input?.isDraft === true) return 'critic_draft';
+  return priceKeyOf(agentId);
 }
 
 /** "0.02", "12.80", "0.005": two decimals, three when a millicredit would be lost. */

@@ -19,7 +19,7 @@ import { readFileBytes, saveFile } from '../files/files.service.js';
 import { countHumanWork, listProjectEvents, verifyChain, type EventRow } from '../history/history.service.js';
 import { findChannel, findIdeaReferences } from '../projects/projects.queries.js';
 import { listUsers } from '../projects/projects.service.js';
-import { findLatestEvaluationForVersion, isSimulatedEvaluation } from '../evaluations/evaluations.queries.js';
+import { findLatestFullEvaluationForVersion, isSimulatedEvaluation } from '../evaluations/evaluations.queries.js';
 import { findOption } from '../design/design.queries.js';
 import { findExport, updateExport } from './exports.queries.js';
 import { artworkNotices } from './artwork-notices.js';
@@ -64,7 +64,7 @@ export const copyrightAgent = defineAgent({
     const project = ctx.project;
     const option = await findOption(ctx.tx, exportRow.optionId);
     if (!option || project.approvedDocumentVersion === null) throw new AgentFailure('Thiết kế chưa được duyệt.');
-    const evaluation = await findLatestEvaluationForVersion(ctx.tx, option.id, project.approvedDocumentVersion);
+    const evaluation = await findLatestFullEvaluationForVersion(ctx.tx, option.id, project.approvedDocumentVersion);
     if (!evaluation) throw new AgentFailure('Thiếu điểm của bản đã duyệt.');
     // The ownership statement and the manifest print this score as a fact about the design.
     if (await isSimulatedEvaluation(ctx.tx, evaluation.id)) throw new AgentFailure('Điểm của bản đã duyệt là điểm giả lập nên không ghi vào hồ sơ. Bạn chấm lại bằng Critic agent thật rồi duyệt lại.');

@@ -16,7 +16,7 @@ import {
   type TeamId,
   type TeamRun,
 } from '@thumbdesk/shared';
-import { isActiveAgentId, isCriterionGood, priceKeyOf, uuidv7 } from '@thumbdesk/shared';
+import { isActiveAgentId, isCriterionGood, priceKeyOfRun, uuidv7 } from '@thumbdesk/shared';
 import { db, type DbOrTx } from '../../db/client.js';
 import { briefStateOf } from '../../lib/brief-request.js';
 import { storage } from '../../deps.js';
@@ -260,7 +260,7 @@ async function insertRunningRun(input: {
       startedAt: new Date(),
       updatedBy: input.userId,
       });
-      await holdFor(tx, { agentRunId: run.id }, priceKeyOf(input.agentId), input.userId);
+      await holdFor(tx, { agentRunId: run.id }, priceKeyOfRun(input.agentId, input.input), input.userId);
       return run;
     });
   } catch (error) {
@@ -517,9 +517,15 @@ function shortLabel(label: string): string {
   return label.split(' · ').pop() ?? label;
 }
 
+/**
+ * After a kept fix the critic scores again. With a draft model set for the critic on the Agents
+ * page this is a draft score (docs/12 #13): quick and cheap, and the user makes the full score
+ * that approval needs with the Score button.
+ */
 async function rescoreAfterFix(projectId: string, optionId: string, userId: string): Promise<void> {
+  const input = currentSettings('critic').draftModel ? { mode: 'score', isDraft: true } : { mode: 'score' };
   try {
-    await startAgentRun({ projectId, agentId: 'critic', optionId, input: { mode: 'score' }, userId });
+    await startAgentRun({ projectId, agentId: 'critic', optionId, input, userId });
   } catch (error) {
     // The kept change stands; without credits the user scores it later with the Score button.
     if (!(error instanceof AppError && (error.code === 'AGENT_BUSY' || error.code === 'CREDITS_EXHAUSTED'))) throw error;

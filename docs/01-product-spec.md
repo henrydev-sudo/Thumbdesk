@@ -226,7 +226,8 @@ Anh Henry duyệt thêm trang này ngoài phạm vi bốn màn của `CLAUDE.md`
 - Thẻ **How it runs**: Mode (Auto theo `.env` của máy chủ, Real, Simulated); ô Language
   model (trống là model mặc định của máy chủ; khi máy chủ hỏi Claude qua cầu nối MCP thì
   phiên Claude tự chọn model và ô này ghi rõ điều đó); Image agent có ô Drawing model,
-  Cutout agent có ô Background removal model (model trên fal.ai).
+  Cutout agent có ô Background removal model (model trên fal.ai). Critic có thêm ô Draft score
+  model (trống là dùng Language model): model rẻ hơn cho điểm nháp (`docs/12` #13).
 - Thẻ **Training**: Instructions (tối đa 4000 ký tự) và tối đa 8 Examples (tình huống và
   câu trả lời mong muốn). Cả hai được nối sau khung lệnh cố định của agent, áp dụng cho mọi
   kênh và chủ đề; yêu cầu của người dùng trong từng thumbnail và định dạng câu trả lời vẫn
@@ -460,6 +461,12 @@ Bố cục từ trái sang phải:
     phải, hoặc màu chữ), và thêm thành phương án mới với nhãn kế tiếp. Phương án bạn đang làm
     giữ nguyên và vẫn được chọn. Giá là giá Idea agent. Dự án đã đủ 24 phương án (A đến X) thì
     nút tắt và ghi lý do; còn một nhãn thì chỉ thêm một biến thể.
+  - **Draft score · <giá> (thêm 12/2026, `docs/12` #13):** nút cạnh More like this. Critic chấm
+    nhanh phương án đang mở trên ảnh nhỏ (640 px và cỡ điện thoại, không kèm ảnh tham chiếu),
+    mức suy nghĩ thấp, bằng model nháp nếu trang Agents có đặt. Giá riêng "Draft score", rẻ hơn
+    Score. Cạnh nút là điểm hiện tại có chấm và nhãn: "68/100 · Draft score" hoặc
+    "80/100 · Full score". Điểm nháp không bao giờ dùng để duyệt. Bản đã có điểm đầy đủ được
+    giữ thì nút tắt.
 - **Cột Layers (300 px; 264 px khi cửa sổ hẹp hơn 1440 px):** danh sách layer, layer trên cùng ở đầu. Mỗi dòng có ảnh thu nhỏ
   của riêng layer đó (vẽ bằng cùng bộ vẽ với canvas, nền ô cờ là chỗ trong suốt, góc ảnh có
   biểu tượng loại layer), nút mắt để ẩn hiện, nút khoá, tên và nguồn gốc (You, AI cut-out,
@@ -618,6 +625,19 @@ tiêu chí khác (mục 3a):
 | 8 | Technical (kích thước, dung lượng, vùng an toàn) | 5 | |
 
 Ngưỡng duyệt: **75/100**. Dưới ngưỡng thì nút chính bị khoá, hiện "Approve · needs 75".
+
+**Điểm nháp (thêm 12/2026, `docs/12` #13):**
+- Điểm nháp hiện với nhãn "Draft score" (cột trái, nút chọn phương án ghi "Draft", bảng so
+  sánh ghi "· Draft score") và một dòng nhắc ở bảng tiêu chí. Nút chính hiện "Approve · needs a
+  full score"; API từ chối duyệt bằng `SCORE_DRAFT` dù điểm nháp từ 75 trở lên. Nút "Score
+  again" đổi thành "Full score".
+- Màn hiện điểm đầy đủ mới nhất khi nó còn hiệu lực, để một điểm nháp chấm sau không che nó;
+  không có thì hiện điểm mới nhất, nháp hay đầy đủ.
+- Tự chấm khi mở Evaluate: khi chấm không tốn credit (một người dùng, hoặc Critic giả lập),
+  phương án đang mở chưa có điểm đầy đủ cho bản hiện tại thì Critic chấm đầy đủ một lần. Điểm
+  nháp không tính là đã có điểm. Khi chấm tốn credit thì không tự chấm: bạn bấm Score, nút ghi giá.
+- Sau khi bạn giữ một lần sửa ("Fix with AI"), Critic chấm lại. Nếu Critic có model nháp ở trang
+  Agents thì lần chấm lại này là điểm nháp; bạn bấm Full score trước khi duyệt.
 
 **Điểm ổn định và gắn với brief (docs/08 #9 đến #12):**
 - Mỗi lần chấm ghi phiên bản thiết kế, phiên bản bộ tiêu chí và mã băm nội dung brief. Điểm

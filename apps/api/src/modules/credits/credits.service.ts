@@ -74,7 +74,7 @@ export async function currentPrices(dbx: DbOrTx = db): Promise<CreditPrices> {
 const DEFAULT_OWN_KEY_PERCENT = 20;
 
 function agentOf(key: PriceKey): AgentId {
-  return key === 'standard_analysis' ? 'research' : key;
+  return key === 'standard_analysis' ? 'research' : key === 'critic_draft' ? 'critic' : key;
 }
 
 /** Whether this kind of work calls a real model now; simulated and code work is free. */

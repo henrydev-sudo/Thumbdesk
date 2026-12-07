@@ -1,4 +1,5 @@
 import { DEFAULT_TEXT_LINE_HEIGHT, type TextStyle } from '../schemas/design-document.js';
+import type { FontFacts } from './fonts.js';
 import { styledLines, textLineBoxes } from './text-styles.js';
 
 /** Vietnamese marks drawn above a letter: grave, acute, circumflex, tilde, breve, hook above. */
@@ -45,6 +46,34 @@ function hangsBelow(line: string, sizes: readonly number[]): number {
  */
 const ASCENT_LESS_DESCENT = 0.8;
 
+/**
+ * How high the letters of a line reach above its baseline in this font, in multiples of the
+ * layer's font size: each letter by its marks (none, one, two stacked), capital or not.
+ */
+function reachAbove(line: string, sizes: readonly number[], shape: FontFacts['shape']): number {
+  let most = 0;
+  let unit = 0;
+  for (const letter of line) {
+    const size = sizes[unit] ?? 1;
+    unit += letter.length;
+    const parts = letter.normalize('NFD');
+    const base = parts[0] ?? '';
+    if (!/\p{L}/u.test(base)) continue;
+    const marks = parts.match(ABOVE)?.length ?? 0;
+    const isCapital = base !== base.toLowerCase();
+    const reach = marks === 0 ? shape.capTop : isCapital ? (marks === 1 ? shape.capOneMark : shape.capTwoMarks) : marks === 1 ? shape.lowOneMark : shape.lowTwoMarks;
+    most = Math.max(most, reach * size);
+  }
+  return most;
+}
+
+function hasMarksAbove(line: string): boolean {
+  return (line.normalize('NFD').match(ABOVE)?.length ?? 0) > 0;
+}
+
+/** Space kept between the marks and the line above, a share of the font size. */
+const CLEARANCE = 0.03;
+
 export type DiacriticClash = {
   /** The lower of the two lines, counted from 1. */
   line: number;
@@ -56,10 +85,14 @@ export type DiacriticClash = {
  * Lines whose accents may touch the line above: Vietnamese capitals stack up to two marks
  * (Ấ, Ồ, Ẫ), which reach into the space between lines, and a dot below or a tail on the line
  * above meets them halfway. An outline makes both thicker. Words in their own size (docs/11)
- * make their marks and their line box bigger. A rule of thumb tuned on the shipped display
- * fonts, so it warns and never blocks.
+ * make their marks and their line box bigger. With the font's facts (docs/12 #3) the marks
+ * are as high as that font draws them and the baselines sit where the renderers put them;
+ * without them, a rule of thumb tuned on Anton and Inter. It warns and never blocks.
  */
-export function diacriticClashes(layer: { text: string; fontSize: number; lineHeight?: number; strokeWidth?: number; strokeColor?: string; styles?: TextStyle[] }): DiacriticClash[] {
+export function diacriticClashes(
+  layer: { text: string; fontSize: number; lineHeight?: number; strokeWidth?: number; strokeColor?: string; styles?: TextStyle[] },
+  font: Pick<FontFacts, 'ascent' | 'descent' | 'shape'> | null = null,
+): DiacriticClash[] {
   const lines = styledLines({ text: layer.text, styles: layer.styles });
   const sizes = lines.map(({ line, runs }) => {
     const out = new Array<number>(line.length).fill(1);
@@ -76,9 +109,18 @@ export function diacriticClashes(layer: { text: string; fontSize: number; lineHe
     if (depth === 0 && below === 0) continue;
     const upper = scales[i - 1] ?? 1;
     const lower = scales[i] ?? 1;
+    let needed: number;
+    let ascentLessDescent = ASCENT_LESS_DESCENT;
+    if (font) {
+      if (!hasMarksAbove(lines[i]?.line ?? '') && below === 0) continue;
+      // The tops of the lower line's letters and the dots under the upper line's, from their baselines.
+      needed = reachAbove(lines[i]?.line ?? '', sizes[i] ?? [], font.shape) + below * font.shape.hang + outline + CLEARANCE;
+      ascentLessDescent = font.ascent - font.descent;
+    } else {
+      needed = (upper + lower) / 2 + 0.12 * depth + 0.1 * below + outline;
+    }
     // Baselines are lineHeight × (upper + lower) / 2 apart, plus how much lower a bigger line's baseline sits in its box.
-    const needed = (upper + lower) / 2 + 0.12 * depth + 0.1 * below + outline;
-    const neededLineHeight = ((needed - (ASCENT_LESS_DESCENT * (lower - upper)) / 2) * 2) / (upper + lower);
+    const neededLineHeight = ((needed - (ascentLessDescent * (lower - upper)) / 2) * 2) / (upper + lower);
     if (lineHeight + 0.005 < neededLineHeight) clashes.push({ line: i + 1, neededLineHeight: Math.ceil(neededLineHeight * 20) / 20 });
   }
   return clashes;

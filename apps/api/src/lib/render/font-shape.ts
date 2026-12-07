@@ -21,7 +21,7 @@ export const SHAPE_PROBES = {
   capTwoMarks: 'ẤẦẨẪẮẰẲẴẾỀỂỄỐỒỔỖ',
   lowOneMark: 'áàảãâăéèẻẽêóòỏõôơúùủũưýỳỷỹ',
   lowTwoMarks: 'ấầẩẫắằẳẵếềểễốồổỗ',
-  hang: 'gjpqyạặậẹệọộợụựỵ',
+  hang: 'ẠẶẬẸỆỊỌỘỢỤỰỴạặậẹệịọộợụự',
 } as const;
 
 /** A line of capitals and spaces, as thumbnail text usually is, for the agents' rough widths. */

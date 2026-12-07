@@ -161,6 +161,66 @@ giả bằng agent thật mà không đổi giao diện.
   người.
 - Các agent khác đọc kích thước thật của ảnh này qua `AgentContext.pictureSizes`.
 
+### Sửa ảnh bằng AI (docs/12 #1 và #11)
+
+Năm việc trên một layer ảnh: **Expand** (vẽ thêm cho ảnh phủ kín khung 16:9), **Remove**
+(xoá vật trong vùng khoanh bằng Lasso hoặc Pen), **Sharpen** (phóng 2 lần cho nét),
+**Change expression** (đổi biểu cảm: chọn trong 6 mẫu, gõ thêm, hoặc cả hai) và **Relight**
+(ánh sáng trên người khớp với nền phía sau).
+
+- **Là một chế độ của Image agent, không phải agent mới.** Lần chạy là Image agent với
+  `input.edit` (xem docs/03). Lý do: cùng nhóm việc "AI làm ra một ảnh mới", nên dùng lại
+  trang Agents (thật hay giả lập, lịch sử chạy), luồng khoá riêng của tổ chức, Keep và
+  Discard, thẻ Image trong cột AI team. Không thêm vai, quyền hay màn hình. Giá tính theo
+  việc, không theo agent: `photo_edit` cho ba việc đầu, `face_edit` cho hai việc sửa mặt.
+- **Thật hay giả lập theo Image agent.** Image agent thật thì cần khoá fal.ai (khoá riêng của
+  tổ chức ở trang Team, hoặc `FAL_KEY` của máy chủ); không có khoá thì nút tắt, ghi một câu
+  lý do, và API từ chối trước khi giữ credit (`AgentState.photoEdits`). Image agent giả lập
+  thì kết quả là ảnh mẫu có chữ "Simulated AI …", ghi chú layer có chữ "Simulated".
+  Hạn chế đã biết: Image agent chỉ thật khi có Claude (khoá và model), dù việc sửa ảnh không
+  dùng Claude. Máy chủ có `FAL_KEY` mà chưa có Claude thì sửa ảnh chỉ cho kết quả giả lập;
+  có Claude nhưng chưa agent nào thật thì bật Image agent là Real ở trang Agents.
+- **Không gọi mô hình chữ.** Chỉ gửi ảnh của layer (đã áp vùng cắt và nét sửa tay) và, khi
+  Remove, ảnh mặt nạ. Không gửi phần khác của thiết kế, tên dự án hay mô tả. Ảnh lớn hơn
+  2048 px được gửi nhỏ lại rồi khớp về đúng chỗ. Ảnh đã tách nền được gửi trên nền xám,
+  phần trong suốt được đặt lại sau.
+- **Remove**: vùng khoanh trên canvas được đổi sang toạ độ của ảnh, nới rộng 1% cạnh ngắn
+  (ít nhất 4 px) để xoá cả viền vật. Chỉ vùng đó lấy từ kết quả (mép mềm); phần còn lại giữ
+  nguyên điểm ảnh gốc. Vùng phải nằm trên ảnh và không quá 60% ảnh.
+- **Relight**: code đọc màu và hướng sáng của phần thiết kế nằm dưới layer (sáng hay tối, ấm
+  hay lạnh, sáng từ bên nào) rồi viết câu lệnh tiếng Anh cho mô hình. Câu lệnh luôn đòi giữ
+  nguyên người, khuôn mặt, tư thế và khung hình.
+- **Sửa mặt chỉ trên ảnh người dùng tải lên** (hoặc ảnh đã sửa bằng AI từ ảnh đó, giữ
+  `sourceImageId`). Ảnh do AI vẽ bị từ chối.
+- **Đề xuất, không ghi thẳng.** Kết quả là file mới (sha256, lưu một lần); ảnh gốc không đổi.
+  Đề xuất thêm một layer mới ngay trên ảnh (`origin: 'agent'`, `agentId: 'image'`, ghi chú
+  "AI edit: expand", "AI edit: remove", "AI edit: sharpen", "AI edited face: expression"
+  hoặc "AI edited face: relight"; sửa nhiều lần thì ghi chú nối bằng " · ") và ẩn layer ảnh
+  cũ (vẫn nằm ngay dưới, bật lại được). Keep thì layer ghi người duyệt; cả Keep và Discard
+  vào lịch sử.
+- **Tuyên bố sở hữu** đếm số ảnh sửa bằng AI, và khi có mặt người bị sửa thì có mục
+  "Cảnh báo: khuôn mặt đã bị AI sửa". Layer ẩn cũng được đếm vì nằm trong PSD.
+- **An toàn**: bộ lọc an toàn của mô hình luôn bật (`enable_safety_checker: true`,
+  `safety_tolerance: "2"`). Kết quả bị chặn (cờ `has_nsfw_concepts`, lỗi nói về nội dung,
+  hoặc ảnh đen hoàn toàn) làm lần chạy lỗi với câu tiếng Việt; không giữ credit.
+- **Chi phí**: mỗi lần gọi fal.ai được ghi bằng `recordModelUsage` với tên mô hình; giá mỗi
+  lần gọi (`usdPerCall`) đặt ở trang Admin. Tổ chức dùng khoá fal.ai riêng chỉ trả phí phần
+  mềm (`ownKeyPercent`).
+
+| Việc | Biến môi trường | Mặc định | Vì sao |
+|---|---|---|---|
+| Expand | `FAL_EXPAND_MODEL` | `fal-ai/bria/expand` | Nhận đúng khung đích (`canvas_size`) và chỗ đặt ảnh (`original_image_location`), nên ảnh mở rộng khớp khung 16:9 không cần đoán. Khoảng 0,04 USD một ảnh. |
+| Remove | `FAL_ERASE_MODEL` | `fal-ai/bria/eraser` | Nhận ảnh mặt nạ vẽ tay (`mask_url`, `mask_type: "manual"`), làm đúng việc xoá vật. |
+| Sharpen | `FAL_UPSCALE_MODEL` | `fal-ai/clarity-upscaler` | Phóng 2 lần, có `creativity` thấp để giữ đúng ảnh, có `enable_safety_checker`. |
+| Change expression | `FAL_FACE_MODEL` | `fal-ai/flux-pro/kontext` | Sửa ảnh theo câu lệnh, giữ người và khung hình; có `safety_tolerance`. |
+| Relight | `FAL_RELIGHT_MODEL` | `fal-ai/flux-pro/kontext` | Mô hình chiếu sáng lại chuyên dụng (`fal-ai/iclight-v2`) vẽ lại cả nền, không hợp với một layer; Kontext chỉ đổi ánh sáng trên người. |
+
+**Chưa xác nhận được** (lúc làm, máy không mở được trang tài liệu của fal.ai; các trường trên
+lấy từ kết quả tìm kiếm): `has_nsfw_concepts` trong câu trả lời của Bria và Kontext; Bria
+có tắt được bộ lọc an toàn hay không; khoảng giá trị của `upscale_factor`, `creativity`,
+`resemblance` của clarity-upscaler; giá mỗi lần gọi trừ Bria Expand. Cần kiểm lại bằng một
+lần gọi thật với `FAL_KEY` trước khi bán.
+
 ## 7. Ràng buộc
 
 - Nhận diện thiết kế của kênh (`channels.identity`) nằm trong phần mở đầu của mọi prompt

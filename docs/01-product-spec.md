@@ -281,6 +281,8 @@ Bố cục từ trái sang phải:
     chọn chỉ còn phần trong đường vẽ), "Erase inside" (xoá phần trong đường vẽ), hoặc "Make a
     shape" (tạo một layer hình có viền đúng đường vừa vẽ, tô màu đang chọn). Cắt được layer
     ảnh, chữ, hình và Drawing.
+    Với layer ảnh còn nút "Remove with AI": AI vẽ lại vùng khoanh để xoá vật ở đó (xem mục
+    "Sửa ảnh bằng AI" bên dưới).
   - **Pen:** bấm từng điểm để vẽ đoạn thẳng; bấm rồi kéo để kéo ra tay nắm, đường đi cong
     mượt qua điểm đó (tay nắm hiện hai phía, màu nhấn). Bấm lại điểm đầu, bấm đúp vào điểm
     cuối hoặc nhấn Enter để khép; Backspace bỏ điểm cuối; Esc bỏ cả đường. Khép xong có ba
@@ -297,6 +299,19 @@ Bố cục từ trái sang phải:
     - Layer chữ và hình: phần mềm không tự gộp, vì gộp xong thì không sửa chữ hay hình được
       nữa. Phần mềm báo, và bạn bấm "Merge into picture" ở cột Properties nếu muốn xoá tiếp.
     - Gộp là một bước lịch sử. Bấm Undo last change ngay sau khi gộp để quay về các nét cũ.
+  - **Sửa ảnh bằng AI (thêm 12/2026, docs/12 #1 và #11):** chọn một layer ảnh, mục "AI edits"
+    ở cột Properties và menu chuột phải của layer có "Expand to fill the frame with AI" (chỉ
+    hiện khi ảnh chưa phủ kín khung và chưa tách nền), "Sharpen with AI" (ảnh tới 2048 px) và
+    "Edit face" (chỉ với ảnh bạn tự tải lên). "Edit face" mở ô chọn biểu cảm (More surprised,
+    Happier, Angrier, Scared, Sad, Confident), ô gõ thêm, nút "Change expression" và nút
+    "Relight to match the background". Xoá vật thì dùng "Remove with AI" của Lasso hoặc Pen.
+    - Mỗi nút ghi giá credit. Bấm thì Image agent làm việc, tiến độ và đề xuất hiện ở cột AI
+      team. Keep thì có layer mới ngay trên ảnh, ảnh cũ ẩn ngay dưới (bật lại được); Discard
+      thì không đổi gì. Ảnh gốc không bao giờ bị sửa.
+    - Chưa có khoá fal.ai (của tổ chức hoặc máy chủ) thì các nút tắt và ghi lý do một câu.
+      Image agent giả lập thì kết quả là ảnh mẫu có chữ "Simulated".
+    - Layer sửa mặt ghi "AI edited face"; tuyên bố sở hữu khi xuất có cảnh báo khuôn mặt đã
+      bị AI sửa.
   - **Effects (lớp con của một layer, thêm 12/2026, chi tiết ở `docs/10-layer-effects.md`):**
     layer ảnh, chữ, hình và Drawing có mục "Effects" ở cột Properties. "Add effect" thêm
     Outline (viền ngoài), Drop shadow, Outer glow, Rim light (sáng viền trong) hoặc Light and

@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -377,9 +377,9 @@ test('chat: the model picks the agent; answers about unknown or locked layers ar
       label: 'Bigger text',
       note: 'Chữ to hơn.',
       edits: [
-        { layerId: 'no-such-layer', text: 'X', fontSize: 100, fill: null, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null, highlights: null, gradient: null },
-        { layerId: locked.id, text: 'Y', fontSize: 100, fill: null, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null, highlights: null, gradient: null },
-        { layerId: text.id, text: 'Một hai ba bốn', fontSize: 9999, fill: 'blue', strokeColor: '#101010', strokeWidth: null, italic: true, x: -5000, y: null, highlights: null, gradient: null },
+        { layerId: 'no-such-layer', text: 'X', fontSize: 100, fill: null, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null, highlights: null, gradient: null, font: null, textStyle: null, extrude: null },
+        { layerId: locked.id, text: 'Y', fontSize: 100, fill: null, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null, highlights: null, gradient: null, font: null, textStyle: null, extrude: null },
+        { layerId: text.id, text: 'Một hai ba bốn', fontSize: 9999, fill: 'blue', strokeColor: '#101010', strokeWidth: null, italic: true, x: -5000, y: null, highlights: null, gradient: null, font: null, textStyle: null, extrude: null },
       ],
     };
   });
@@ -403,12 +403,78 @@ test('chat: the model picks the agent; answers about unknown or locked layers ar
   assert.equal((await call('POST', `/agent-runs/${run.id}/decision`, { decision: 'discarded' })).status, 200);
 });
 
+test('text: fonts and channel text styles are checked by name, 3D depth is clamped (docs/12 #3, #8)', async () => {
+  const { renameFont } = await import('../lib/font-file.js');
+  const bangers = readFileSync(new URL('../../assets/fonts/render/bangers.ttf', import.meta.url));
+  const uploaded = await call<import('@thumbdesk/shared').OrgFont>('POST', '/org-fonts', undefined, { type: 'application/octet-stream', data: renameFont(bangers, 'Agent Test Display') });
+  assert.equal(uploaded.status, 200, JSON.stringify(uploaded.json.error));
+  // Option C, which later tests do not read: the kept font stays on it.
+  const bundle = (await call<ProjectBundle>('GET', `/projects/${pid}`)).json.data;
+  const option = bundle.options.find((o) => o.label === 'C');
+  assert.ok(option);
+  const text = option.document.layers.find((l): l is TextLayer => l.kind === 'text' && !l.isLocked);
+  assert.ok(text);
+  const channelId = bundle.project.channelId;
+  const look = { ...text, fontFamily: 'Kanit Black', fill: '#FFD400', strokeColor: '#101010', strokeWidth: 10, italic: true };
+  const style = await call('POST', `/channels/${channelId}/text-styles`, { name: 'Vàng đậm', style: shared.textStyleOf(look, 'upper') });
+  assert.equal(style.status, 201, JSON.stringify(style.json.error));
+  const edit = { layerId: text.id, text: null, fontSize: null, fill: null, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null, highlights: null, gradient: null };
+
+  // An uploaded font by its family name, a deep block in the default colour.
+  answers.set('text.design', (request) => {
+    assert.match(request.prompt, /"Agent Test Display" \(uploaded by the team/, 'the uploaded font is offered');
+    assert.match(request.prompt, /"Vàng đậm"/, "the channel's styles are offered");
+    return { label: 'Uploaded font', note: 'Font của kênh.', edits: [{ ...edit, fill: '#3366FF', font: 'agent test display', textStyle: null, extrude: { depth: 500, angle: 225, color: 'brown', farColor: '#000000' } }] };
+  });
+  const first = await runAgent(pid, { agentId: 'text', optionId: option.id });
+  assert.equal(first.status, 'done', first.errorMessage ?? '');
+  const firstOp = first.proposal?.patch?.[0];
+  assert.ok(firstOp?.op === 'updateLayer');
+  assert.equal(firstOp.changes.fontFamily, uploaded.json.data.ref, 'the family name becomes the font reference');
+  const extrude = firstOp.changes.effects?.find((e) => e.kind === 'extrude');
+  assert.ok(extrude?.kind === 'extrude');
+  assert.equal(extrude.depth, 40, 'depth clamped to what the agent may use');
+  assert.equal(extrude.angle, -135, 'angle brought into -180..180');
+  assert.equal(extrude.color, shared.darkerShade('#3366FF'), 'a colour name falls back to a darker shade of the new fill');
+  assert.equal(extrude.farColor, '#000000');
+  // Kept: the API checks the font again and writes the proposal as the agent's.
+  const kept = await call('POST', `/agent-runs/${first.id}/decision`, { decision: 'kept' });
+  assert.equal(kept.status, 200, JSON.stringify(kept.json.error));
+  const after = (await call<DesignOption>('GET', `/design-options/${option.id}`)).json.data.document.layers.find((l) => l.id === text.id);
+  assert.ok(after?.kind === 'text');
+  assert.equal(after.fontFamily, uploaded.json.data.ref);
+  assert.equal(after.provenance.origin, 'agent');
+
+  // A channel style by name (any case) wins over the edit's own colours; unknown names are dropped.
+  answers.set('text.design', () => ({
+    label: 'Channel style',
+    note: 'Kiểu của kênh.',
+    edits: [{ ...edit, fill: '#00FF00', font: 'Bangers', textStyle: 'VÀNG ĐẬM', extrude: { depth: 0, angle: 0, color: null, farColor: null } }],
+  }));
+  const second = await runAgent(pid, { agentId: 'text', optionId: option.id });
+  assert.equal(second.status, 'done', second.errorMessage ?? '');
+  const secondOp = second.proposal?.patch?.[0];
+  assert.ok(secondOp?.op === 'updateLayer');
+  assert.equal(secondOp.changes.fontFamily, 'Kanit Black', 'the style sets the font, not the font field');
+  assert.equal(secondOp.changes.fill, '#FFD400', "the style's fill, not the edit's");
+  assert.equal(secondOp.changes.italic ?? after.italic, true, 'slanted, as the style is');
+  assert.equal(secondOp.changes.text, after.text.toLocaleUpperCase('vi'), "the style's letter case");
+  assert.ok(!(secondOp.changes.effects ?? []).some((e) => e.kind === 'extrude'), 'depth 0 removes the 3D block');
+  assert.equal((await call('POST', `/agent-runs/${second.id}/decision`, { decision: 'discarded' })).status, 200);
+
+  answers.set('text.design', () => ({ label: 'Unknown', note: 'Thử.', edits: [{ ...edit, font: 'Comic Sans MS', textStyle: 'Không có', extrude: null }] }));
+  const third = await runAgent(pid, { agentId: 'text', optionId: option.id });
+  assert.equal(third.status, 'done', third.errorMessage ?? '');
+  assert.equal(third.proposal?.patch ?? null, null, 'nothing allowed was asked for');
+  assert.match(third.resultNote ?? '', /Bỏ qua text style "Không có", font "Comic Sans MS"/);
+});
+
 test('chat: text the model cannot fit in the word limit fails the run instead of being cut', async () => {
   const option = (await call<DesignOption>('GET', `/design-options/${optionA.id}`)).json.data;
   const text = option.document.layers.find((l): l is TextLayer => l.kind === 'text');
   assert.ok(text);
   answers.set('chat.route', () => ({ agentId: 'text' }));
-  answers.set('text.design', () => ({ label: 'Longer text', note: 'Chữ dài.', edits: [{ layerId: text.id, text: 'Một hai ba bốn', fontSize: null, fill: null, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null, highlights: null, gradient: null }] }));
+  answers.set('text.design', () => ({ label: 'Longer text', note: 'Chữ dài.', edits: [{ layerId: text.id, text: 'Một hai ba bốn', fontSize: null, fill: null, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null, highlights: null, gradient: null, font: null, textStyle: null, extrude: null }] }));
   answers.set('text.design.shorten', () => ({ texts: ['Vẫn còn ba từ'] }));
   const started = await call<AgentRun>('POST', `/projects/${pid}/chat`, { optionId: optionA.id, message: 'Viết chữ dài hơn' });
   assert.equal(started.status, 202, JSON.stringify(started.json.error));
@@ -491,7 +557,7 @@ test('docs/11 tools: text colours key words and fills with a gradient, color blu
     return {
       label: 'Key word yellow',
       note: 'Tô vàng từ khoá.',
-      edits: [{ layerId: text.id, text: 'GỈ sét', fontSize: null, fill: null, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null, highlights: [{ words: 'gỉ', fill: '#ffd400', strokeColor: null, size: null }, { words: 'not in the text', fill: '#ff0000', strokeColor: null, size: null }], gradient: { from: '#ffffff', to: '#ff8800', angle: 90 } }],
+      edits: [{ layerId: text.id, text: 'GỈ sét', fontSize: null, fill: null, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null, highlights: [{ words: 'gỉ', fill: '#ffd400', strokeColor: null, size: null }, { words: 'not in the text', fill: '#ff0000', strokeColor: null, size: null }], gradient: { from: '#ffffff', to: '#ff8800', angle: 90 }, font: null, textStyle: null, extrude: null }],
     };
   });
   answers.set('text.design.shorten', () => ({ texts: ['GỈ sét'] }));
@@ -604,7 +670,7 @@ test('text: a key word in its own size is clamped to 0.5 to 2, and the line heig
     return {
       label: 'Bigger key word',
       note: 'Từ khoá to hơn.',
-      edits: [{ layerId: text.id, text: 'TO\nẢNH', fontSize: null, fill: null, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null, highlights: [{ words: 'to', fill: '#FFD400', strokeColor: null, size: 9 }, { words: 'ảnh', fill: null, strokeColor: null, size: null }], gradient: null }],
+      edits: [{ layerId: text.id, text: 'TO\nẢNH', fontSize: null, fill: null, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null, highlights: [{ words: 'to', fill: '#FFD400', strokeColor: null, size: 9 }, { words: 'ảnh', fill: null, strokeColor: null, size: null }], gradient: null, font: null, textStyle: null, extrude: null }],
     };
   });
   answers.set('text.design.shorten', () => ({ texts: ['TO\nẢNH'] }));
@@ -615,7 +681,7 @@ test('text: a key word in its own size is clamped to 0.5 to 2, and the line heig
   const sized = kept.layers.find((l): l is TextLayer => l.id === text.id);
   assert.ok(sized);
   assert.deepEqual(sized.styles, [{ start: 0, end: 2, fill: '#FFD400', size: 2 }], 'the size is clamped; a highlight with no colour and no size is ignored');
-  assert.deepEqual(shared.diacriticClashes(sized), [], 'the accents on the line under the big word clear it');
+  assert.deepEqual(shared.diacriticClashes(sized, shared.fontFacts(sized.fontFamily)), [], 'the accents on the line under the big word clear it, measured on the font');
   assert.ok((sized.lineHeight ?? 0) > shared.DEFAULT_TEXT_LINE_HEIGHT);
   assert.equal(sized.provenance.origin, text.provenance.origin, 'who made the layer does not change');
 });
@@ -794,7 +860,7 @@ test('a run fails when the design changed while the model was thinking', async (
   answers.set('text.design', async () => {
     isAsked = true;
     await gate;
-    return { label: 'New words', note: 'Chữ mới.', edits: [{ layerId: text.id, text: 'Chữ mới', fontSize: null, fill: null, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null, highlights: null, gradient: null }] };
+    return { label: 'New words', note: 'Chữ mới.', edits: [{ layerId: text.id, text: 'Chữ mới', fontSize: null, fill: null, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null, highlights: null, gradient: null, font: null, textStyle: null, extrude: null }] };
   });
   const started = await call<AgentRun>('POST', `/projects/${pid}/agent-runs`, { agentId: 'text', optionId: optionA.id });
   assert.equal(started.status, 202);

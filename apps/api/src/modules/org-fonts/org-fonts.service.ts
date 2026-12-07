@@ -53,7 +53,7 @@ export async function listOrgFonts(): Promise<OrgFont[]> {
 }
 
 /** The fonts in the list, as the renderers, the agents and the screens use them. */
-export async function orgFontInfos(tx: DbOrTx = db): Promise<OrgFontInfo[]> {
+export async function orgFontInfos(tx: DbOrTx = db): Promise<OrgFont[]> {
   return (await findOrgFonts(tx)).map(toDto);
 }
 

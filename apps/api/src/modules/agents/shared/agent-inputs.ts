@@ -18,6 +18,7 @@ import {
 import { renderDocumentPng, resizePng } from '../../../lib/render/render-document.js';
 import { readFileBytes } from '../../files/files.service.js';
 import { findChannel } from '../../projects/projects.queries.js';
+import { orgFontInfos } from '../../org-fonts/org-fonts.service.js';
 import { lessonsForAgent } from '../../lessons/lessons.service.js';
 import { listIdeaReferences } from '../../projects/projects.service.js';
 import { findTemplate } from '../../standards/standards.queries.js';
@@ -128,7 +129,7 @@ export async function describeProject(ctx: AgentContext, forAgent?: LessonAgentI
     `Channel: ${channel?.name ?? 'unknown'}`,
     // The saved identity is the channel's own look; the critic judges "channel_style" against it.
     channel?.identity
-      ? `Channel design identity, saved by the user (keep to it; "channel_style" is judged against it): ${describeChannelIdentity(channel.identity)}.`
+      ? `Channel design identity, saved by the user (keep to it; "channel_style" is judged against it): ${describeChannelIdentity(channel.identity, await orgFontInfos(ctx.tx))}.`
       : 'Channel design identity: none saved.',
     `Video title: ${ctx.project.videoTitle || '(none yet)'}`,
     `The user's request (Vietnamese): ${ctx.project.description || '(empty)'}`,

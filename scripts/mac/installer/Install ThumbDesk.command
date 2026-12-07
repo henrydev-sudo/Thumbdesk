@@ -5,7 +5,8 @@
 # Downloads the current setup script from GitHub and installs ThumbDesk into ~/THUMBDESK:
 # a background service, an updater and a ThumbDesk icon in Applications. See the guide next
 # to this file.
-SETUP_URL="https://raw.githubusercontent.com/henrydev-sudo/Thumbdesk/main/scripts/setup-mac.sh"
+# THUMBDESK_SETUP_URL is for the installer test (scripts/mac/test-install.sh).
+SETUP_URL="${THUMBDESK_SETUP_URL:-https://raw.githubusercontent.com/henrydev-sudo/Thumbdesk/main/scripts/setup-mac.sh}"
 SETUP="${TMPDIR:-/tmp}/thumbdesk-setup.sh"
 
 finish() {

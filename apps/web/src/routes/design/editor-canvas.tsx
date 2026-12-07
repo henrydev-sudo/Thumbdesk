@@ -83,6 +83,7 @@ export function EditorCanvas({
   onPenHandle,
   onPenClose,
   showDurationLabel,
+  bend = null,
 }: {
   document: DesignDocument;
   assets: Assets;
@@ -122,6 +123,8 @@ export function EditorCanvas({
   onPenHandle: (point: Point) => void;
   onPenClose: () => void;
   showDurationLabel: boolean;
+  /** The middle handle of the selected curved arrow: dragging it bends the arrow. `isDone` on release. */
+  bend?: { point: Point; onBend: (point: Point, isDone: boolean) => void } | null;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -438,6 +441,28 @@ export function EditorCanvas({
                 onTransform={() => onLive(transformedMoves())}
                 onTransformEnd={() => onCommit(transformedMoves(), 'transform')}
               />
+              {bend && !isPreview && (
+                <Circle
+                  x={bend.point.x}
+                  y={bend.point.y}
+                  radius={7 / scale}
+                  fill="#0F1419"
+                  stroke="#E040C8"
+                  strokeWidth={2 / scale}
+                  draggable
+                  name="bend-handle"
+                  onMouseEnter={(e) => {
+                    const box = e.target.getStage()?.container();
+                    if (box) box.style.cursor = 'grab';
+                  }}
+                  onMouseLeave={(e) => {
+                    const box = e.target.getStage()?.container();
+                    if (box) box.style.cursor = '';
+                  }}
+                  onDragMove={(e) => bend.onBend({ x: e.target.x(), y: e.target.y() }, false)}
+                  onDragEnd={(e) => bend.onBend({ x: e.target.x(), y: e.target.y() }, true)}
+                />
+              )}
             </KonvaLayer>
             {selectedIds.length > 1 && !isPreview && tool !== 'crop' && (
               <KonvaLayer listening={false}>

@@ -1,5 +1,5 @@
-import { applyPatch, clampRegion, groupPatch, isPixelLayer, leaveGroupPatch, penLine, selectionFor, stepPatch, ungroupPatch, wholeGroupOf, withEmptyGroupsRemoved, provenanceLabel, simplifyPoints, uuidv7, type PenAnchor, type DesignDocument, type DocumentPatch, type Layer, type PatchOp, type LayerChanges, type ProjectBundle, type Region, type SourceImage, type Transform } from '@thumbdesk/shared';
-import { ArrowRight, Clock, History, Minus, Plus, Redo2, Trash2, Type, Undo2 } from 'lucide-react';
+import { applyPatch, bendCurvedArrow, clampRegion, curvedArrowHandle, groupPatch, isPixelLayer, leaveGroupPatch, penLine, selectionFor, stepPatch, ungroupPatch, wholeGroupOf, withEmptyGroupsRemoved, provenanceLabel, simplifyPoints, uuidv7, type PenAnchor, type DesignDocument, type DocumentPatch, type ElementKind, type LabelPreset, type Layer, type PatchOp, type LayerChanges, type ProjectBundle, type Region, type SourceImage, type Transform } from '@thumbdesk/shared';
+import { ArrowRight, Clock, History, Minus, Plus, Redo2, Sparkles, Trash2, Type, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { navigate, screenPath } from '@/lib/router';
 import { layerBox } from '@/canvas/render';
@@ -24,6 +24,8 @@ import { CompareOptions } from './compare-options';
 import { OptionsStrip } from './options-strip';
 import { pendingProposal } from '@/data/pending-proposal';
 import { PhotoPicker } from './photo-picker';
+import { ElementsPicker } from './elements-picker';
+import { buildElementLayer, labelPatch } from './element-layers';
 import { useOpenPsd } from './use-open-psd';
 import { PropertiesPanel } from './properties-panel';
 import { SaveAsTemplate } from './save-as-template';
@@ -111,6 +113,8 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
   const [area, setArea] = useState<Region | null>(null);
   const [shapeVariant, setShapeVariant] = useState<ShapeVariant>('arrow');
   const [shapeColor, setShapeColor] = useState(DEFAULT_SHAPE_COLOR);
+  const [isHandDrawn, setIsHandDrawn] = useState(false);
+  const [isElementsOpen, setIsElementsOpen] = useState(false);
   const [pickedColor, setPickedColor] = useState<string | null>(null);
   const [hoverColor, setHoverColor] = useState<string | null>(null);
   const [brushSize, setBrushSize] = useState(24);
@@ -149,7 +153,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
   }, [doc, pending]);
   const workingDoc = doc ? withLive(doc, live) : null;
   // The shape being drawn is shown through the same renderer as the saved design.
-  const draftShape = tool === 'shape' && drag ? buildShape(shapeVariant, shapeColor, drag, DRAFT_SHAPE_ID) : null;
+  const draftShape = tool === 'shape' && drag ? buildShape(shapeVariant, shapeColor, drag, DRAFT_SHAPE_ID, isHandDrawn) : null;
   const shownDoc = previewDoc ?? (workingDoc && draftShape ? { ...workingDoc, layers: [draftShape, ...workingDoc.layers] } : workingDoc);
   const { assets, error: assetError, retry: retryAssets } = useDocumentAssets(shownDoc);
   const isReadOnly = Boolean(previewDoc) || agentState.isWorking;
@@ -381,10 +385,10 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
       return;
     }
     if (tool !== 'shape') return;
-    const layer = buildShape(shapeVariant, shapeColor, line, uuidv7());
+    const layer = buildShape(shapeVariant, shapeColor, line, uuidv7(), isHandDrawn);
     if (!layer) return;
     const label = SHAPE_VARIANTS.find((v) => v.id === shapeVariant)?.label.toLowerCase() ?? 'shape';
-    edit([{ op: 'addLayer', layer, index: 0 }], `Drew ${label === 'arrow' ? 'an' : 'a'} ${label}`);
+    edit([{ op: 'addLayer', layer, index: 0 }], `Drew ${label === 'arrow' ? 'an' : 'a'} ${isHandDrawn && shapeVariant === 'curved' ? 'hand-drawn ' : ''}${label}`);
     setSelectedId(layer.id);
     setTool('move');
   };
@@ -408,6 +412,41 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
       textInput.current?.select();
     }, 0);
   };
+
+  /** Adds a ready-made icon or emoji (docs/12 #7) in the middle of the design. Icons take the shape colour. */
+  const addElement = (kind: ElementKind, glyphId: string) => {
+    const layer = buildElementLayer(kind, glyphId, shapeColor);
+    if (!layer) return;
+    edit([{ op: 'addLayer', layer, index: 0 }], `Added ${kind === 'icon' ? 'the icon' : 'the emoji'} ${layer.name.split(' · ')[1] ?? glyphId}`);
+    setSelectedId(layer.id);
+    setTool('move');
+  };
+
+  /** Adds a ready-made label: a box and its words, grouped. */
+  const addLabel = (preset: LabelPreset) => {
+    if (!doc) return;
+    const { patch, ids } = labelPatch(doc, preset, (text) => layerBox(text, new Map()));
+    edit(patch, `Added the label ${preset.text}`);
+    setSelectedIds(ids);
+    setTool('move');
+  };
+
+  /** Bends the selected curved arrow: shown live while its middle handle moves, saved on release. */
+  const bendArrow = (point: { x: number; y: number }, isDone: boolean) => {
+    if (selected?.kind !== 'shape' || selected.shape !== 'curvedArrow') return;
+    const changes = bendCurvedArrow(selected, point);
+    if (!isDone) {
+      setLive([{ layerId: selected.id, changes }]);
+      return;
+    }
+    setLive(null);
+    edit([{ op: 'updateLayer', layerId: selected.id, changes }], `Bent ${selected.name}`);
+  };
+  const liveSelected = selected && workingDoc ? workingDoc.layers.find((l) => l.id === selected.id) : undefined;
+  const bendHandle =
+    tool === 'move' && !isReadOnly && liveSelected?.kind === 'shape' && liveSelected.shape === 'curvedArrow' && !liveSelected.isLocked && liveSelected.isVisible
+      ? { point: curvedArrowHandle(liveSelected), onBend: bendArrow }
+      : null;
 
   /** Places an original as a new layer. A picture just uploaded keeps the panel open for the next one. */
   const addPhoto = (source: SourceImage, isKeepingPanel = false) => {
@@ -723,7 +762,18 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
                 {v.label}
               </TextButton>
             ))}
+            {shapeVariant === 'curved' && (
+              <label className="flex h-7 items-center gap-1.5 rounded border border-border-strong px-1.5 text-xs text-text-2" title="Nét không đều như vẽ tay bằng bút dạ.">
+                <input type="checkbox" className="accent-accent" checked={isHandDrawn} onChange={(e) => setIsHandDrawn(e.target.checked)} />
+                Hand-drawn
+              </label>
+            )}
             {colorField('Shape color')}
+            <span className="mx-1 h-4 w-px bg-border" aria-hidden />
+            <Button size="sm" variant="outline" aria-pressed={isElementsOpen} onClick={() => setIsElementsOpen((on) => !on)} title="Biểu tượng, emoji và nhãn có sẵn">
+              <Sparkles className="h-3.5 w-3.5" aria-hidden />
+              Elements
+            </Button>
           </div>
         )}
         {tool === 'brush' && !isReadOnly && (
@@ -905,6 +955,9 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
       <div className="flex min-h-0 flex-1">
         <ToolBar tool={tool} onTool={setTool} />
         <div className="relative flex min-w-0 flex-1 flex-col">
+          {tool === 'shape' && isElementsOpen && (
+            <ElementsPicker isDisabled={isReadOnly || !doc} onPickGlyph={addElement} onPickLabel={addLabel} onClose={() => setIsElementsOpen(false)} />
+          )}
           {tool === 'photo' && (
             <PhotoPicker
               bundle={bundle}
@@ -956,6 +1009,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
               onPenHandle={pullPenHandle}
               onPenClose={closePen}
               showDurationLabel={showDurationLabel}
+              bend={bendHandle}
               area={shownArea}
               onDrag={setDrag}
               onDragEnd={finishDrag}

@@ -347,6 +347,21 @@ Bố cục từ trái sang phải:
     chạy từ điểm bắt đầu kéo tới điểm thả. Giữ Shift để vẽ hình vuông, tròn đều, hoặc mũi
     tên theo bước 45°. Hình là một layer của người dùng: di chuyển, xoay, kéo tay nắm để đổi
     cỡ (viền giữ nguyên độ dày), đổi màu nền, màu và độ dày viền ở cột Layers.
+    - **Curved arrow (thêm 12/2026, `docs/12` #14):** kéo từ đầu mũi tên tới đích; mũi tên
+      cong sẵn về một phía. Khi chọn bằng Move, mũi tên có một nút tròn ở giữa: kéo nút đó để
+      uốn, hai đầu đứng yên. "Hand-drawn" làm nét không đều như vẽ bằng bút dạ. Cột Properties
+      có Thickness (độ dày nét) và Hand-drawn.
+    - **Elements (thêm 12/2026, `docs/12` #7):** nút "Elements" mở khung có ba thẻ:
+      - Icons: khoảng 40 biểu tượng nét (Lucide, giấy phép ISC). Thêm vào giữa ảnh với màu
+        đang chọn; đổi Line color, Line width, Fill, cỡ và hiệu ứng như mọi hình.
+      - Emoji: khoảng 50 emoji Twemoji (giấy phép CC-BY 4.0), giữ màu gốc; đổi cỡ và thêm
+        hiệu ứng được. Thiết kế có emoji thì hồ sơ quyền sở hữu khi xuất ghi nguồn Twemoji.
+      - Labels: NEW, FREE, LIVE, thẻ giá 99K, TOP 1, SALE. Mỗi nhãn là một nhóm hai layer
+        thường (hộp và chữ) tên "Label · NEW"; sửa chữ, màu hay tách nhóm như mọi layer.
+      - Ô tìm kiếm nhận tiếng Anh và tiếng Việt, có dấu hay không dấu ("lửa", "lua", "fire").
+        Mục dùng gần đây đứng đầu (nhớ trong trình duyệt).
+      - Biểu tượng, emoji và mũi tên cong được vẽ bằng nét vector, giống nhau ở trình duyệt,
+        máy chủ và PSD (trong PSD là layer ảnh đã vẽ sẵn).
   - **Text:** "Add text" thêm một layer chữ của người dùng (font Anton, vàng viền đen) ở
     giữa ảnh; sửa nội dung, cỡ, màu, viền, bóng ở cột Layers như mọi layer chữ.
   - **Add image:** khung thêm ảnh ngay ở màn Design, không cần quay lại Resources.

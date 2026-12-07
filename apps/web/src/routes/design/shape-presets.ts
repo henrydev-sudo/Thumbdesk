@@ -1,14 +1,15 @@
-import { CANVAS_HEIGHT, CANVAS_WIDTH, clampRegion, uuidv7, type AdjustmentLayer, type Region, type ShapeLayer } from '@thumbdesk/shared';
+import { CANVAS_HEIGHT, CANVAS_WIDTH, clampRegion, curvedArrowBetween, uuidv7, type AdjustmentLayer, type Region, type ShapeLayer } from '@thumbdesk/shared';
 
 export type Point = { x: number; y: number };
 
 /** A drag on the canvas in design units, from where the button went down to where it is now. */
 export type DragLine = { from: Point; to: Point; isConstrained: boolean };
 
-export type ShapeVariant = 'arrow' | 'frame' | 'circle' | 'box';
+export type ShapeVariant = 'arrow' | 'curved' | 'frame' | 'circle' | 'box';
 
 export const SHAPE_VARIANTS: ReadonlyArray<{ id: ShapeVariant; label: string }> = [
   { id: 'arrow', label: 'Arrow' },
+  { id: 'curved', label: 'Curved arrow' },
   { id: 'frame', label: 'Frame' },
   { id: 'circle', label: 'Circle' },
   { id: 'box', label: 'Box' },
@@ -51,9 +52,31 @@ const BASE = { isVisible: true, isLocked: false, opacity: 1, provenance: { origi
 
 /**
  * The shape a drag draws, or null for a stray click. An arrow runs from the start of the
- * drag to its end; the other shapes fill the dragged box. The server sets the provenance.
+ * drag to its end; a curved arrow too, bowed to one side (its middle handle bends it after);
+ * the other shapes fill the dragged box. The server sets the provenance.
  */
-export function buildShape(variant: ShapeVariant, color: string, drag: DragLine, id: string): ShapeLayer | null {
+export function buildShape(variant: ShapeVariant, color: string, drag: DragLine, id: string, isHandDrawn = false): ShapeLayer | null {
+  if (variant === 'curved') {
+    const length = Math.hypot(drag.to.x - drag.from.x, drag.to.y - drag.from.y);
+    if (length < MIN_DRAG * 3) return null;
+    // A longer arrow gets a thicker line, as a thumbnail needs it to read at a small size.
+    const thickness = Math.round(Math.min(40, Math.max(10, length * 0.05)));
+    const made = curvedArrowBetween(drag.from, drag.to, thickness, isHandDrawn);
+    return {
+      ...BASE,
+      id,
+      kind: 'shape',
+      name: 'Shape · curved arrow',
+      shape: 'curvedArrow',
+      ...made,
+      thickness,
+      isHandDrawn,
+      isFilled: true,
+      fill: color,
+      strokeColor: '#000000',
+      strokeWidth: 0,
+    };
+  }
   if (variant === 'arrow') {
     const dx = drag.to.x - drag.from.x;
     const dy = drag.to.y - drag.from.y;

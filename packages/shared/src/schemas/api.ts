@@ -520,6 +520,19 @@ export type ProjectLessons = z.infer<typeof projectLessonsSchema>;
 
 export const createLessonRequestSchema = z.object({ scope: lessonScopeSchema, agentId: z.enum(LESSON_AGENT_IDS).nullable().default(null), text: lessonText });
 export const decideLessonRequestSchema = z.object({ decision: z.enum(['kept', 'discarded']) });
+/**
+ * Keep or discard several proposed lessons at once (docs/08 #18). Still one decision per
+ * lesson, each logged like a single one; the whole batch is refused if one cannot be decided.
+ */
+export const decideLessonsRequestSchema = z.object({
+  ids: z
+    .array(z.string().uuid())
+    .min(1, 'Chọn ít nhất một bài học.')
+    .max(100)
+    .refine((ids) => new Set(ids).size === ids.length, 'Một bài học được chọn hai lần.'),
+  decision: z.enum(['kept', 'discarded']),
+});
+export type DecideLessonsRequest = z.infer<typeof decideLessonsRequestSchema>;
 
 export const teamIdSchema = z.enum(Object.keys(TEAMS) as [keyof typeof TEAMS, ...Array<keyof typeof TEAMS>]);
 

@@ -309,3 +309,85 @@ test('the next coach run is told what is in use and what was rejected, and does 
   assert.deepEqual(proposed.map((l) => l.text), ['Nền kho xe nên tối hơn để chiếc xe nổi lên.'], 'the rejected lesson is not proposed again');
   assert.equal(proposed[0]?.agentId, 'color');
 });
+
+test('several lessons are kept or discarded at once, each decision logged as if made one by one', async () => {
+  coachAnswer = {
+    lessons: [
+      { scope: 'channel', agentId: 'layout', text: 'Xe luôn chiếm nửa phải khung, mũi xe hướng vào chữ.', evidence: 'Bạn kéo xe sang phải hai lần.' },
+      { scope: 'channel', agentId: 'text', text: 'Chữ có viền đen dày để đọc được trên nền kho tối.', evidence: 'Bạn giữ đề xuất thêm viền chữ.' },
+      { scope: 'channel', agentId: 'color', text: 'Giữ màu đỏ gỉ của xe, không làm xe tươi hơn ảnh gốc.', evidence: 'Bạn bỏ đề xuất làm tươi màu xe.' },
+    ],
+    summary: '',
+  };
+  assert.equal((await run(first.id, 'coach')).status, 'done');
+  const proposed = (await lessonsOf(first.id)).proposed;
+  assert.equal(proposed.length, 4, 'three new ones and the one still waiting');
+  const pick = (start: string) => (proposed.find((l) => l.text.startsWith(start)) as Lesson).id;
+  const [car, outline, rust, dark] = [pick('Xe luôn'), pick('Chữ có viền'), pick('Giữ màu đỏ'), pick('Nền kho xe')];
+  const decidedEvents = async () => (await eventsOf(first.id)).filter((e) => e.action === 'lesson_decided');
+  const before = (await decidedEvents()).length;
+
+  // Checked at the route: at least one id, no id twice, a real decision.
+  assert.equal((await call('POST', '/lessons/decisions', { ids: [], decision: 'kept' })).status, 400);
+  assert.equal((await call('POST', '/lessons/decisions', { ids: [car, car], decision: 'kept' })).status, 400);
+  assert.equal((await call('POST', '/lessons/decisions', { ids: [car], decision: 'maybe' })).status, 400);
+  assert.equal((await call('POST', '/lessons/decisions', { ids: ['not-a-uuid'], decision: 'kept' })).status, 400);
+  // All or nothing: with one unknown id, nothing is decided.
+  assert.equal((await call('POST', '/lessons/decisions', { ids: [car, shared.uuidv7()], decision: 'kept' })).status, 404);
+  assert.equal((await lessonsOf(first.id)).proposed.length, 4);
+
+  // The two the user ticked.
+  const kept = await call<Lesson[]>('POST', '/lessons/decisions', { ids: [car, outline], decision: 'kept' });
+  assert.equal(kept.status, 200, JSON.stringify(kept.json.error));
+  assert.deepEqual(kept.json.data.map((l) => [l.id, l.status, l.origin]), [[car, 'kept', 'agent'], [outline, 'kept', 'agent']], 'kept lessons stay the agent\'s, approved by the user');
+  assert.ok(kept.json.data.every((l) => l.decidedAt));
+  const afterKeep = await decidedEvents();
+  assert.equal(afterKeep.length, before + 2, 'one history row per lesson');
+  assert.deepEqual(afterKeep.slice(-2).map((e) => [e.summary, e.actorType, e.agentId]), [
+    ['Kept lesson: "Xe luôn chiếm nửa phải khung, mũi xe hướng vào chữ."', 'user', 'coach'],
+    ['Kept lesson: "Chữ có viền đen dày để đọc được trên nền kho tối."', 'user', 'coach'],
+  ]);
+
+  // A batch with a lesson that is already decided changes nothing.
+  const again = await call('POST', '/lessons/decisions', { ids: [rust, car], decision: 'discarded' });
+  assert.equal(again.status, 409);
+  assert.equal(again.json.error?.code, 'PROPOSAL_ALREADY_DECIDED');
+  assert.deepEqual((await lessonsOf(first.id)).proposed.map((l) => l.id).sort(), [rust, dark].sort(), 'the other lesson in that batch is still waiting');
+  assert.equal((await decidedEvents()).length, before + 2);
+
+  // Everything left, discarded at once: still one logged decision per lesson.
+  const discarded = await call<Lesson[]>('POST', '/lessons/decisions', { ids: [rust, dark], decision: 'discarded' });
+  assert.equal(discarded.status, 200, JSON.stringify(discarded.json.error));
+  assert.ok(discarded.json.data.every((l) => l.status === 'discarded'));
+  assert.deepEqual((await decidedEvents()).slice(-2).map((e) => e.summary), [
+    'Discarded lesson: "Giữ màu đỏ gỉ của xe, không làm xe tươi hơn ảnh gốc."',
+    'Discarded lesson: "Nền kho xe nên tối hơn để chiếc xe nổi lên."',
+  ]);
+  const lessons = await lessonsOf(first.id);
+  assert.deepEqual(lessons.proposed, []);
+  assert.ok([car, outline].every((id) => lessons.inUse.some((l) => l.id === id)));
+  assert.ok(![rust, dark].some((id) => lessons.inUse.some((l) => l.id === id)), 'discarded lessons are never used');
+});
+
+test('keeping several lessons is refused as a whole when the channel has no room for all of them', async () => {
+  const room = shared.MAX_LESSONS_PER_SCOPE - (await lessonsOf(first.id)).inUse.filter((l) => l.scope === 'channel').length;
+  for (let i = 0; i < room - 1; i += 1) {
+    assert.equal((await call('POST', `/projects/${first.id}/lessons`, { scope: 'channel', text: `Bài học viết tay số ${i + 1} cho kênh này.` })).status, 201);
+  }
+  coachAnswer = {
+    lessons: [
+      { scope: 'channel', agentId: 'idea', text: 'Phương án đầu luôn nói về kết quả cuối của video.', evidence: 'Bạn chọn phương án nói về kết quả.' },
+      { scope: 'channel', agentId: 'idea', text: 'Không dùng dấu hỏi trong chữ trên thumbnail của kênh.', evidence: 'Bạn bỏ hai phương án có dấu hỏi.' },
+    ],
+    summary: '',
+  };
+  assert.equal((await run(first.id, 'coach')).status, 'done');
+  const ids = (await lessonsOf(first.id)).proposed.map((l) => l.id);
+  assert.equal(ids.length, 2);
+  const full = await call('POST', '/lessons/decisions', { ids, decision: 'kept' });
+  assert.equal(full.status, 409);
+  assert.equal(full.json.error?.code, 'ZONE_FULL');
+  assert.equal((await lessonsOf(first.id)).proposed.length, 2, 'not even the first one is kept');
+  // Room for one: keeping one alone works.
+  assert.equal((await call('POST', '/lessons/decisions', { ids: ids.slice(0, 1), decision: 'kept' })).status, 200);
+});

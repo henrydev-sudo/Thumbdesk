@@ -218,6 +218,19 @@ test('a seeded project goes from resources to a verifiable export', async () => 
   await waitIdle(pid);
   assert.equal((await call('POST', `/agent-runs/${layout.id}/decision`, { decision: 'discarded' })).status, 200);
 
+  // The user deletes every layer made from one photo (docs/08 #19: Maeve deleted before export).
+  const beforeRemoval = (await call<import('@thumbdesk/shared').DesignOption>('GET', `/design-options/${optionB.id}`)).json.data;
+  type Source = import('@thumbdesk/shared').SourceImage;
+  const layersOf = (s: Source) => beforeRemoval.document.layers.filter((l) => l.kind === 'image' && (l.provenance.sourceImageId === s.id || l.fileId === s.fileId || l.fileId === s.cutoutFileId));
+  const removedSource = bundle.sourceImages.find((s) => s.layerKind === 'prop' && layersOf(s).length > 0) ?? bundle.sourceImages.find((s) => layersOf(s).length > 0);
+  assert.ok(removedSource, 'option B shows at least one of the uploaded photos');
+  const removed = await call('POST', `/design-options/${optionB.id}/patches`, {
+    baseVersion: beforeRemoval.documentVersion,
+    patch: layersOf(removedSource).map((l) => ({ op: 'removeLayer', layerId: l.id })),
+    summary: `Deleted ${removedSource.originalFileName}`,
+  });
+  assert.equal(removed.status, 200, JSON.stringify(removed.json.error));
+
   // Evaluate: option C is under 75 and cannot be approved, even through the API.
   await call('POST', `/projects/${pid}/select-option`, { optionId: optionC.id });
   await call('POST', `/design-options/${optionC.id}/evaluations`);
@@ -280,8 +293,22 @@ test('a seeded project goes from resources to a verifiable export', async () => 
     }
   }
   assert.equal((await app.inject({ method: 'GET', url: `/api/exports/${exp.id}/youtube-images/design.psd` })).statusCode, 400);
-  // 8. Originals match the upload hashes.
-  for (const [name, hash] of Object.entries(uploaded)) assert.equal(sha(file(`originals/${name}`)), hash);
+  // 8. Originals match the upload hashes, byte for byte. The photos the approved design uses
+  // are apart from the project's other photos, in the zip and in the manifest (docs/08 #19).
+  const removedName = removedSource.originalFileName;
+  for (const [name, hash] of Object.entries(uploaded)) {
+    const folder = name === removedName ? shared.ORIGINALS_OTHER_FOLDER : shared.ORIGINALS_USED_FOLDER;
+    assert.equal(sha(file(`${folder}/${name}`)), hash, `${name} is in ${folder}, unchanged`);
+  }
+  const originalsInZip = [...entries.keys()].filter((k) => k.startsWith('barn-first-start/originals/'));
+  assert.equal(originalsInZip.length, bundle.sourceImages.length, 'one file per uploaded original, as the Export button counts them');
+  assert.ok(originalsInZip.every((k) => k.startsWith(`barn-first-start/${shared.ORIGINALS_USED_FOLDER}/`) || k.startsWith(`barn-first-start/${shared.ORIGINALS_OTHER_FOLDER}/`)), 'no original outside the two folders');
+  assert.deepEqual(manifest.originals?.otherProjectPhotos.map((o) => [o.path, o.originalFileName, o.sha256]), [[`${shared.ORIGINALS_OTHER_FOLDER}/${removedName}`, removedName, uploaded[removedName]]]);
+  assert.deepEqual(manifest.originals?.usedInDesign.map((o) => o.originalFileName).sort(), Object.keys(uploaded).filter((n) => n !== removedName).sort());
+  for (const o of [...(manifest.originals?.usedInDesign ?? []), ...(manifest.originals?.otherProjectPhotos ?? [])]) {
+    assert.equal(manifest.files.find((f) => f.path === o.path)?.sha256, o.sha256, `${o.path}: the bytes in the zip are the upload`);
+    assert.equal(o.uploadedAt, bundle.sourceImages.find((s) => s.originalFileName === o.originalFileName)?.uploadedAt);
+  }
   assert.equal(manifest.humanWork.originalPhotos, 3);
   assert.ok(manifest.humanWork.manualEdits >= 1 && manifest.humanWork.decisions >= 4 && manifest.humanWork.agentSteps >= 5);
 

@@ -1,4 +1,4 @@
-import { APPROVAL_THRESHOLD, DEFAULT_YOUTUBE_OPTIONS, OWNER_NAME, TEAMS, type ExportFileId, type ProjectBundle, type PsdOptions, type YoutubeImageOptions } from '@thumbdesk/shared';
+import { APPROVAL_THRESHOLD, DEFAULT_YOUTUBE_OPTIONS, OWNER_NAME, splitOriginals, TEAMS, type ExportFileId, type ProjectBundle, type PsdOptions, type YoutubeImageOptions } from '@thumbdesk/shared';
 import { ArrowLeft, Download, GraduationCap, Loader2, PackageCheck } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { errorMessage } from '@/lib/api';
@@ -80,6 +80,12 @@ export function ExportPage({ bundle }: { bundle: ProjectBundle }) {
     const f = prepared.files;
     const originalsBytes = bundle.sourceImages.reduce((s, i) => s + i.byteSize, 0);
     const n = bundle.sourceImages.length;
+    // docs/08 #19: the zip keeps the photos the design uses apart from the project's other photos.
+    // Both go in, so the count and the size cover every original either way.
+    const photos = option ? splitOriginals(option.document, bundle.sourceImages) : null;
+    const originalsDescription = photos
+      ? `${photos.used.length} ảnh gốc dùng trong thiết kế${photos.other.length > 0 ? `, ${photos.other.length} ảnh gốc khác của dự án để riêng một thư mục` : ''}. Chưa chỉnh sửa, kèm thời điểm tải lên`
+      : `${n} ảnh gốc chưa chỉnh sửa, kèm thời điểm tải lên`;
     const steps = events.data?.length ?? 0;
     const refs = bundle.ideaReferences.length;
     const pick = (id: ExportFileId, browser: number | null, isEstimate: boolean, note?: string) => {
@@ -98,7 +104,7 @@ export function ExportPage({ bundle }: { bundle: ProjectBundle }) {
       { id: 'youtube', label: 'Images for YouTube', description: `${youtubePaths.length} ảnh: ${youtubePaths.join(', ')}`, ...files('youtube'), ...pick('youtube', youtubeBytes, true, preparing) },
       { id: 'png', label: 'PNG, full quality', description: 'Bản lưu trữ không nén', ...files('png'), ...pick('png', f?.png.size ?? null, false, preparing) },
       { id: 'psd', label: 'Layered design file (PSD)', description: 'Mở bằng Photoshop. Giữ từng layer, tên layer, mask và chữ còn sửa được', ...files('psd'), ...pick('psd', f?.psd?.size ?? null, false, preparing) },
-      { id: 'originals', label: 'Original source photos', description: `${n} ảnh gốc chưa chỉnh sửa, kèm thời điểm tải lên`, ...files('originals'), ...pick('originals', originalsBytes, false) },
+      { id: 'originals', label: 'Original source photos', description: originalsDescription, ...files('originals'), ...pick('originals', originalsBytes, false) },
       { id: 'history', label: 'Edit history (PDF)', description: `${steps} bước: ai làm (bạn hay AI), làm gì, lúc nào. Kèm bản JSON có chuỗi hash`, ...files('history'), ...pick('history', historyBytes, true, 'Loading') },
       { id: 'ownership', label: 'Ownership statement (PDF)', description: `Chủ sở hữu ${OWNER_NAME}, người thiết kế, ngày tạo`, ...files('ownership'), ...pick('ownership', OWNERSHIP_ESTIMATE, true) },
       { id: 'reference', label: 'Reference note (PDF)', description: `Ghi rõ đã học ý tưởng gì từ ${refs} thumbnail mẫu, không sao chép hình ảnh`, ...files('reference'), ...pick('reference', referenceEstimate(refs), true) },

@@ -7,6 +7,7 @@ export * from './schemas/accounts.js';
 export * from './schemas/credits.js';
 export * from './lib/provenance.js';
 export * from './lib/psd-plan.js';
+export * from './lib/originals.js';
 export * from './lib/ids.js';
 export * from './lib/project-name.js';
 export * from './lib/adjust.js';

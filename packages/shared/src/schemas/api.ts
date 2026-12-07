@@ -680,6 +680,10 @@ export const youtubeImageOptionsSchema = z.object({
 });
 export type YoutubeImageOptions = z.infer<typeof youtubeImageOptionsSchema>;
 
+/** One uploaded original in the zip: where it is, what it was called, its hash and upload time. */
+export const manifestOriginalSchema = z.object({ path: z.string(), originalFileName: z.string(), sha256: z.string(), uploadedAt: isoDate });
+export type ManifestOriginal = z.infer<typeof manifestOriginalSchema>;
+
 export const manifestSchema = z.object({
   project: z.string(),
   owner: z.string(),
@@ -690,6 +694,17 @@ export const manifestSchema = z.object({
   score: z.number().int(),
   files: z.array(z.object({ path: z.string(), sha256: z.string(), bytes: z.number().int() })),
   historyHeadHash: z.string(),
+  /**
+   * The uploaded originals in the zip, as two lists (docs/08 #19): the ones the approved design
+   * uses, and the project's other photos. Each file is byte-identical to the upload. Absent in
+   * exports made before the split, and when originals were not chosen.
+   */
+  originals: z
+    .object({
+      usedInDesign: z.array(manifestOriginalSchema),
+      otherProjectPhotos: z.array(manifestOriginalSchema),
+    })
+    .optional(),
   humanWork: z.object({
     originalPhotos: z.number().int(),
     manualEdits: z.number().int(),

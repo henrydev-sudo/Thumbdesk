@@ -26,6 +26,7 @@ import {
   ITALIC_SLANT,
   regionPixels,
   shapeGeometry,
+  shapeReach,
   SMOOTH_PASSES,
   visibleEffects,
   type AdjustmentLayer,
@@ -544,6 +545,30 @@ function drawShape(ctx: Ctx, layer: ShapeLayer, scale: number): void {
   ctx.save();
   ctx.globalAlpha *= layer.opacity;
   applyTransform(ctx, layer, scale);
+  if (outline.type === 'parts') {
+    for (const part of outline.parts) {
+      ctx.fillStyle = part.fill;
+      ctx.fill(new Path2D(part.d), part.rule === 'evenodd' ? 'evenodd' : 'nonzero');
+    }
+    ctx.restore();
+    return;
+  }
+  if (outline.type === 'path') {
+    const path = new Path2D(outline.d);
+    if (layer.isFilled) {
+      ctx.fillStyle = layer.fillGradient ? gradientPaint(ctx, layer.fillGradient, layer.width, layer.height) : layer.fill;
+      ctx.fill(path);
+    }
+    if (stroke > 0) {
+      ctx.strokeStyle = layer.strokeColor;
+      ctx.lineWidth = stroke;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.stroke(path);
+    }
+    ctx.restore();
+    return;
+  }
   ctx.beginPath();
   if (outline.type === 'rect') ctx.rect(outline.x, outline.y, outline.width, outline.height);
   else if (outline.type === 'ellipse') ctx.ellipse(outline.cx, outline.cy, outline.rx, outline.ry, 0, 0, Math.PI * 2);
@@ -674,7 +699,7 @@ function drawSheet(ctx: Ctx, layer: Layer, sheet: CachedSheet, clip: PixelSheet 
 /** Room a layer draws outside its box on its own: text stroke and shadow, shape stroke, brush ends. */
 function layerPad(layer: Layer): number {
   if (layer.kind === 'text') return (layer.strokeWidth ?? 0) + (layer.shadow ? Math.max(Math.abs(layer.shadow.x), Math.abs(layer.shadow.y)) + layer.shadow.blur : 0);
-  if (layer.kind === 'shape') return layer.strokeWidth * Math.max(Math.abs(layer.transform.scaleX), Math.abs(layer.transform.scaleY));
+  if (layer.kind === 'shape') return shapeReach(layer) * Math.max(Math.abs(layer.transform.scaleX), Math.abs(layer.transform.scaleY));
   if (layer.kind === 'paint') return 2;
   return 0;
 }
@@ -784,7 +809,7 @@ export function renderLayerPixels(layer: Layer, assets: Assets, opts: { applyMas
     layer.kind === 'text'
       ? Math.ceil((layer.strokeWidth ?? 0) + (layer.shadow ? Math.abs(layer.shadow.y) + layer.shadow.blur : 0))
       : layer.kind === 'shape'
-        ? Math.ceil(layer.strokeWidth * Math.max(Math.abs(layer.transform.scaleX), Math.abs(layer.transform.scaleY)))
+        ? Math.ceil(shapeReach(layer) * Math.max(Math.abs(layer.transform.scaleX), Math.abs(layer.transform.scaleY)))
         : layer.kind === 'paint'
           ? 2
           : 0;

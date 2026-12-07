@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ACTIVE_AGENT_IDS, AGENT_IDS, CANVAS_HEIGHT, CANVAS_WIDTH, type AgentId } from '../constants.js';
+import { isEmojiId, isIconId } from '../lib/elements.js';
 
 export const agentIdSchema = z.enum(AGENT_IDS);
 export const activeAgentIdSchema = z.enum(ACTIVE_AGENT_IDS);
@@ -279,7 +280,7 @@ export const textLayerSchema = z.object({
   fillGradient: gradientSchema.optional(),
 });
 
-export const SHAPE_KINDS = ['rectangle', 'ellipse', 'arrow', 'polygon'] as const;
+export const SHAPE_KINDS = ['rectangle', 'ellipse', 'arrow', 'polygon', 'icon', 'emoji', 'curvedArrow'] as const;
 export type ShapeKind = (typeof SHAPE_KINDS)[number];
 
 /**
@@ -307,6 +308,16 @@ export const shapeLayerSchema = z.object({
   effects: effectsSchema.optional(),
   /** Filled with a gradient instead of `fill`. */
   fillGradient: gradientSchema.optional(),
+  /** The icon or emoji drawn (an id of lib/elements), for the icon and emoji shapes only. */
+  glyphId: z.string().min(1).max(40).optional(),
+  /** Width of a curved arrow's line in local units. Its points are start, middle and end. */
+  thickness: z.number().min(2).max(200).optional(),
+  /** A curved arrow drawn as an uneven marker line. */
+  isHandDrawn: z.boolean().optional(),
+}).superRefine((layer, ctx) => {
+  if (layer.shape === 'icon' && !(layer.glyphId && isIconId(layer.glyphId))) ctx.addIssue({ code: 'custom', path: ['glyphId'], message: 'an icon needs a known icon id' });
+  if (layer.shape === 'emoji' && !(layer.glyphId && isEmojiId(layer.glyphId))) ctx.addIssue({ code: 'custom', path: ['glyphId'], message: 'an emoji needs a known emoji id' });
+  if (layer.shape === 'curvedArrow' && (layer.points?.length !== 6 || layer.thickness === undefined)) ctx.addIssue({ code: 'custom', path: ['points'], message: 'a curved arrow needs a start, middle and end point and a thickness' });
 });
 
 /** One brush line. An eraser line removes what earlier lines of the same layer painted. */
@@ -506,6 +517,8 @@ export const layerChangesSchema = z
     sharpen: z.number().min(0).max(100),
     /** Null removes the curves. */
     curves: curvesSchema.nullable(),
+    thickness: z.number().min(2).max(200),
+    isHandDrawn: z.boolean(),
   })
   .partial()
   .strict();
@@ -605,7 +618,7 @@ const PIXEL_KEYS = ['groupId', 'blendMode', 'isClipped', 'fades'];
 const OPTIONAL_KEYS: Record<Layer['kind'], string[]> = {
   image: ['maskFileId', 'editedFileId', 'cuts', 'smooths', 'clones', 'effects', ...PIXEL_KEYS],
   text: ['strokeColor', 'strokeWidth', 'shadow', 'align', 'letterSpacing', 'lineHeight', 'italic', 'cuts', 'effects', 'styles', 'fillGradient', ...PIXEL_KEYS],
-  shape: ['points', 'cuts', 'effects', 'fillGradient', ...PIXEL_KEYS],
+  shape: ['points', 'cuts', 'effects', 'fillGradient', 'thickness', 'isHandDrawn', ...PIXEL_KEYS],
   adjustment: ['region', 'groupId', 'curves', ...ADJUSTMENT_EXTRA_KEYS],
   paint: ['cuts', 'effects', ...PIXEL_KEYS],
   group: ['groupId'],

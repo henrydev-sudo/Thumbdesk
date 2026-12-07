@@ -155,6 +155,13 @@
       "when": 1796646533864,
       "tag": "0021_own_keys_reset_monthly",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796658123428,
+      "tag": "0022_fonts",
+      "breakpoints": true
     }
   ]
 }

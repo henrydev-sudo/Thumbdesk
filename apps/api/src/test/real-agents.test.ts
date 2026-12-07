@@ -455,7 +455,7 @@ test('color: a background-only adjustment sits right above the background photo'
   answers.set('color.design', () => ({
     label: 'Darker background',
     note: 'Nền tối hơn để người nổi lên.',
-    adjustment: { appliesTo: 'background', brightness: -25, contrast: 10, saturation: 0, hue: 0, exposure: null, vibrance: null, temperature: null, shadows: null, highlights: null, vignette: null, sharpen: null },
+    adjustment: { appliesTo: 'background', brightness: -25, contrast: 10, saturation: 0, hue: 0, exposure: null, vibrance: null, temperature: null, shadows: null, highlights: null, vignette: null, sharpen: null, curves: null },
     textColors: [],
     backgroundBlur: null,
     blends: [],
@@ -491,7 +491,7 @@ test('docs/11 tools: text colours key words and fills with a gradient, color blu
     return {
       label: 'Key word yellow',
       note: 'Tô vàng từ khoá.',
-      edits: [{ layerId: text.id, text: 'GỈ sét', fontSize: null, fill: null, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null, highlights: [{ words: 'gỉ', fill: '#ffd400', strokeColor: null }, { words: 'not in the text', fill: '#ff0000', strokeColor: null }], gradient: { from: '#ffffff', to: '#ff8800', angle: 90 } }],
+      edits: [{ layerId: text.id, text: 'GỈ sét', fontSize: null, fill: null, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null, highlights: [{ words: 'gỉ', fill: '#ffd400', strokeColor: null, size: null }, { words: 'not in the text', fill: '#ff0000', strokeColor: null, size: null }], gradient: { from: '#ffffff', to: '#ff8800', angle: 90 } }],
     };
   });
   answers.set('text.design.shorten', () => ({ texts: ['GỈ sét'] }));
@@ -506,7 +506,7 @@ test('docs/11 tools: text colours key words and fills with a gradient, color blu
   answers.set('color.design', () => ({
     label: 'Soft background',
     note: 'Nền mờ, người nổi.',
-    adjustment: { appliesTo: 'background', brightness: 0, contrast: 5, saturation: 0, hue: 0, exposure: 10, vibrance: 20, temperature: 999, shadows: null, highlights: null, vignette: 30, sharpen: null },
+    adjustment: { appliesTo: 'background', brightness: 0, contrast: 5, saturation: 0, hue: 0, exposure: 10, vibrance: 20, temperature: 999, shadows: null, highlights: null, vignette: 30, sharpen: null, curves: null },
     backgroundBlur: 10,
     blends: [{ layerId: photo.id, blendMode: 'screen' }, { layerId: photo.id, blendMode: 'not-a-mode' }],
     textColors: [],
@@ -550,6 +550,74 @@ test('docs/11 tools: text colours key words and fills with a gradient, color blu
   const final = (await call<DesignOption>('GET', `/design-options/${optionA.id}`)).json.data.document;
   assert.equal(final.groups, undefined);
   assert.ok(final.layers.every((l) => !l.groupId));
+});
+
+test('color: curves from the model are cleaned before they become a proposal, kept through the API, and removed with all channels null', async () => {
+  const keep = async (run: AgentRun) => {
+    assert.equal(run.status, 'done', run.errorMessage ?? '');
+    assert.equal((await call('POST', `/agent-runs/${run.id}/decision`, { decision: 'kept' })).status, 200);
+    return (await call<DesignOption>('GET', `/design-options/${optionA.id}`)).json.data.document;
+  };
+  const answer = (curves: unknown) => () => ({
+    label: 'Punchy curve',
+    note: 'Tăng tương phản bằng đường cong.',
+    adjustment: { appliesTo: 'background', brightness: 0, contrast: 5, saturation: 0, hue: 0, exposure: null, vibrance: null, temperature: null, shadows: null, highlights: null, vignette: null, sharpen: null, curves },
+    backgroundBlur: null,
+    blends: [],
+    textColors: [],
+  });
+  answers.set('color.design', (request) => {
+    assert.match(request.prompt, /curves/, 'the color agent is told about curves');
+    return answer({
+      // Out of order, out of range, a repeated level, and too many points.
+      rgb: [{ x: 300, y: 270 }, { x: 64, y: 50 }, { x: -9, y: -3 }, { x: 64, y: 52 }, { x: 100, y: 96 }, { x: 128, y: 128 }, { x: 150, y: 160 }, { x: 170, y: 182 }, { x: 192, y: 206 }, { x: 220, y: 230 }],
+      red: [{ x: 0, y: 0 }, { x: 255, y: 255 }],
+      green: null,
+      blue: [{ x: 0, y: 10 }, { x: 255, y: 240 }],
+    })();
+  });
+  let doc = await keep(await runAgent(pid, { agentId: 'color', optionId: optionA.id }));
+  const light = doc.layers.find((l) => l.kind === 'adjustment' && !l.region && !(l.blur ?? 0));
+  assert.ok(light?.kind === 'adjustment' && light.curves, 'the curves are on the light layer');
+  const rgb = light.curves.rgb ?? [];
+  assert.ok(rgb.length <= shared.MAX_CURVE_POINTS && rgb.length >= 2);
+  assert.deepEqual(rgb[0], { x: 0, y: 0 });
+  assert.deepEqual(rgb.at(-1), { x: 255, y: 255 });
+  assert.ok(rgb.every((p, i) => i === 0 || p.x > (rgb[i - 1]?.x ?? 255)), 'left to right, one point per level');
+  assert.equal(light.curves.red, undefined, 'a straight channel is dropped');
+  assert.deepEqual(light.curves.blue, [{ x: 0, y: 10 }, { x: 255, y: 240 }]);
+  assert.equal(light.provenance.origin, 'agent', 'the layer stays the agent\'s');
+
+  answers.set('color.design', answer({ rgb: null, red: null, green: null, blue: null }));
+  doc = await keep(await runAgent(pid, { agentId: 'color', optionId: optionA.id }));
+  const after = doc.layers.find((l) => l.id === light.id);
+  assert.ok(after?.kind === 'adjustment');
+  assert.equal(after.curves, undefined, 'all channels null removes the curves');
+});
+
+test('text: a key word in its own size is clamped to 0.5 to 2, and the line height clears the accents it pushes up', async () => {
+  const doc = (await call<DesignOption>('GET', `/design-options/${optionA.id}`)).json.data.document;
+  const text = doc.layers.find((l): l is TextLayer => l.kind === 'text' && !l.isLocked);
+  assert.ok(text);
+  answers.set('text.design', (request) => {
+    assert.match(request.prompt, /"size" is a multiple of the layer's font size/, 'the text agent is told about word sizes');
+    return {
+      label: 'Bigger key word',
+      note: 'Từ khoá to hơn.',
+      edits: [{ layerId: text.id, text: 'TO\nẢNH', fontSize: null, fill: null, strokeColor: null, strokeWidth: null, italic: null, x: null, y: null, highlights: [{ words: 'to', fill: '#FFD400', strokeColor: null, size: 9 }, { words: 'ảnh', fill: null, strokeColor: null, size: null }], gradient: null }],
+    };
+  });
+  answers.set('text.design.shorten', () => ({ texts: ['TO\nẢNH'] }));
+  const run = await runAgent(pid, { agentId: 'text', optionId: optionA.id });
+  assert.equal(run.status, 'done', run.errorMessage ?? '');
+  assert.equal((await call('POST', `/agent-runs/${run.id}/decision`, { decision: 'kept' })).status, 200);
+  const kept = (await call<DesignOption>('GET', `/design-options/${optionA.id}`)).json.data.document;
+  const sized = kept.layers.find((l): l is TextLayer => l.id === text.id);
+  assert.ok(sized);
+  assert.deepEqual(sized.styles, [{ start: 0, end: 2, fill: '#FFD400', size: 2 }], 'the size is clamped; a highlight with no colour and no size is ignored');
+  assert.deepEqual(shared.diacriticClashes(sized), [], 'the accents on the line under the big word clear it');
+  assert.ok((sized.lineHeight ?? 0) > shared.DEFAULT_TEXT_LINE_HEIGHT);
+  assert.equal(sized.provenance.origin, text.provenance.origin, 'who made the layer does not change');
 });
 
 test('image: draws a new picture as one image layer; an object is cut out; keeping it records the agent and the approver', async () => {
@@ -812,7 +880,7 @@ test('fix team: each weak criterion goes to the agent that can fix it, with what
   assert.ok(text);
   answers.set('layout', () => ({ label: 'Text off the face', note: 'Đưa chữ ra khỏi mặt.', moves: [{ layerId: text.id, x: 40, y: 40, scaleFactor: 1 }], addPhotos: [], fades: [], groups: [], clips: [] }));
   answers.set('retouch', () => ({ hasFace: false, face: { left: 0, top: 0, width: 0.1, height: 0.1 }, askedFaceShare: null, note: '' }));
-  answers.set('color.fix', () => ({ label: 'Subject pops', note: 'Nền tối hơn.', adjustment: { appliesTo: 'background', brightness: -20, contrast: 0, saturation: 0, hue: 0, exposure: null, vibrance: null, temperature: null, shadows: null, highlights: null, vignette: null, sharpen: null }, textColors: [], backgroundBlur: null, blends: [] }));
+  answers.set('color.fix', () => ({ label: 'Subject pops', note: 'Nền tối hơn.', adjustment: { appliesTo: 'background', brightness: -20, contrast: 0, saturation: 0, hue: 0, exposure: null, vibrance: null, temperature: null, shadows: null, highlights: null, vignette: null, sharpen: null, curves: null }, textColors: [], backgroundBlur: null, blends: [] }));
   answers.delete('text.fix');
   requests.length = 0;
 
@@ -886,7 +954,7 @@ test('flexible criteria: a topic drops, adds and writes its own criteria; the cr
 
   // Fix team: the custom criterion goes to color, the added ready-made one to layout.
   answers.set('layout', () => ({ label: 'Car bigger', note: 'Xe to hơn.', moves: [], addPhotos: [], fades: [], groups: [], clips: [] }));
-  answers.set('color.fix', () => ({ label: 'Rust pops', note: 'Gỉ rõ hơn.', adjustment: { appliesTo: 'background', brightness: 0, contrast: 15, saturation: 10, hue: 0, exposure: null, vibrance: null, temperature: null, shadows: null, highlights: null, vignette: null, sharpen: null }, textColors: [], backgroundBlur: null, blends: [] }));
+  answers.set('color.fix', () => ({ label: 'Rust pops', note: 'Gỉ rõ hơn.', adjustment: { appliesTo: 'background', brightness: 0, contrast: 15, saturation: 10, hue: 0, exposure: null, vibrance: null, temperature: null, shadows: null, highlights: null, vignette: null, sharpen: null, curves: null }, textColors: [], backgroundBlur: null, blends: [] }));
   requests.length = 0;
   const started = await call<import('@thumbdesk/shared').TeamRun>('POST', `/projects/${pid}/team-runs`, { team: 'fix', optionId: optionA.id });
   assert.equal(started.status, 202, JSON.stringify(started.json.error));

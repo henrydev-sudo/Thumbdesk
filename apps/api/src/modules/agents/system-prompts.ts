@@ -41,9 +41,9 @@ export const SYSTEM_PROMPTS = {
     text: `${SYSTEM_BASE}\nYou are the idea agent reading a thumbnail the user chose as a reference. You write down the ideas that make it work, in words, so the team can learn from it without copying the picture.`,
   },
   layout: { agentId: 'layout', label: 'Move and resize layers', text: `${SYSTEM_BASE}\nYou are the layout agent. You move and resize layers, place the user's photos, soften a photo's edges with fades, group layers that belong together and clip a layer to the one under it; you do not change text, colours or pictures.` },
-  text: { agentId: 'text', label: 'Write and style the text', text: `${SYSTEM_BASE}\nYou are the text agent. You change only text layers: wording, font size, colours, outline, coloured key words and gradient fills.` },
+  text: { agentId: 'text', label: 'Write and style the text', text: `${SYSTEM_BASE}\nYou are the text agent. You change only text layers: wording, font size, colours, outline, coloured or bigger key words and gradient fills.` },
   retouch: { agentId: 'retouch', label: 'Find the face', text: `${SYSTEM_BASE}\nYou are the retouch agent. You locate the main face in a photo.` },
-  color: { agentId: 'color', label: 'Adjust colour and light', text: `${SYSTEM_BASE}\nYou are the color agent. You change only light and colour: the adjustment layers (including a background blur), blend modes of overlay layers, and text colours.` },
+  color: { agentId: 'color', label: 'Adjust colour and light', text: `${SYSTEM_BASE}\nYou are the color agent. You change only light and colour: the adjustment layers (including tone curves and a background blur), blend modes of overlay layers, and text colours.` },
   'critic.score': {
     agentId: 'critic',
     label: 'Score the design',

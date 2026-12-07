@@ -1,4 +1,4 @@
-import { DEFAULT_TEXT_LINE_HEIGHT, diacriticClashes, MAX_MARKS_PER_LAYER, shiftTextStyles, styleRange, TEXT_FONTS, type AdjustmentLayer, type DocumentPatch, type ImageLayer, type Layer, type LayerChanges, type PaintLayer, type ShapeLayer, type TextAlign, type TextLayer } from '@thumbdesk/shared';
+import { DEFAULT_TEXT_LINE_HEIGHT, diacriticClashes, MAX_MARKS_PER_LAYER, MAX_WORD_SIZE, MIN_WORD_SIZE, shiftTextStyles, sizeAt, styleRange, TEXT_FONTS, type AdjustmentLayer, type DocumentPatch, type ImageLayer, type Layer, type LayerChanges, type PaintLayer, type ShapeLayer, type TextAlign, type TextLayer } from '@thumbdesk/shared';
 import { AlignCenter, AlignLeft, AlignRight, Italic, type LucideIcon } from 'lucide-react';
 import { forwardRef, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -6,6 +6,7 @@ import { Checkbox, Label } from '@/components/ui/field';
 import { Dot } from '@/components/ui/status';
 import { cn } from '@/lib/cn';
 import { BlendSection, GradientFields } from './blend-section';
+import { CurvesSection } from './curves-section';
 import { EffectsSection } from './effects-section';
 import { textLayerName } from './new-layers';
 import { ColorField, NumberField, SliderField } from './property-fields';
@@ -81,6 +82,7 @@ function AdjustmentFields({ layer, onEdit, onLive, isReadOnly }: { layer: Adjust
           ))}
         </div>
       ))}
+      <CurvesSection layer={layer} onEdit={onEdit} onLive={onLive} isReadOnly={isReadOnly} />
       {(layer.blur ?? 0) > 0 && <p className="text-xs text-text-2">Blur làm nhoè mọi thứ bên dưới, hợp để nền lùi ra sau nhân vật. Bạn đặt layer này ngay dưới nhân vật.</p>}
     </div>
   );
@@ -217,7 +219,8 @@ const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<P
     const strokeColor = s.find((x) => x.strokeColor && x.start <= picked.start && x.end > picked.start)?.strokeColor;
     return { fill: fill ?? layer.fill, strokeColor: strokeColor ?? layer.strokeColor ?? '#000000' };
   })();
-  const colourPicked = (look: { fill?: string | null; strokeColor?: string | null }, summary: string) => {
+  const pickedSize = Math.round(sizeAt(layer.text, layer.styles, hasPick ? picked.start : -1) * 100);
+  const colourPicked = (look: { fill?: string | null; strokeColor?: string | null; size?: number | null }, summary: string) => {
     if (!hasPick) return;
     change({ styles: styleRange(layer.text, layer.styles, picked.start, picked.end, look) }, summary);
   };
@@ -364,19 +367,32 @@ const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<P
       <div className="space-y-1.5 rounded border border-border px-2 py-1.5">
         <p className="text-xs font-medium text-text-2">Selected words</p>
         <p className="text-xs text-text-2">
-          {hasPick ? `Đang chọn "${pickedText.replace(/\n/g, ' ')}". Bạn chọn màu để tô riêng phần này.` : 'Bạn bôi đen vài chữ trong ô Text rồi chọn màu để tô riêng các chữ đó, ví dụ một từ khoá màu vàng.'}
+          {hasPick
+            ? `Đang chọn "${pickedText.replace(/\n/g, ' ')}". Bạn chọn màu hoặc cỡ để làm riêng phần này.`
+            : 'Bạn bôi đen vài chữ trong ô Text rồi chọn màu hoặc cỡ cho riêng các chữ đó, ví dụ một từ khoá màu vàng, to gấp rưỡi.'}
         </p>
         <div className="grid grid-cols-2 gap-2">
           <ColorField id="words-fill" label="Words color" value={pickedLook.fill} disabled={isReadOnly || !hasPick} onCommit={(v) => colourPicked({ fill: v }, `Coloured "${pickedText.trim()}" ${v}`)} />
           <ColorField id="words-stroke" label="Words outline" value={pickedLook.strokeColor} disabled={isReadOnly || !hasPick} onCommit={(v) => colourPicked({ strokeColor: v }, `Gave "${pickedText.trim()}" a ${v} outline`)} />
+          <NumberField
+            id="words-size"
+            label="Words size"
+            suffix="%"
+            value={pickedSize}
+            min={MIN_WORD_SIZE * 100}
+            max={MAX_WORD_SIZE * 100}
+            step={5}
+            disabled={isReadOnly || !hasPick}
+            onCommit={(v) => colourPicked({ size: v / 100 }, `Set "${pickedText.trim()}" to ${Math.round(v)}% size`)}
+          />
         </div>
         {(layer.styles?.length ?? 0) > 0 && (
           <div className="flex flex-wrap gap-1.5">
-            <Button size="sm" variant="outline" disabled={isReadOnly || !hasPick} onClick={() => colourPicked({ fill: null, strokeColor: null }, `Gave "${pickedText.trim()}" the layer's colours again`)}>
+            <Button size="sm" variant="outline" disabled={isReadOnly || !hasPick} onClick={() => colourPicked({ fill: null, strokeColor: null, size: null }, `Gave "${pickedText.trim()}" the layer's colours and size again`)}>
               Reset selected words
             </Button>
-            <Button size="sm" variant="ghost" disabled={isReadOnly} onClick={() => change({ styles: [] }, `Removed the word colours of ${layer.name}`)}>
-              Reset all word colours
+            <Button size="sm" variant="ghost" disabled={isReadOnly} onClick={() => change({ styles: [] }, `Removed the word colours and sizes of ${layer.name}`)}>
+              Reset all words
             </Button>
           </div>
         )}
@@ -397,7 +413,7 @@ const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<P
 /**
  * Properties of the selected layer: opacity for all, position for all but adjustments;
  * content, font, alignment, spacing, size, colours, outline and shadow for text; size, fill
- * and outline for shapes; light and colour sliders for adjustments; the hand edits of a
+ * and outline for shapes; light and colour sliders and curves for adjustments; the hand edits of a
  * photo with a way to take them back; the layer's effects.
  */
 export const PropertiesPanel = forwardRef<HTMLTextAreaElement, Props>(function PropertiesPanel({ layer, onEdit, onLive, onMerge, isMerging, isReadOnly, openEffectId, onOpenEffect }, ref) {

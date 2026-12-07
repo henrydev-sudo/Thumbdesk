@@ -1,6 +1,8 @@
 import type { OptionLabel, PsdOptions, SourceImage } from '../schemas/api.js';
 import { ADJUSTMENT_EXTRA_KEYS, type AdjustmentLayer, type DesignDocument, type Layer, type LayerEffect, type Provenance, type TextLayer } from '../schemas/design-document.js';
 import { BLEND_LABELS, blendModeOf, fadesOf, isClippedLayer } from './compositing.js';
+import { hasCurves } from './curves.js';
+import { hasWordSizes } from './text-styles.js';
 import { provenanceLabel, provenanceTone, type ProvenanceContext, type ProvenanceTone } from './provenance.js';
 
 export type PsdPlanEntry = {
@@ -15,7 +17,7 @@ export type PsdPlanEntry = {
   isHidden: boolean;
   render:
     | { type: 'layer'; layerId: string; asText: boolean; separateMask: boolean }
-    | { type: 'adjustment'; layerId: string; adjustment: 'brightness/contrast' | 'hue/saturation' }
+    | { type: 'adjustment'; layerId: string; adjustment: 'brightness/contrast' | 'hue/saturation' | 'curves' }
     /** An adjustment Photoshop has no matching layer for (docs/11): the picture under it with it applied, as pixels. */
     | { type: 'bakedAdjustment'; layerId: string }
     /** A layer's own "Light and colour" effect: an adjustment clipped to the layer below it. */
@@ -141,8 +143,20 @@ function entryForLayer(layer: Layer, input: PsdPlanInput): PsdPlanEntry[] {
   if (layer.kind === 'adjustment') {
     const out: PsdPlanEntry[] = [];
     const hasHueSat = layer.hue !== 0 || layer.saturation !== 0;
-    const hasBc = layer.brightness !== 0 || layer.contrast !== 0 || !hasHueSat;
+    const hasCurve = hasCurves(layer.curves);
+    const hasBc = layer.brightness !== 0 || layer.contrast !== 0 || (!hasHueSat && !hasCurve);
     const where = layer.region ? ', chỉ trong vùng đã khoanh (mask)' : '';
+    // Curves act after the sliders, so their layer sits on top of the others.
+    if (hasCurve) {
+      out.push({
+        ...common,
+        key: `${layer.id}:curves`,
+        psdName: `${layer.name} (curves) [${psdLabel}]`,
+        title: `${layer.name} (curves)`,
+        note: `Layer Curves (đường cong sáng tối), tắt bật được${where}`,
+        render: { type: 'adjustment', layerId: layer.id, adjustment: 'curves' },
+      });
+    }
     if (hasBc) {
       out.push({
         ...common,
@@ -168,7 +182,7 @@ function entryForLayer(layer: Layer, input: PsdPlanInput): PsdPlanEntry[] {
   if (layer.kind === 'text') {
     const reason = textKeptAsPixels(layer);
     const editable = input.psdOptions.keepTextEditable && !reason;
-    const colours = layer.styles?.length ? `, ${layer.styles.length} đoạn màu riêng` : '';
+    const colours = layer.styles?.length ? `, ${layer.styles.length} đoạn ${hasWordSizes(layer) ? 'màu hoặc cỡ chữ' : 'màu'} riêng` : '';
     const gradient = layer.fillGradient ? ', tô gradient (Layer Style)' : '';
     return [
       {

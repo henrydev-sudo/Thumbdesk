@@ -109,15 +109,21 @@ export type Gradient = z.infer<typeof gradientSchema>;
 /** Most coloured runs one text layer may carry. */
 export const MAX_TEXT_STYLES = 40;
 
+/** Smallest and largest size of some words, as a multiple of the layer's font size. */
+export const MIN_WORD_SIZE = 0.5;
+export const MAX_WORD_SIZE = 2;
+
 /**
- * Some letters of a text layer in other colours (docs/11), e.g. one key word in red.
- * `start` and `end` count UTF-16 units of `text` (end not included), line breaks included.
+ * Some letters of a text layer in other colours or another size (docs/11), e.g. one key
+ * word in red and twice as big. `start` and `end` count UTF-16 units of `text` (end not
+ * included), line breaks included. `size` is a multiple of the layer's font size.
  */
 export const textStyleSchema = z.object({
   start: z.number().int().min(0).max(200),
   end: z.number().int().min(1).max(200),
   fill: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
   strokeColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  size: z.number().min(MIN_WORD_SIZE).max(MAX_WORD_SIZE).optional(),
 });
 export type TextStyle = z.infer<typeof textStyleSchema>;
 const textStylesSchema = z.array(textStyleSchema).max(MAX_TEXT_STYLES);
@@ -267,7 +273,7 @@ export const textLayerSchema = z.object({
   /** Slanted letters, drawn as a 12° skew of the font (every renderer and the PSD use the same slant). Absent: upright. */
   italic: z.boolean().optional(),
   effects: effectsSchema.optional(),
-  /** Letters in other colours than the layer's own. Absent: all letters alike. */
+  /** Letters in other colours or sizes than the layer's own. Absent: all letters alike. */
   styles: textStylesSchema.optional(),
   /** Letters filled with a gradient instead of `fill`. Coloured runs keep their own colour. */
   fillGradient: gradientSchema.optional(),
@@ -370,6 +376,32 @@ const adjustmentExtraShape = {
 export const ADJUSTMENT_EXTRA_KEYS = ['exposure', 'vibrance', 'temperature', 'shadows', 'highlights', 'vignette', 'blur', 'sharpen'] as const;
 export type AdjustmentExtraKey = (typeof ADJUSTMENT_EXTRA_KEYS)[number];
 
+/** Most points one tone curve may have, its two ends included (five inside). */
+export const MAX_CURVE_POINTS = 7;
+
+/** One point of a tone curve: input level `x` becomes output level `y`, both 0 to 255. */
+export const curvePointSchema = z.object({ x: z.number().int().min(0).max(255), y: z.number().int().min(0).max(255) });
+export type CurvePoint = z.infer<typeof curvePointSchema>;
+
+/** A tone curve: its points left to right, one per input level. Levels before the first point and after the last stay flat. */
+export const curvePointsSchema = z
+  .array(curvePointSchema)
+  .min(2)
+  .max(MAX_CURVE_POINTS)
+  .refine((points) => points.every((p, i) => i === 0 || p.x > (points[i - 1]?.x ?? 255)), 'curve points go left to right, one per input level');
+
+export const CURVE_CHANNELS = ['rgb', 'red', 'green', 'blue'] as const;
+export type CurveChannel = (typeof CURVE_CHANNELS)[number];
+
+/**
+ * Curves (docs/11): a master curve for all three colours and, optionally, one per colour.
+ * A colour's own curve acts first, then the master curve. Absent channels are unchanged.
+ */
+export const curvesSchema = z
+  .object({ rgb: curvePointsSchema.optional(), red: curvePointsSchema.optional(), green: curvePointsSchema.optional(), blue: curvePointsSchema.optional() })
+  .strict();
+export type Curves = z.infer<typeof curvesSchema>;
+
 export const adjustmentLayerSchema = z.object({
   ...layerBaseShape,
   kind: z.literal('adjustment'),
@@ -384,6 +416,8 @@ export const adjustmentLayerSchema = z.object({
   /** -180..180 degrees */
   hue: z.number().min(-180).max(180),
   ...adjustmentExtraShape,
+  /** Tone curves, applied after the sliders' tone and colour. Absent: none. */
+  curves: curvesSchema.optional(),
 });
 
 export type ImageLayer = z.infer<typeof imageLayerSchema>;
@@ -470,12 +504,14 @@ export const layerChangesSchema = z
     vignette: z.number().min(0).max(100),
     blur: z.number().min(0).max(40),
     sharpen: z.number().min(0).max(100),
+    /** Null removes the curves. */
+    curves: curvesSchema.nullable(),
   })
   .partial()
   .strict();
 
 /** Changes whose null value removes the field. */
-const NULLABLE_KEYS = ['groupId', 'fillGradient'] as const;
+const NULLABLE_KEYS = ['groupId', 'fillGradient', 'curves'] as const;
 
 export type LayerChanges = z.infer<typeof layerChangesSchema>;
 
@@ -570,7 +606,7 @@ const OPTIONAL_KEYS: Record<Layer['kind'], string[]> = {
   image: ['maskFileId', 'editedFileId', 'cuts', 'smooths', 'clones', 'effects', ...PIXEL_KEYS],
   text: ['strokeColor', 'strokeWidth', 'shadow', 'align', 'letterSpacing', 'lineHeight', 'italic', 'cuts', 'effects', 'styles', 'fillGradient', ...PIXEL_KEYS],
   shape: ['points', 'cuts', 'effects', 'fillGradient', ...PIXEL_KEYS],
-  adjustment: ['region', 'groupId', ...ADJUSTMENT_EXTRA_KEYS],
+  adjustment: ['region', 'groupId', 'curves', ...ADJUSTMENT_EXTRA_KEYS],
   paint: ['cuts', 'effects', ...PIXEL_KEYS],
   group: ['groupId'],
 };

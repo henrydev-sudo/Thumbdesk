@@ -3,6 +3,9 @@ import {
   BLEND_MODES,
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
+  MAX_WORD_SIZE,
+  MIN_WORD_SIZE,
+  normalizeTextStyles,
   PSD_BLEND_NAMES,
   TEXT_FONTS,
   uuidv7,
@@ -13,6 +16,7 @@ import {
   type SourceImage,
   type TextAlign,
   type TextLayer,
+  type TextStyle,
 } from '@thumbdesk/shared';
 
 /** Blend mode, clipping and top-level group folder a PSD layer keeps (docs/11). */
@@ -48,6 +52,8 @@ export type PsdText = PsdExtras & {
   rotation: number;
   align: TextAlign;
   isItalic: boolean;
+  /** Words in other colours or sizes than most of the text (docs/11). */
+  styles?: TextStyle[];
 };
 
 export type PsdPiece = PsdPicture | PsdText;
@@ -103,13 +109,35 @@ function maskedPixels(layer: PsdLayer, left: number, top: number, width: number,
   return pixels;
 }
 
+/**
+ * The runs that differ from the layer's own look, as word colours and sizes. Offsets only
+ * hold when the line breaks kept their length, so a text with CR LF breaks keeps none.
+ */
+function runStyles(text: NonNullable<PsdLayer['text']>, words: string, fill: string, fontSize: number): TextStyle[] {
+  const runs = text.styleRuns ?? [];
+  if (runs.length < 2 || /\r\n/.test(text.text)) return [];
+  const out: TextStyle[] = [];
+  let at = 0;
+  for (const run of runs) {
+    const look = { ...text.style, ...run.style };
+    const runFill = psdColor(look.fillColor, fill);
+    const size = Math.round(Math.min(MAX_WORD_SIZE, Math.max(MIN_WORD_SIZE, (look.fontSize ?? fontSize) / fontSize)) * 100) / 100;
+    if (runFill !== fill || size !== 1) out.push({ start: at, end: at + run.length, ...(runFill !== fill ? { fill: runFill } : {}), ...(size !== 1 ? { size } : {}) });
+    at += run.length;
+  }
+  return normalizeTextStyles(words, out);
+}
+
 function textPiece(layer: PsdLayer, name: string, isVisible: boolean): PsdText | null {
   const text = layer.text;
   if (!text) return null;
-  const style = { ...text.style, ...text.styleRuns?.[0]?.style };
+  // The run with the most letters is the layer's own look; the others become word colours and sizes.
+  const main = (text.styleRuns ?? []).reduce<NonNullable<typeof text.styleRuns>[number] | undefined>((best, r) => (r.length > (best?.length ?? 0) ? r : best), undefined);
+  const style = { ...text.style, ...main?.style };
   const [xx = 1, xy = 0, , yy = 1] = text.transform ?? [];
   const words = text.text.replace(/\r\n?/g, '\n').replace(/\u0003/g, '\n').trimEnd();
   if (!words.trim()) return null;
+  const styles = runStyles(text, words.slice(0, MAX_TEXT), psdColor(style.fillColor), style.fontSize ?? 48);
   const stroke = layer.effects?.stroke?.find((s) => s.enabled !== false);
   const justification = text.paragraphStyle?.justification ?? text.paragraphStyleRuns?.[0]?.style.justification ?? 'left';
   return {
@@ -127,6 +155,7 @@ function textPiece(layer: PsdLayer, name: string, isVisible: boolean): PsdText |
     rotation: Math.round((Math.atan2(xy, xx) * 180) / Math.PI),
     align: justification.endsWith('center') ? 'center' : justification.endsWith('right') ? 'right' : 'left',
     isItalic: Boolean(style.fauxItalic) || /italic|oblique/i.test(style.font?.name ?? ''),
+    ...(styles.length > 0 ? { styles } : {}),
   };
 }
 
@@ -252,6 +281,7 @@ export function psdPatch(contents: PsdLayout, sources: SourceImage[]): { ops: Pa
       ...(piece.strokeColor && piece.strokeWidth ? { strokeColor: piece.strokeColor, strokeWidth: round(Math.min(80, piece.strokeWidth * scale), 1) } : {}),
       ...(piece.align !== 'left' ? { align: piece.align } : {}),
       ...(piece.isItalic ? { italic: true } : {}),
+      ...(piece.styles?.length ? { styles: piece.styles } : {}),
       transform: { ...at, scaleX: 1, scaleY: 1, rotation: piece.rotation },
       provenance: { origin: 'user' },
     };

@@ -43,7 +43,7 @@ const ROUTER_GUIDE: Record<ProposalAgentId, string> = {
   layout: "where things sit: move, resize, swap sides, more space; also puts one of the user's own photos that is not in the design yet into it",
   text: 'the words on the thumbnail, their size, font, outline',
   retouch: "the character's face: bigger, closer, clearer expression",
-  color: 'brightness, contrast, saturation, colour tone, text colours',
+  color: 'brightness, contrast, saturation, colour tone, curves, text colours',
   critic: 'a check: can it be read on a phone, is it good enough',
   image: "draw a brand-new picture that is not among the user's photos: a new background scene, or an object, animal, vehicle or effect to add",
 };

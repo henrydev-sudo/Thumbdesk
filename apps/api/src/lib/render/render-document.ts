@@ -11,6 +11,7 @@ import {
   gradientLine,
   needsSheet,
   styledLines,
+  textLineBoxes,
   type Gradient,
   type PixelSheet,
   type TextRun,
@@ -252,12 +253,16 @@ function inkEdges(data: Buffer, width: number, height: number, channels: number)
   return { left: first + 1 - (column[first] ?? 0) / 255, right: last + (column[last] ?? 0) / 255 };
 }
 
-/** The outer edges of "|text|" drawn at `size`, read through a thin strip across the bars. */
+/**
+ * The outer edges of "|H text H|" drawn at `size`, read through a thin strip across the bars.
+ * The flat-sided H keeps the bars from touching the text or each other: some fonts draw "||"
+ * narrower (JetBrains Mono joins it into one sign), which made every advance too wide.
+ */
 async function barSpan(fontFamily: string, text: string, size: number): Promise<number> {
   const strip = Math.ceil(size * 0.5);
-  const width = Math.ceil(([...text].length + 4) * size * 1.1);
+  const width = Math.ceil(([...text].length + 6) * size * 1.1);
   // The baseline sits just below the strip, so it crosses the bars above the baseline only.
-  const svg = svgSheet(width, strip, `<text x="${size}" y="${num(strip + size * 0.05)}" ${fontAttrs(fontFamily, size)} fill="#fff">|${escapeXml(text)}|</text>`);
+  const svg = svgSheet(width, strip, `<text x="${size}" y="${num(strip + size * 0.05)}" ${fontAttrs(fontFamily, size)} fill="#fff">|H${escapeXml(text)}H|</text>`);
   const { data, info } = await sharp(svg).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   const edges = inkEdges(data, info.width, info.height, info.channels);
   return edges ? edges.right - edges.left : 0;
@@ -291,37 +296,74 @@ type LineLayout = { start: number; runs: PlacedRun[] };
 /** The laid-out lines, and the widest line's width (the box without the outline). */
 type TextLayout = { lines: LineLayout[]; inner: number };
 
+/** Neighbouring runs of one size, measured as one piece (a line without word sizes is one piece). */
+type SizeSegment = { from: number; text: string; size: number };
+
+function sizeSegments(runs: readonly TextRun[]): SizeSegment[] {
+  const out: SizeSegment[] = [];
+  for (const r of runs) {
+    const last = out[out.length - 1];
+    if (last && last.size === r.size) last.text += r.text;
+    else out.push({ from: r.from, text: r.text, size: r.size });
+  }
+  return out;
+}
+
+/** The index of the piece a run belongs to. */
+function segmentIndex(segments: readonly SizeSegment[], run: TextRun): number {
+  return Math.max(0, segments.findIndex((s) => run.from >= s.from && run.from < s.from + s.text.length));
+}
+
 /**
  * Lines placed like the web renderer's textLayout: widths are advance widths, a line with
  * letter spacing is measured and drawn letter by letter, and shorter lines move right by
  * part of what they lack (none, half or all of it for left, centre and right). Each run
- * starts after the width of the letters before it, as the browser measures them.
+ * starts after the width of the letters before it, as the browser measures them; words in
+ * their own size (docs/11) are measured at that size, the letters after them follow on.
  */
 async function layoutLines(layer: TextLayer): Promise<TextLayout> {
   const styled = styledLines(layer);
   const spacing = layer.letterSpacing ?? 0;
   const share = { left: 0, center: 0.5, right: 1 }[layer.align ?? 'left'];
   if (!spacing) {
-    const prefixes = styled.flatMap(({ line, runs }) => runs.map((r) => line.slice(0, r.from)));
-    const [lineWidths, prefixWidths] = await Promise.all([advances(layer.fontFamily, styled.map((l) => l.line)), advances(layer.fontFamily, prefixes)]);
-    const widths = lineWidths.map((a) => a * layer.fontSize);
-    const inner = Math.max(1, ...widths);
+    const segments = styled.map(({ runs }) => sizeSegments(runs));
+    const prefixes = styled.flatMap(({ line, runs }, i) => {
+      const segs = segments[i] ?? [];
+      return runs.map((r) => line.slice(segs[segmentIndex(segs, r)]?.from ?? 0, r.from));
+    });
+    const [pieceWidths, prefixWidths] = await Promise.all([advances(layer.fontFamily, segments.flat().map((s) => s.text)), advances(layer.fontFamily, prefixes)]);
+    let piece = 0;
     let n = 0;
-    const lines = styled.map(({ runs }, i) => ({
-      start: (inner - (widths[i] ?? 0)) * share,
-      runs: runs.map((r) => ({ ...r, x: (prefixWidths[n++] ?? 0) * layer.fontSize, letters: null })),
-    }));
-    return { lines, inner };
+    const placed = styled.map(({ runs }, i) => {
+      const segs = segments[i] ?? [];
+      const starts: number[] = [];
+      let width = 0;
+      for (const seg of segs) {
+        starts.push(width);
+        width += (pieceWidths[piece++] ?? 0) * layer.fontSize * seg.size;
+      }
+      return {
+        width,
+        runs: runs.map((r) => {
+          const k = segmentIndex(segs, r);
+          return { ...r, x: (starts[k] ?? 0) + (prefixWidths[n++] ?? 0) * layer.fontSize * (segs[k]?.size ?? 1), letters: null };
+        }),
+      };
+    });
+    const inner = Math.max(1, ...placed.map((p) => p.width));
+    return { lines: placed.map((p) => ({ start: (inner - p.width) * share, runs: p.runs })), inner };
   }
   const distinct = [...new Set(styled.flatMap(({ line }) => [...line]))];
   const sizes = await advances(layer.fontFamily, distinct);
   const advance = new Map(distinct.map((letter, i) => [letter, (sizes[i] ?? 0) * layer.fontSize]));
   const placed = styled.map(({ line, runs }) => {
+    const scaleAt = new Array<number>(line.length).fill(1);
+    for (const r of runs) scaleAt.fill(r.size, r.from, r.from + r.text.length);
     let at = 0;
     let unit = 0;
     const letters = [...line].map((letter) => {
       const out = { text: letter, x: at, unit };
-      at += (advance.get(letter) ?? 0) + spacing;
+      at += (advance.get(letter) ?? 0) * (scaleAt[unit] ?? 1) + spacing;
       unit += letter.length;
       return out;
     });
@@ -340,9 +382,10 @@ async function layoutLines(layer: TextLayer): Promise<TextLayout> {
 
 /** The text layer's own box (the web renderer's layerBox): widest line, outline on both sides, and the italic lean. */
 function textBox(layer: TextLayer, layout: TextLayout): { width: number; height: number } {
-  const lean = layer.italic ? ITALIC_SLANT * layer.fontSize * 0.9 : 0;
+  const boxes = textLineBoxes(layer);
+  const lean = layer.italic ? ITALIC_SLANT * layer.fontSize * boxes.maxScale * 0.9 : 0;
   const lineHeight = layer.fontSize * (layer.lineHeight ?? DEFAULT_TEXT_LINE_HEIGHT);
-  return { width: layout.inner + (layer.strokeWidth ?? 0) * 2 + lean, height: layout.lines.length * lineHeight };
+  return { width: layout.inner + (layer.strokeWidth ?? 0) * 2 + lean, height: boxes.height * lineHeight };
 }
 
 /** An SVG gradient across a layer's own box, like the browser's createLinearGradient. */
@@ -356,21 +399,24 @@ function textLinesSvg(layer: TextLayer, paint: (run: PlacedRun) => string, layou
   const lineHeight = layer.fontSize * (layer.lineHeight ?? DEFAULT_TEXT_LINE_HEIGHT);
   const ascent = textAscent(layer.fontFamily, layer.fontSize, layer.lineHeight);
   const stroke = layer.strokeColor && layer.strokeWidth ? layer.strokeWidth : 0;
-  const font = fontAttrs(layer.fontFamily, layer.fontSize);
+  // Each line as tall as the line height of its largest words (docs/11), as in the web renderer.
+  const boxes = textLineBoxes(layer).lines;
   return layout.lines
     .map((at, i) => {
       const x = stroke + at.start;
-      const baseline = i * lineHeight + ascent;
+      const box = boxes[i] ?? { top: i, scale: 1 };
+      const baseline = box.top * lineHeight + box.scale * ascent;
       const y = num(baseline);
       const drawn = at.runs
-        .map((run) =>
-          !run.letters
+        .map((run) => {
+          const font = fontAttrs(layer.fontFamily, layer.fontSize * run.size);
+          return !run.letters
             ? `<text x="${num(x + run.x)}" y="${y}" ${font} ${paint(run)}>${escapeXml(run.text)}</text>`
             : run.letters
                 .filter((l) => l.text.trim() !== '')
                 .map((l) => `<text x="${num(x + l.x)}" y="${y}" ${font} ${paint(run)}>${escapeXml(l.text)}</text>`)
-                .join(''),
-        )
+                .join('');
+        })
         .join('');
       // Italic: the same slant around the baseline as the web renderer.
       return layer.italic ? `<g transform="matrix(1 0 ${num(-ITALIC_SLANT)} 1 ${num(ITALIC_SLANT * baseline)} 0)">${drawn}</g>` : drawn;

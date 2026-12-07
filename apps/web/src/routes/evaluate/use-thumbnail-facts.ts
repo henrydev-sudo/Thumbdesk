@@ -1,4 +1,4 @@
-import { CANVAS_HEIGHT, CANVAS_WIDTH, diacriticClashes, type DesignDocument, type Layer } from '@thumbdesk/shared';
+import { CANVAS_HEIGHT, CANVAS_WIDTH, diacriticClashes, styledLines, type DesignDocument, type Layer } from '@thumbdesk/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { loadAssets } from '@/canvas/assets';
 import { layerBounds, renderDocument } from '@/canvas/render';
@@ -41,7 +41,12 @@ export function useThumbnailFacts(doc: DesignDocument | null): { facts: Thumbnai
     if (!doc || !assets) return null;
     const layers: Array<Extract<Layer, { kind: 'text' }>> = [];
     visibleTexts(doc.layers, layers);
-    const texts: TextBox[] = layers.map((l) => ({ id: l.id, name: l.name, text: l.text, bounds: layerBounds(l, assets), capHeight: l.fontSize * CAP_HEIGHT * Math.abs(l.transform.scaleY) }));
+    // Words in their own size (docs/11): the smallest letters are the ones that must stay readable.
+    const smallest = (l: Extract<Layer, { kind: 'text' }>) => {
+      const sizes = styledLines(l).flatMap(({ runs }) => runs.map((r) => r.size));
+      return sizes.length > 0 ? Math.min(...sizes) : 1;
+    };
+    const texts: TextBox[] = layers.map((l) => ({ id: l.id, name: l.name, text: l.text, bounds: layerBounds(l, assets), capHeight: l.fontSize * smallest(l) * CAP_HEIGHT * Math.abs(l.transform.scaleY) }));
     const pixels = pixelsOf((ctx, width) => renderDocument(ctx, doc, assets, { scale: width / CANVAS_WIDTH, background: '#000000' }), CHECK_WIDTH);
     const k = CHECK_WIDTH / CANVAS_WIDTH;
     const textColors = layers.flatMap((l, i): TextColors[] => {

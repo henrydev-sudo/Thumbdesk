@@ -11,9 +11,9 @@ Mười ba agent, mỗi agent một việc. Người dùng chỉ đưa yêu cầ
 | `research` | 1, 3, trang Standards | Chấm ảnh tham chiếu của chủ đề theo cùng bộ tiêu chí; ở trang Standards, đọc thumbnail chuẩn và đề xuất tiêu chí cùng mẫu thiết kế (mục 7) | bộ tiêu chuẩn của dự án, ảnh tham chiếu; thumbnail chuẩn kèm số liệu | danh sách `Benchmark` kèm điểm từng tiêu chí; đề xuất tiêu chí và mẫu | Keep / Discard với đề xuất |
 | `idea` | 1, 2 | Đề xuất phương án bố cục và chữ | brief, layer, benchmark, mẫu ý tưởng | 3 `DesignOption` (bước 1) hoặc 1 đề xuất đổi phương án (bước 2) | Chọn 1 |
 | `layout` | 2 | Sắp bố cục | thiết kế hiện tại | đề xuất đổi vị trí, cỡ, lật bố cục; đặt ảnh của người dùng; làm ảnh mờ dần vào nền, gom layer thành nhóm, kẹp layer vào layer dưới | Keep / Discard |
-| `text` | 2, 3 | Viết và dàn chữ | thiết kế, brief | đề xuất đổi nội dung, cỡ, vị trí, màu chữ; tô riêng từ khoá; tô gradient | Keep / Discard |
+| `text` | 2, 3 | Viết và dàn chữ | thiết kế, brief | đề xuất đổi nội dung, cỡ, vị trí, màu chữ; tô riêng hoặc phóng to từ khoá; tô gradient | Keep / Discard |
 | `retouch` | 2 | Chỉnh mặt, biểu cảm | layer nhân vật | đề xuất phóng mặt, làm rõ biểu cảm | Keep / Discard |
-| `color` | 2, 3 | Màu và ánh sáng | thiết kế, benchmark | đề xuất thêm hoặc đổi layer chỉnh màu (cả exposure, vibrance, nhiệt màu, vùng tối, vùng sáng, vignette, làm nét), làm mờ riêng ảnh nền, cách trộn cho layer ánh sáng | Keep / Discard |
+| `color` | 2, 3 | Màu và ánh sáng | thiết kế, benchmark | đề xuất thêm hoặc đổi layer chỉnh màu (cả exposure, vibrance, nhiệt màu, vùng tối, vùng sáng, đường cong Curves, vignette, làm nét), làm mờ riêng ảnh nền, cách trộn cho layer ánh sáng | Keep / Discard |
 | `critic` | 2, 3 | Chấm theo danh sách tiêu chí của chủ đề, kiểm tra cỡ điện thoại | thiết kế, tiêu đề, benchmark | `Evaluation` kèm lý do từng tiêu chí; có thể kèm đề xuất | Đọc điểm |
 | `image` | 2 | Vẽ ảnh mới theo mô tả của người (ảnh nền, hoặc một vật đã tách nền) | mô tả của người, kiểu ảnh (nền, vật, hoặc để agent chọn), thiết kế hiện tại | đề xuất thêm 1 layer ảnh (file mới, ghi "AI picture") | Gõ mô tả, Keep / Discard |
 | `test` | 3 | Chạy A/B test: chuẩn bị ảnh cho YouTube test, hoặc chạy Take turns | 2–3 phương án, cách test | ảnh JPG cho YouTube Studio, hoặc kết quả theo ngày | Nhập kết quả, chọn bản thắng |
@@ -27,6 +27,16 @@ trộn, kẹp, vùng mờ, gradient, chữ màu riêng và các thông số ch�
 layer khoá hoặc id lạ bị bỏ qua; từ khoá không có trong chữ không được tô; cách trộn lạ bị
 bỏ; số ngoài khoảng bị kẹp lại; làm mờ nền chỉ thêm khi biết ảnh nào là ảnh nền; chỉ kẹp khi
 ngay dưới là layer ảnh, chữ hoặc hình. Người dùng vẫn giữ hoặc bỏ cả đề xuất.
+
+Hai trường trả lời mới (07/12/2026):
+
+- Color agent, mỗi layer chỉnh màu: `curves` gồm `rgb`, `red`, `green`, `blue`, mỗi cái là danh sách
+  điểm `{ x, y }` (0 đến 255) hoặc null để giữ nguyên; cả `curves` là null thì không đổi. Máy chủ
+  làm tròn, kẹp 0 đến 255, xếp theo x, bỏ điểm trùng, giữ tối đa 7 điểm và bỏ đường thẳng. Mọi
+  đường đều là null trên layer đang có đường cong thì đường cong bị bỏ.
+- Text agent, mỗi mục `highlights`: `size` là bội số cỡ chữ của layer, từ 0,5 đến 2, hoặc null để
+  giữ cỡ của layer. Máy chủ kẹp số vào khoảng đó và tăng khoảng dòng khi chữ to làm dấu tiếng Việt
+  chạm dòng trên.
 
 ## 2. Hai loại agent
 

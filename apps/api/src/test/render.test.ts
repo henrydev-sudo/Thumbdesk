@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import sharp from 'sharp';
-import type { DesignDocument, Layer } from '@thumbdesk/shared';
+import { CURVE_PRESETS, curveTable, type DesignDocument, type Layer } from '@thumbdesk/shared';
 import { configureFonts } from '../lib/render/fonts.js';
 import { renderDocumentPng, resizePng } from '../lib/render/render-document.js';
 
@@ -404,4 +404,71 @@ test('docs/11: gradient fills, coloured words, a soft eraser and the new adjustm
   const corner = await pixel(blurred, 1270, 10);
   const middle = await pixel(blurred, 1000, 360);
   assert.ok(corner[0] < middle[0], `vignette ${corner} vs ${middle}`);
+});
+
+test('docs/11: curves bend the levels under them as the shared table says, in their region only', async () => {
+  const files = new Map<string, Buffer>([['grey', await solid(1280, 720, '#404040')]]);
+  const curves = CURVE_PRESETS.find((p) => p.id === 'fade-blacks')?.curves;
+  assert.ok(curves?.rgb);
+  const layers = [
+    { ...base, id: 'warm', name: 'Warm', kind: 'adjustment', brightness: 0, contrast: 0, saturation: 0, hue: 0, curves: { red: [{ x: 0, y: 0 }, { x: 64, y: 128 }, { x: 255, y: 255 }] }, region: { x: 640, y: 0, width: 640, height: 720 } },
+    { ...base, id: 'fade', name: 'Fade', kind: 'adjustment', brightness: 0, contrast: 0, saturation: 0, hue: 0, curves },
+    { ...base, id: 'bg', name: 'Background', kind: 'image', fileId: 'grey' },
+  ] as Layer[];
+  const png = await renderDocumentPng(doc(layers), mapLoader(files));
+  const faded = Math.round(curveTable(curves.rgb)[0x40] as number);
+  assert.deepEqual(await pixel(png, 100, 100), [faded, faded, faded], 'the master curve on every colour');
+  const right = await pixel(png, 1000, 100);
+  assert.ok(right[0] > faded + 20 && right[1] === faded && right[2] === faded, `the red curve only in its region ${right}`);
+});
+
+test('docs/11: words in their own size sit on one baseline, and the line is as tall as its largest words', async () => {
+  const text = (styles: Array<{ start: number; end: number; fill?: string; size?: number }>): Layer => ({
+    ...base,
+    id: 't',
+    name: 't',
+    kind: 'text',
+    transform: { ...base.transform, x: 100, y: 100 },
+    text: 'SMALL BIG\nNEXT',
+    fontFamily: 'Anton',
+    fontSize: 80,
+    fill: '#FFFFFF',
+    styles,
+  });
+  /** Top and bottom rows, and the rightmost column, of the pixels that match in a band of rows. */
+  const inkRows = async (png: Buffer, match: (r: number, g: number) => boolean, fromRow = 0, toRow = 720): Promise<{ top: number; bottom: number; right: number }> => {
+    const { data, info } = await sharp(png).raw().toBuffer({ resolveWithObject: true });
+    let top = Infinity;
+    let bottom = -Infinity;
+    let last = -Infinity;
+    const left = 0;
+    const right = info.width;
+    for (let y = fromRow; y < toRow; y += 1) {
+      for (let x = left; x < right; x += 1) {
+        const i = (y * info.width + x) * info.channels;
+        if (match(data[i] ?? 0, data[i + 1] ?? 0)) {
+          top = Math.min(top, y);
+          bottom = Math.max(bottom, y);
+          last = Math.max(last, x);
+        }
+      }
+    }
+    return { top, bottom, right: last };
+  };
+  const red = (r: number, g: number) => r > 200 && g < 60;
+  const white = (r: number, g: number) => r > 200 && g > 200;
+  const plain = await renderDocumentPng(doc([text([{ start: 6, end: 9, fill: '#FF0000' }])]), async () => Buffer.alloc(0));
+  const sized = await renderDocumentPng(doc([text([{ start: 6, end: 9, fill: '#FF0000', size: 2 }])]), async () => Buffer.alloc(0));
+  const smallPlain = await inkRows(plain, red);
+  const big = await inkRows(sized, red);
+  const small = await inkRows(sized, white, 0, big.bottom + 10);
+  const smallHeight = smallPlain.bottom - smallPlain.top;
+  assert.ok(Math.abs(big.bottom - big.top - 2 * smallHeight) < 6, `twice as tall: ${big.bottom - big.top} vs ${smallHeight}`);
+  assert.ok(Math.abs(big.bottom - small.bottom) < 3, `one baseline: ${big.bottom} vs ${small.bottom}`);
+  assert.ok(big.right > smallPlain.right + 50, 'the big word is wider');
+  // The first line is twice as tall, so the next line moves down by one more line height of the layer's size.
+  const nextPlain = await inkRows(plain, white, smallPlain.bottom + 10);
+  const nextSized = await inkRows(sized, white, big.bottom + 10);
+  const moved = nextSized.bottom - nextPlain.bottom;
+  assert.ok(Math.abs(moved - 80 * 1.12) < 3, `the second line moved ${moved}`);
 });

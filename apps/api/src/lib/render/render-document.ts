@@ -253,12 +253,16 @@ function inkEdges(data: Buffer, width: number, height: number, channels: number)
   return { left: first + 1 - (column[first] ?? 0) / 255, right: last + (column[last] ?? 0) / 255 };
 }
 
-/** The outer edges of "|text|" drawn at `size`, read through a thin strip across the bars. */
+/**
+ * The outer edges of "|H text H|" drawn at `size`, read through a thin strip across the bars.
+ * The flat-sided H keeps the bars from touching the text or each other: some fonts draw "||"
+ * narrower (JetBrains Mono joins it into one sign), which made every advance too wide.
+ */
 async function barSpan(fontFamily: string, text: string, size: number): Promise<number> {
   const strip = Math.ceil(size * 0.5);
-  const width = Math.ceil(([...text].length + 4) * size * 1.1);
+  const width = Math.ceil(([...text].length + 6) * size * 1.1);
   // The baseline sits just below the strip, so it crosses the bars above the baseline only.
-  const svg = svgSheet(width, strip, `<text x="${size}" y="${num(strip + size * 0.05)}" ${fontAttrs(fontFamily, size)} fill="#fff">|${escapeXml(text)}|</text>`);
+  const svg = svgSheet(width, strip, `<text x="${size}" y="${num(strip + size * 0.05)}" ${fontAttrs(fontFamily, size)} fill="#fff">|H${escapeXml(text)}H|</text>`);
   const { data, info } = await sharp(svg).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   const edges = inkEdges(data, info.width, info.height, info.channels);
   return edges ? edges.right - edges.left : 0;

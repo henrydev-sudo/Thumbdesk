@@ -4,6 +4,7 @@ import {
   DEFAULT_TEXT_LINE_HEIGHT,
   diacriticClashes,
   CANVAS_WIDTH,
+  hasCurves,
   OPTION_LABELS,
   OPTIONS_PER_ROUND,
   optionSlot,
@@ -64,7 +65,7 @@ export function adjustment(doc: DesignDocument): AdjustmentLayer | undefined {
 
 /** An adjustment that only blurs what is under it: the soft background behind the person. */
 export function isBlurOnly(l: AdjustmentLayer): boolean {
-  return (l.blur ?? 0) > 0 && l.brightness === 0 && l.contrast === 0 && l.saturation === 0 && l.hue === 0;
+  return (l.blur ?? 0) > 0 && l.brightness === 0 && l.contrast === 0 && l.saturation === 0 && l.hue === 0 && !hasCurves(l.curves);
 }
 
 export function backgroundBlur(doc: DesignDocument): AdjustmentLayer | undefined {

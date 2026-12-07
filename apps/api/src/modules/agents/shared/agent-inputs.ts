@@ -79,7 +79,7 @@ export function describeLayers(doc: DesignDocument, ctx: AgentContext): string {
     }
     if (layer.kind === 'adjustment') {
       const extras = Object.fromEntries(ADJUSTMENT_EXTRA_KEYS.flatMap((k) => (layer[k] ? [[k, layer[k]]] : [])));
-      return { ...base, brightness: layer.brightness, contrast: layer.contrast, saturation: layer.saturation, hue: layer.hue, ...extras, onlyInBox: Boolean(layer.region) };
+      return { ...base, brightness: layer.brightness, contrast: layer.contrast, saturation: layer.saturation, hue: layer.hue, ...extras, ...(layer.curves ? { curves: layer.curves } : {}), onlyInBox: Boolean(layer.region) };
     }
     if (layer.kind === 'shape') {
       return { ...base, shape: layer.shape, fill: layer.isFilled ? layer.fill : null, strokeColor: layer.strokeWidth > 0 ? layer.strokeColor : null, strokeWidth: layer.strokeWidth, ...(layer.fillGradient ? { fillGradient: layer.fillGradient } : {}), hasHandErasedParts: Boolean(layer.cuts?.length) };

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import * as z4 from 'zod/v4';
-import { applyPatch, BLEND_MODES, isPixelLayer, uuidv7, type BlendMode, type DesignDocument, type DocumentPatch, type Layer, type SourceImage } from '@thumbdesk/shared';
+import { applyPatch, BLEND_MODES, cleanCurves, hasCurves, isPixelLayer, MAX_CURVE_POINTS, uuidv7, type BlendMode, type DesignDocument, type DocumentPatch, type Layer, type LayerChanges, type SourceImage } from '@thumbdesk/shared';
 import { AgentFailure, defineAgent } from '../agent-types.js';
 import { getTextProvider } from '../providers/index.js';
 import { criticNotes, agentLabel, benchmarkImages, describeLayers, describeProject, designImages, userRequest } from '../shared/agent-inputs.js';
@@ -9,6 +9,8 @@ import { clamp, editableLayer, hexOrUndefined } from '../shared/patch-guards.js'
 import { systemPrompt } from '../system-prompts.js';
 
 const inputSchema = z.object({ mode: z.enum(['design', 'fix']).default('design'), request: z.string().optional(), critique: z.string().optional() }).passthrough();
+
+const curvePoint = z4.object({ x: z4.number(), y: z4.number() });
 
 const answerSchema = z4.object({
   label: z4.string(),
@@ -28,6 +30,15 @@ const answerSchema = z4.object({
       highlights: z4.number().nullable(),
       vignette: z4.number().nullable(),
       sharpen: z4.number().nullable(),
+      /** Tone curves as points from input level x to output level y (0 to 255); null keeps the current curves, all channels null removes them. */
+      curves: z4
+        .object({
+          rgb: z4.array(curvePoint).nullable(),
+          red: z4.array(curvePoint).nullable(),
+          green: z4.array(curvePoint).nullable(),
+          blue: z4.array(curvePoint).nullable(),
+        })
+        .nullable(),
     })
     .nullable(),
   /** Blur of the background photo only, 0 to 40; null keeps it, 0 removes it. */
@@ -115,6 +126,7 @@ export const colorAgent = defineAgent<z.infer<typeof inputSchema>, Record<string
       images: [...images, ...benchmarks],
       prompt: `${await describeProject(ctx, 'color')}\n\nLayers:\n${describeLayers(doc, ctx)}\n\n${task}
 The adjustment layer applies to everything under it. appliesTo: "background" puts it right above the background photo, so only the background changes and the person and props keep their light; "under_text" puts it under the text, so the whole picture changes. Brightness, contrast and saturation from -100 to 100, hue rotation from -180 to 180 degrees. Also: exposure, vibrance (saturation that spares skin), temperature (positive warm, negative cool), shadows (lift or deepen dark parts), highlights (from -100 to 100 each), vignette (darker edges, 0 to 100) and sharpen (0 to 100); null means do not touch it. Small values (under 30) usually look best.
+curves: optional tone curves, like Photoshop Curves: each channel is 2 to ${MAX_CURVE_POINTS} points {x, y} from input level x to output level y (0 to 255), left to right, usually starting near {0,0} and ending near {255,255}. "rgb" bends all colours; "red", "green", "blue" bend one colour and act first. A gentle S (e.g. {0,0},{64,52},{192,206},{255,255}) adds punch; lifting the first point (e.g. {0,30}) fades the blacks for a film look. null keeps the current curves; all four channels null removes them.
 backgroundBlur (0 to 40) softens only the background photo, so the person stands out like a shallow-focus photo; 6 to 14 is usually enough; 0 removes it; null keeps it.
 blends: optional blend modes for photo, shape, drawing or text layers by id (${BLEND_MODES.join(', ')}), e.g. "screen" for a light or fire overlay photo, "multiply" for a dark texture, "overlay" for a colour wash; normal puts a layer back. Use them only when a layer is such an overlay. Text colours as #RRGGBB, null to keep. label: 2 to 5 English words. note: one sentence in Vietnamese.${criticNotes(input)}${userRequest(input)}`,
       schema: answerSchema,
@@ -135,6 +147,10 @@ blends: optional blend modes for photo, shape, drawing or text layers by id (${B
           sharpen: extra(a.sharpen, 0, 100),
         }).filter(([, v]) => v !== undefined),
       );
+      const existing = adjustment(doc);
+      // Curves are checked like every number: sorted, on 0 to 255, at most MAX_CURVE_POINTS per channel.
+      const curves = a.curves ? cleanCurves(a.curves) : undefined;
+      const curveChange: Pick<LayerChanges, 'curves'> = curves ? { curves } : a.curves && hasCurves(existing?.curves) ? { curves: null } : {};
       const values = {
         brightness: Math.round(clamp(a.brightness, -100, 100)),
         contrast: Math.round(clamp(a.contrast, -100, 100)),
@@ -142,10 +158,9 @@ blends: optional blend modes for photo, shape, drawing or text layers by id (${B
         hue: Math.round(clamp(a.hue, -180, 180)),
         ...extras,
       };
-      const existing = adjustment(doc);
       const { appliesTo } = answer.adjustment;
       if (existing && !existing.isLocked) {
-        patch.push({ op: 'updateLayer', layerId: existing.id, changes: values });
+        patch.push({ op: 'updateLayer', layerId: existing.id, changes: { ...values, ...curveChange } });
         const others = doc.layers.filter((l) => l.id !== existing.id);
         const toIndex = adjustmentIndex(others, appliesTo, ctx.sourceImages);
         if (doc.layers.indexOf(existing) !== toIndex) patch.push({ op: 'reorderLayer', layerId: existing.id, toIndex });
@@ -163,6 +178,7 @@ blends: optional blend modes for photo, shape, drawing or text layers by id (${B
             transform: { x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0 },
             provenance: { origin: 'agent', agentId: 'color' },
             ...values,
+            ...(curves ? { curves } : {}),
           },
         });
       }

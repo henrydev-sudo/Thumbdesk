@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { CANVAS_HEIGHT, CANVAS_WIDTH, CRITERION_LABEL_MAX, CUTOUT_METHODS, DEFAULT_YOUTUBE_OPTIONS, EXPORT_FILE_IDS, FIX_AGENT_IDS, LAYER_KINDS, LESSON_AGENT_IDS, OPTION_LABELS, RUBRIC_TOTAL, TEAMS, TEMPLATE_STARTER_KEYS, TEXT_FONTS, YOUTUBE_IMAGE_FORMATS, YOUTUBE_IMAGE_SIZES, YOUTUBE_SIZE_TARGETS , criteriaProblem } from '../constants.js';
 import { activeAgentIdSchema, agentIdSchema, designDocumentSchema, documentPatchSchema } from './design-document.js';
+import { photoEditSchema } from '../lib/photo-edits.js';
 
 const id = z.string().min(1);
 const isoDate = z.string();
@@ -469,6 +470,8 @@ export const agentRunSchema = z.object({
   errorMessage: z.string().nullable(),
   /** The idea reference the run read or scored, when it was about one. */
   ideaReferenceId: z.string().nullable(),
+  /** The AI photo edit an Image agent run made or tried, so "Try again" can run the same edit. */
+  photoEdit: photoEditSchema.nullable().optional(),
   startedAt: isoDate.nullable(),
   finishedAt: isoDate.nullable(),
 });

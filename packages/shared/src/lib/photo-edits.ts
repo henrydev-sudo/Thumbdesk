@@ -100,6 +100,17 @@ export function isFromUserPhoto(layer: Layer): boolean {
   return p.origin === 'agent' && p.agentId === 'image' && Boolean(p.sourceImageId) && photoEditNotes(p).length > 0;
 }
 
+/**
+ * Face edits work only on a person: a photo the user uploaded in the Character (person) slot,
+ * or an AI edit made from one. The slot is the one reliable "this is a person" mark ThumbDesk
+ * has; backgrounds, props, graphics and pictures an agent drew are never face-edited.
+ */
+export function isPersonPhoto(layer: Layer, sourceImages: ReadonlyArray<{ id: string; layerKind: string }>): boolean {
+  if (!isFromUserPhoto(layer)) return false;
+  const sourceId = layer.provenance.sourceImageId;
+  return Boolean(sourceId && sourceImages.find((s) => s.id === sourceId)?.layerKind === 'character');
+}
+
 /** Most points of a Lasso or Pen outline sent with "Remove with AI". */
 export const MAX_EDIT_AREA_POINTS = 4000;
 /** Longest free text for a face edit. */

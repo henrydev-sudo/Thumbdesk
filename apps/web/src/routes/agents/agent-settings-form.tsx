@@ -8,6 +8,7 @@ import { Card, CardHeader } from '@/components/ui/card';
 import { Banner } from '@/components/ui/feedback';
 import { Input, Label, Segmented, Textarea } from '@/components/ui/field';
 import { StatusDot } from '@/components/ui/status';
+import { useAccount } from '@/data/use-session';
 import { useSaveAgentSettings } from './useAgents';
 
 const MODE_LABEL: Record<AgentMode, string> = { auto: 'Auto', real: 'Real', simulated: 'Simulated' };
@@ -76,6 +77,8 @@ function ExampleEditor({ index, example, onChange, onRemove }: { index: number; 
  */
 export function AgentSettingsForm({ overview, agent, onDirtyChange }: { overview: AgentsOverview; agent: AgentConfig; onDirtyChange: (isDirty: boolean) => void }) {
   const save = useSaveAgentSettings(agent.agentId);
+  // How the organisation's agents run is the owner's call; the API refuses members too.
+  const canEdit = useAccount()?.role !== 'member';
   const saved = useMemo(() => draftOf(agent), [agent]);
   const [draft, setDraft] = useState<Draft>(saved);
   useEffect(() => setDraft(saved), [saved]);
@@ -102,9 +105,12 @@ export function AgentSettingsForm({ overview, agent, onDirtyChange }: { overview
       className="space-y-4"
       onSubmit={(e) => {
         e.preventDefault();
-        if (canSave) submit();
+        if (canSave && canEdit) submit();
       }}
     >
+      {!canEdit && <Banner tone="info">Chỉ chủ tổ chức đổi được cách agent chạy. Bạn xem được cài đặt đang dùng.</Banner>}
+      {/* A disabled fieldset turns every field and button inside it off at once. */}
+      <fieldset disabled={!canEdit} className="min-w-0 space-y-4">
       <Card>
         <CardHeader title="How it runs" hint="Chọn agent chạy thật hay giả lập, và model nó dùng. Lần chạy sau dùng cài đặt mới." />
         <div className="space-y-3">
@@ -222,8 +228,9 @@ export function AgentSettingsForm({ overview, agent, onDirtyChange }: { overview
         </Card>
       )}
 
+      </fieldset>
       {save.isError && <Banner tone="danger">{errorMessage(save.error)}</Banner>}
-      <div className="sticky bottom-0 flex items-center gap-3 border-t border-border bg-bg/95 py-3">
+      <div className={`${canEdit ? 'flex' : 'hidden'} sticky bottom-0 items-center gap-3 border-t border-border bg-bg/95 py-3`}>
         <p className="min-w-0 flex-1 text-xs text-text-2">
           {s.version === 0 ? 'Đang dùng cài đặt gốc, chưa lưu lần nào.' : `Version ${s.version}${s.updatedAt ? ` · lưu ${formatDateTime(s.updatedAt)}` : ''}${s.updatedByName ? ` · ${s.updatedByName}` : ''}`}
           {isDirty && ' · Có thay đổi chưa lưu.'}

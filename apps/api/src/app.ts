@@ -7,6 +7,7 @@ import { hasRunningRuns } from './modules/agents/agents.queries.js';
 import { agentSettingsRoutes } from './modules/agent-settings/agent-settings.routes.js';
 import { feedRoutes } from './modules/feed/feed.routes.js';
 import { agentsRoutes } from './modules/agents/agents.routes.js';
+import { adminRoutes } from './modules/admin/admin.routes.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
 import { designRoutes } from './modules/design/design.routes.js';
 import { evaluationsRoutes } from './modules/evaluations/evaluations.routes.js';
@@ -19,6 +20,7 @@ import { resourcesRoutes } from './modules/resources/resources.routes.js';
 import { standardAnalysesRoutes } from './modules/standard-analyses/standard-analyses.routes.js';
 import { hasRunningAnalyses } from './modules/standard-analyses/standard-analyses.queries.js';
 import { standardsRoutes } from './modules/standards/standards.routes.js';
+import { teamRoutes } from './modules/team/team.routes.js';
 import { registerCurrentUser } from './plugins/current-user.js';
 import { registerErrorHandler } from './plugins/error-handler.js';
 
@@ -48,6 +50,8 @@ export async function buildApp(options: { logger?: boolean } = {}): Promise<Fast
   await app.register(
     async (api) => {
       await api.register(authRoutes);
+      await api.register(teamRoutes);
+      await api.register(adminRoutes);
       await api.register(projectsRoutes);
       await api.register(resourcesRoutes);
       await api.register(filesRoutes);

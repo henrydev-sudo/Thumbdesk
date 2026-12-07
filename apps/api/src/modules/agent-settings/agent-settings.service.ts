@@ -13,6 +13,7 @@ import type { z } from 'zod';
 import { db } from '../../db/client.js';
 import { env } from '../../env.js';
 import { AppError } from '../../lib/app-error.js';
+import { requireRole } from '../../lib/request-context.js';
 import { isUniqueViolation } from '../agents/agents.queries.js';
 import { CODE_AGENT_IDS, resolveAgent } from '../agents/registry.js';
 import { currentSettings, putCurrentSettings, type CurrentAgentSettings } from '../agents/settings-cache.js';
@@ -124,6 +125,8 @@ export async function getAgentActivity(agentId: ActiveAgentId): Promise<AgentAct
  * which settings it used. A save made from an older version is refused.
  */
 export async function saveAgentSettings(agentId: ActiveAgentId, userId: string, input: z.output<typeof saveAgentSettingsRequestSchema>): Promise<AgentConfig> {
+  // How the organisation's agents run is the owner's call (docs/09 section 1).
+  requireRole('org_owner');
   if (CODE_AGENT_IDS.includes(agentId)) throw new AppError('VALIDATION_FAILED', 'Agent này làm việc bằng code, không có model hay hướng dẫn để cài.');
   const usesText = agentId !== 'cutout';
   const ownIds: readonly string[] = promptIdsOf(agentId);

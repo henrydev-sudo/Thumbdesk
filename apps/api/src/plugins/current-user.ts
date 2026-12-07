@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { eq } from 'drizzle-orm';
-import { roleNeedsTotp, uuidv7 } from '@thumbdesk/shared';
+import { roleNeedsTotp, uuidv7, type AccountRole } from '@thumbdesk/shared';
 import { db } from '../db/client.js';
 import { organizations, users } from '../db/schema.js';
 import { env } from '../env.js';
@@ -34,6 +34,17 @@ function initials(name: string): string {
 function isPublic(url: string): boolean {
   return url === '/api/health' || url === '/api/auth/session' || url === '/api/auth/login' || url === '/api/auth/logout' || url.startsWith('/api/ai-gateway') || url.startsWith('/api/model-bridge') || url.startsWith('/mcp');
   // The gateway routes check their own token and accept only this machine.
+}
+
+/**
+ * Which roles may call a part of the API. /admin is the platform admin's alone, /team the
+ * owner's. The platform admin reaches nothing else: no design content of any organisation.
+ */
+export function roleMayUse(role: AccountRole, url: string): boolean {
+  if (url.startsWith('/api/admin')) return role === 'platform_admin';
+  if (url.startsWith('/api/team')) return role === 'org_owner';
+  if (role === 'platform_admin') return url.startsWith('/api/auth/') || isPublic(url);
+  return true;
 }
 
 /** Routes a signed-in person may use before changing a temporary password or setting up two-step sign-in. */
@@ -71,6 +82,7 @@ async function accountsContext(request: FastifyRequest): Promise<RequestContext 
   if (pendingSetup && !isSetupRoute(url) && !isPublic(url)) {
     throw new AppError('ACCOUNT_SETUP_REQUIRED', found.user.mustChangePassword ? 'Bạn đổi mật khẩu tạm trước khi làm tiếp.' : 'Bạn bật xác thực 2 bước trước khi làm tiếp.');
   }
+  if (!roleMayUse(found.user.role, url)) throw new AppError('FORBIDDEN', 'Tài khoản của bạn không có quyền mở trang này.');
   return contextOf(found);
 }
 
@@ -84,7 +96,11 @@ export async function registerCurrentUser(app: FastifyInstance): Promise<void> {
   app.decorateRequest('userId', '');
   app.decorateRequest('session', null);
   app.addHook('onRequest', (request, _reply, done) => {
-    const resolve = fixed ? Promise.resolve(fixed) : accountsContext(request);
+    const resolve = fixed
+      ? roleMayUse(fixed.role, request.routeOptions.url ?? request.url)
+        ? Promise.resolve(fixed)
+        : Promise.reject(new AppError('FORBIDDEN', 'Tài khoản của bạn không có quyền mở trang này.'))
+      : accountsContext(request);
     resolve.then(
       (context) => {
         if (!context) return done();

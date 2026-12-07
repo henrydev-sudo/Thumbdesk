@@ -11,6 +11,8 @@ export type Route =
   | { name: 'standards'; standardId: string | null }
   | { name: 'agents'; agentId: ActiveAgentId | null }
   | { name: 'account' }
+  | { name: 'team' }
+  | { name: 'admin' }
   | { name: 'not-found' };
 
 function subscribe(onChange: () => void): () => void {
@@ -25,6 +27,8 @@ function getPath(): string {
 export function parseRoute(path: string): Route {
   if (path === '/' || path === '') return { name: 'home' };
   if (/^\/account\/?$/.test(path)) return { name: 'account' };
+  if (/^\/team\/?$/.test(path)) return { name: 'team' };
+  if (/^\/admin\/?$/.test(path)) return { name: 'admin' };
   const standards = /^\/standards(?:\/([0-9a-f-]{36}))?\/?$/.exec(path);
   if (standards) return { name: 'standards', standardId: standards[1] ?? null };
   const agents = /^\/agents(?:\/([a-z]+))?\/?$/.exec(path);
@@ -71,6 +75,13 @@ export function agentsPath(agentId?: ActiveAgentId | null, from?: string | null)
 export function accountPath(from?: string | null): string {
   return `/account${from ? `?from=${from}` : ''}`;
 }
+
+/** The owner's Team page; `from` is the project to go back to. */
+export function teamPath(from?: string | null): string {
+  return `/team${from ? `?from=${from}` : ''}`;
+}
+
+export const ADMIN_PATH = '/admin';
 
 export function useSearchParam(name: string): string | null {
   const search = useSyncExternalStore(subscribe, () => window.location.search);

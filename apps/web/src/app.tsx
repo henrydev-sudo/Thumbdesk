@@ -1,7 +1,7 @@
 import { useMutation } from '@tanstack/react-query';
 import { lazy, Suspense, useEffect } from 'react';
 import { api, ApiError, errorMessage } from '@/lib/api';
-import { navigate, screenPath, useRoute, type Screen } from '@/lib/router';
+import { ADMIN_PATH, navigate, screenPath, useRoute, type Screen } from '@/lib/router';
 import { useProject, useRecentProjects } from '@/data/use-project';
 import { AppBar, Logo } from '@/components/app-bar';
 import { Button } from '@/components/ui/button';
@@ -9,6 +9,7 @@ import { ErrorState, Skeleton } from '@/components/ui/feedback';
 import { UpdateNotice } from '@/components/update-notice';
 import { ResourcesPage } from '@/routes/resources/ResourcesPage';
 import { AuthGate } from '@/routes/account/auth-gate';
+import { useAccount, useIsAccountsMode } from '@/data/use-session';
 
 const RELOADED_KEY = 'thumbdesk:reloaded-for-update';
 
@@ -37,6 +38,8 @@ const EvaluatePage = lazy(() => loadScreen(() => import('@/routes/evaluate/Evalu
 const ExportPage = lazy(() => loadScreen(() => import('@/routes/export/ExportPage')).then((m) => ({ default: m.ExportPage })));
 const AgentsPage = lazy(() => loadScreen(() => import('@/routes/agents/AgentsPage')).then((m) => ({ default: m.AgentsPage })));
 const AccountPage = lazy(() => loadScreen(() => import('@/routes/account/AccountPage')).then((m) => ({ default: m.AccountPage })));
+const TeamPage = lazy(() => loadScreen(() => import('@/routes/team/TeamPage')).then((m) => ({ default: m.TeamPage })));
+const AdminPage = lazy(() => loadScreen(() => import('@/routes/admin/AdminPage')).then((m) => ({ default: m.AdminPage })));
 const StandardsPage = lazy(() => loadScreen(() => import('@/routes/standards/StandardsPage')).then((m) => ({ default: m.StandardsPage })));
 
 function ScreenSkeleton() {
@@ -147,8 +150,43 @@ export function App() {
   );
 }
 
+function NoAccess() {
+  return (
+    <FullScreenMessage>
+      <div className="space-y-3 text-center">
+        <p className="text-sm text-text-2">Tài khoản của bạn không mở được trang này. Bạn quay về dự án gần nhất.</p>
+        <Button onClick={() => navigate('/')}>Open recent project</Button>
+      </div>
+    </FullScreenMessage>
+  );
+}
+
+/** The platform admin has the Admin page and their own account; no organisation's screens. */
+function PlatformAdminScreens() {
+  const route = useRoute();
+  const isElsewhere = route.name !== 'admin' && route.name !== 'account';
+  useEffect(() => {
+    if (isElsewhere) navigate(ADMIN_PATH, { replace: true });
+  }, [isElsewhere]);
+  return (
+    <Suspense fallback={<ScreenSkeleton />}>{route.name === 'account' ? <AccountPage /> : <AdminPage />}</Suspense>
+  );
+}
+
 function Screens() {
   const route = useRoute();
+  const account = useAccount();
+  const isAccounts = useIsAccountsMode();
+  if (account?.role === 'platform_admin') return <PlatformAdminScreens />;
+  if (route.name === 'admin') return <NoAccess />;
+  if (route.name === 'team') {
+    if (!isAccounts || account?.role !== 'org_owner') return <NoAccess />;
+    return (
+      <Suspense fallback={<ScreenSkeleton />}>
+        <TeamPage />
+      </Suspense>
+    );
+  }
   if (route.name === 'home') return <Home />;
   if (route.name === 'standards') {
     return (

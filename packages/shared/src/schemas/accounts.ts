@@ -113,3 +113,67 @@ export const totpDisableRequestSchema = z.object({
   password: z.string().min(1).max(MAX_PASSWORD_LENGTH),
   code: signInCodeSchema,
 });
+
+/** One person of the organisation, as the owner sees them on the Team page. */
+export const teamMemberSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  initials: z.string(),
+  email: z.string().nullable(),
+  role: accountRoleSchema,
+  isDisabled: z.boolean(),
+  /** Has not signed in with the temporary password and picked a real one yet. */
+  mustChangePassword: z.boolean(),
+  hasTotp: z.boolean(),
+  lastLoginAt: z.string().nullable(),
+  createdAt: z.string(),
+  isYou: z.boolean(),
+});
+export type TeamMember = z.infer<typeof teamMemberSchema>;
+
+const personName = z.string().trim().min(1, 'Bạn nhập tên.').max(80);
+
+export const createMemberRequestSchema = z.object({ name: personName, email: emailSchema });
+export type CreateMemberRequest = z.infer<typeof createMemberRequestSchema>;
+
+export const updateMemberRequestSchema = z.object({ isDisabled: z.boolean() });
+
+/** With `resetTotp`, two-step sign-in is removed too: for a lost phone. */
+export const resetPasswordRequestSchema = z.object({ resetTotp: z.boolean().default(false) });
+
+/** A temporary password, shown once to the person who made it, to hand over in person. */
+export const temporaryPasswordSchema = z.object({
+  userId: z.string().uuid(),
+  email: z.string(),
+  temporaryPassword: z.string(),
+  expiresAt: z.string(),
+});
+export type TemporaryPassword = z.infer<typeof temporaryPasswordSchema>;
+
+export const ORGANIZATION_STATUSES = ['active', 'suspended'] as const;
+export const organizationStatusSchema = z.enum(ORGANIZATION_STATUSES);
+
+/** An organisation as the platform admin sees it. No design content: only who and how many. */
+export const organizationSummarySchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  status: organizationStatusSchema,
+  plan: z.string(),
+  createdAt: z.string(),
+  owner: z
+    .object({ id: z.string().uuid(), name: z.string(), email: z.string().nullable(), isDisabled: z.boolean(), hasTotp: z.boolean(), lastLoginAt: z.string().nullable() })
+    .nullable(),
+  memberCount: z.number().int(),
+  lastActiveAt: z.string().nullable(),
+});
+export type OrganizationSummary = z.infer<typeof organizationSummarySchema>;
+
+const organizationName = z.string().trim().min(1, 'Bạn nhập tên tổ chức.').max(80);
+
+export const createOrganizationRequestSchema = z.object({ name: organizationName, ownerName: personName, ownerEmail: emailSchema });
+export type CreateOrganizationRequest = z.infer<typeof createOrganizationRequestSchema>;
+
+export const createOrganizationResultSchema = z.object({ organization: organizationSummarySchema, owner: temporaryPasswordSchema });
+export type CreateOrganizationResult = z.infer<typeof createOrganizationResultSchema>;
+
+export const updateOrganizationRequestSchema = z.object({ name: organizationName, status: organizationStatusSchema }).partial();

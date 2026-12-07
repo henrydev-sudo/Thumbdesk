@@ -29,3 +29,10 @@ export function currentOrganizationId(): string {
   if (!context.organizationId) throw new AppError('FORBIDDEN', 'Tài khoản quản trị nền tảng không mở dữ liệu của tổ chức.');
   return context.organizationId;
 }
+
+/** Refuses the work unless the person asking has one of these roles. Checked in the API, not only in the UI. */
+export function requireRole(...roles: AccountRole[]): RequestContext {
+  const context = storage.getStore();
+  if (!context || !roles.includes(context.role)) throw new AppError('FORBIDDEN', 'Tài khoản của bạn không có quyền làm việc này.');
+  return context;
+}

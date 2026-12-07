@@ -1,7 +1,7 @@
 import { ROLE_LABELS } from '@thumbdesk/shared';
-import { LogOut, UserRound } from 'lucide-react';
+import { LogOut, ShieldCheck, UserRound, Users } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { accountPath, Link } from '@/lib/router';
+import { accountPath, ADMIN_PATH, Link, teamPath } from '@/lib/router';
 import { useAccount, useIsAccountsMode, useSignOut } from '@/data/use-session';
 
 /** The person's initials; in accounts mode a menu with the account page and sign-out. */
@@ -56,6 +56,18 @@ export function UserMenu({ projectId, fallbackName, fallbackInitials }: { projec
             </p>
           </div>
           <div className="my-1 border-t border-border" />
+          {account.role === 'org_owner' && (
+            <Link role="menuitem" href={teamPath(projectId)} onClick={() => setIsOpen(false)} className="flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-surface-2">
+              <Users className="h-3.5 w-3.5" aria-hidden />
+              Team
+            </Link>
+          )}
+          {account.role === 'platform_admin' && (
+            <Link role="menuitem" href={ADMIN_PATH} onClick={() => setIsOpen(false)} className="flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-surface-2">
+              <ShieldCheck className="h-3.5 w-3.5" aria-hidden />
+              Admin
+            </Link>
+          )}
           <Link role="menuitem" href={accountPath(projectId)} onClick={() => setIsOpen(false)} className="flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-surface-2">
             <UserRound className="h-3.5 w-3.5" aria-hidden />
             Account and security

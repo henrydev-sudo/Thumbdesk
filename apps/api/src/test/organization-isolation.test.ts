@@ -28,6 +28,8 @@ const shared = await import('@thumbdesk/shared');
 const images = await import('../lib/placeholder-images.js');
 const { createAccount } = await import('../modules/auth/auth.service.js');
 const { DIGINOVATE_ORG_ID } = await import('../plugins/current-user.js');
+const { runAs } = await import('../lib/request-context.js');
+const settingsService = await import('../modules/agent-settings/agent-settings.service.js');
 
 type ProjectBundle = import('@thumbdesk/shared').ProjectBundle;
 type Res<T> = { status: number; body: { data: T; error?: { code: string; message: string } } };
@@ -121,8 +123,11 @@ test("a member of another organisation reaches none of A's work, by id or in a l
   assert.equal(lesson.status, 201, JSON.stringify(lesson.body));
   const lessonId = (await db.select({ id: schema.agentLessons.id }).from(schema.agentLessons).limit(1))[0]?.id;
   assert.ok(lessonId);
-  const settings = await call(cookieA, 'PUT', '/agents/text/settings', { baseVersion: 0, mode: 'auto', textModel: '', imageModel: '', instructions: 'Viết chữ thật ngắn.', examples: [] });
-  assert.equal(settings.status, 200, JSON.stringify(settings.body));
+  // Agent settings are the owner's to change (roles.test.ts); A's owner tunes the Text agent.
+  const memberA = (await call<{ account: { id: string } }>(cookieA, 'GET', '/auth/session')).body.data.account.id;
+  await runAs({ userId: memberA, organizationId: DIGINOVATE_ORG_ID, role: 'org_owner' }, () =>
+    settingsService.saveAgentSettings('text', memberA, { baseVersion: 0, mode: 'auto', textModel: '', imageModel: '', instructions: 'Viết chữ thật ngắn.', examples: [], promptOverrides: {} }),
+  );
   const runId = (await db.select({ id: schema.agentRuns.id }).from(schema.agentRuns).limit(1))[0]?.id;
   const [version] = await db.select({ id: schema.standardVersions.id }).from(schema.standardVersions).limit(1);
   assert.ok(version);

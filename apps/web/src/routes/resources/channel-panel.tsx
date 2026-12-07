@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox, Input, Label, Segmented } from '@/components/ui/field';
 import { StatusDot } from '@/components/ui/status';
 import { useChannels, useCreateChannel, useUpdateChannel, useUpdateProject } from './useResources';
+import { ChannelAssetsSection } from './channel-assets';
 
 const SELECT = 'h-8 w-full rounded border border-border-strong bg-surface-2 px-2 text-sm';
 
@@ -256,6 +257,7 @@ export function ChannelPanel({ bundle }: { bundle: ProjectBundle }) {
         </div>
       )}
       <p className="mt-2 text-xs text-text-3">Kênh nhớ nhận diện và chủ đề đã dùng. Dự án mới tự bắt đầu với kênh và chủ đề của lần làm gần nhất.</p>
+      <ChannelAssetsSection channel={current} maxImageBytes={bundle.limits.maxImageBytes} />
     </div>
   );
 }

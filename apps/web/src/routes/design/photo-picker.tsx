@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { FileImage, Upload, X } from 'lucide-react';
 import { useRef, useState, type DragEvent } from 'react';
 import { LinkImport } from '@/components/link-import';
+import { ChannelAssetPicker } from '@/components/channel-asset-picker';
 import { Button } from '@/components/ui/button';
 import { ProgressBar } from '@/components/ui/feedback';
 import { keys } from '@/data/keys';
@@ -197,6 +198,11 @@ export function PhotoPicker({
         <div className="mt-2">
           <LinkImport projectId={projectId} isDisabled={isDisabled} kind={kind} onAdded={onUploaded} idPrefix="design" />
         </div>
+      </div>
+
+      <div className="mt-2">
+        <h3 className="mb-1 text-[11px] font-medium text-text-3">From this channel</h3>
+        <ChannelAssetPicker bundle={bundle} isDisabled={isDisabled} onAttached={onUploaded} />
       </div>
 
       {bundle.sourceImages.length === 0 ? (

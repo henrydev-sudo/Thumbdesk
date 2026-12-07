@@ -6,6 +6,7 @@ import { Checkbox, Label } from '@/components/ui/field';
 import { Dot } from '@/components/ui/status';
 import { cn } from '@/lib/cn';
 import { BlendSection, GradientFields } from './blend-section';
+import { CurvesSection } from './curves-section';
 import { EffectsSection } from './effects-section';
 import { textLayerName } from './new-layers';
 import { ColorField, NumberField, SliderField } from './property-fields';
@@ -81,6 +82,7 @@ function AdjustmentFields({ layer, onEdit, onLive, isReadOnly }: { layer: Adjust
           ))}
         </div>
       ))}
+      <CurvesSection layer={layer} onEdit={onEdit} onLive={onLive} isReadOnly={isReadOnly} />
       {(layer.blur ?? 0) > 0 && <p className="text-xs text-text-2">Blur làm nhoè mọi thứ bên dưới, hợp để nền lùi ra sau nhân vật. Bạn đặt layer này ngay dưới nhân vật.</p>}
     </div>
   );
@@ -397,7 +399,7 @@ const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<P
 /**
  * Properties of the selected layer: opacity for all, position for all but adjustments;
  * content, font, alignment, spacing, size, colours, outline and shadow for text; size, fill
- * and outline for shapes; light and colour sliders for adjustments; the hand edits of a
+ * and outline for shapes; light and colour sliders and curves for adjustments; the hand edits of a
  * photo with a way to take them back; the layer's effects.
  */
 export const PropertiesPanel = forwardRef<HTMLTextAreaElement, Props>(function PropertiesPanel({ layer, onEdit, onLive, onMerge, isMerging, isReadOnly, openEffectId, onOpenEffect }, ref) {

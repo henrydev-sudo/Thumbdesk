@@ -172,3 +172,46 @@ Mỗi việc phải:
 - Chất lượng các model sửa ảnh của fal.ai với ảnh tiếng Việt thật: chưa thử, vì môi trường này
   không có FAL_KEY.
 - Danh sách font ở #3 cần kiểm từng font có đủ dấu tiếng Việt trước khi đưa vào.
+
+## 8. Đã làm (07/12/2026)
+
+Henry duyệt làm hết 15 việc, kể cả #4, #5 và #11. Tất cả đã vào nhánh, kèm test.
+
+| Việc | Đã làm |
+|---|---|
+| #1 Sửa ảnh bằng AI | Image agent có các chế độ: mở rộng ra 16:9, xoá vùng khoanh, làm nét. Kết quả là file mới, layer ghi "AI edit". |
+| #2 Khung hình từ video | Chọn khung trong một file video ngay ở trình duyệt, lưu thành ảnh nguồn mới. |
+| #3 Font | 13 font hiển thị có đủ dấu tiếng Việt, giấy phép để cạnh file font. Tổ chức tải font riêng lên. |
+| #4 Bắt đầu từ thiết kế trước | Nút "Copy" ở dự án cũ tạo dự án mới. Bản chép lấy bản đã duyệt. |
+| #5 Kho tài sản của kênh | Lưu logo, ảnh nhân vật, khung vào kênh. Thêm vào dự án bằng một bấm. |
+| #6 Dán, kéo thả, chép layer | Dán ảnh, kéo file vào canvas. Chép layer sang phương án khác hay dự án khác. |
+| #7 Icon, emoji, nhãn | 24 icon Lucide, 48 emoji Twemoji, nhãn chữ có nền. |
+| #8 Kiểu chữ của kênh, chữ 3D | Lưu kiểu chữ theo kênh. Thêm hiệu ứng chữ nổi khối 3D. |
+| #9 Phóng to một vùng, so sánh trước/sau | Hai thao tác trên ảnh: phóng vùng vào khung tròn, chia đôi trước/sau. |
+| #10 Thêm phương án giống cái này | Agent tạo thêm phương án theo phương án đang chọn. |
+| #11 Sửa mặt | Đổi nét mặt và ánh sáng mặt, chỉ trên ảnh nhân vật. Tuyên bố sở hữu ghi "Cảnh báo: khuôn mặt đã bị AI sửa". |
+| #12 Phím tắt | Ctrl+C, Ctrl+V, Ctrl+J. Phím "?" mở bảng phím tắt. |
+| #13 Chấm nhanh | Chấm nháp bằng model rẻ hơn. Điểm nháp không bao giờ dùng để duyệt. |
+| #14 Mũi tên cong | Mũi tên vẽ tay, kéo tay cầm để uốn. |
+| #15 Đặt bằng AI | Sau khi thêm ảnh, có lời mời "Place with AI". Không bao giờ tự chạy. |
+
+Migration: `0022_reuse`, `0023_speed` (`agent_settings.draft_model`, `evaluations.is_draft`),
+`0024_fonts` (`org_fonts`, `channel_text_styles`).
+
+Giá mới trong bảng giá Admin:
+
+- `photo_edit`: 60 millicredit
+- `face_edit`: 80 millicredit
+- `critic_draft`: 10 millicredit
+
+Đã quyết khi làm:
+
+- Sửa ảnh và sửa mặt chỉ chạy trên fal.ai; không có bản thay bằng Claude.
+- Thành viên tải font lên được; chỉ chủ tổ chức xoá được.
+- PSD ghi font bằng tên PostScript. Icon và emoji được vẽ sẵn thành ảnh trong PSD.
+
+Còn chưa kiểm:
+
+- Model fal.ai thật cho từng kiểu sửa: tên trường và giá chưa thử, vì không có FAL_KEY.
+- Mở PSD trong Photoshop.
+- Model thật cho Text agent, Idea agent và chấm nháp.

@@ -104,10 +104,10 @@ function RecentMenu({ fileName }: { fileName: string }) {
   }, [isOpen]);
 
   return (
-    <div ref={ref} className="relative">
+    <div ref={ref} className="relative min-w-0 max-w-56">
       <button
         type="button"
-        className="flex h-8 max-w-56 items-center gap-1.5 rounded px-2 text-sm text-text-2 hover:bg-surface-2 hover:text-text"
+        className="flex h-8 w-full items-center gap-1.5 rounded px-2 text-sm text-text-2 hover:bg-surface-2 hover:text-text"
         aria-haspopup="menu"
         aria-expanded={isOpen}
         onClick={() => setIsOpen((v) => !v)}
@@ -207,7 +207,7 @@ export function AppBar({ projectId, fileName, screen, userInitials, userName }: 
         <span className="h-5 w-px bg-border" aria-hidden />
         <RecentMenu fileName={fileName} />
       </div>
-      <nav aria-label="Steps" className="flex flex-1 items-center justify-center gap-1">
+      <nav aria-label="Steps" className="flex flex-1 shrink-0 items-center justify-center gap-1">
         {SCREENS.map((s, i) => {
           const isCurrent = s === screen;
           return (

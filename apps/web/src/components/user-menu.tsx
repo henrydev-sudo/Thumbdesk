@@ -41,8 +41,8 @@ export function UserMenu({ projectId, fallbackName, fallbackInitials }: { projec
   }
   return (
     <div className="relative" ref={ref}>
-      <button type="button" aria-haspopup="menu" aria-expanded={isOpen} className="flex items-center gap-2 rounded px-1 py-0.5 hover:bg-surface-2" onClick={() => setIsOpen((v) => !v)}>
-        <span className="whitespace-nowrap text-xs text-text-2">{name}</span>
+      <button type="button" title={name} aria-haspopup="menu" aria-expanded={isOpen} className="flex items-center gap-2 rounded px-1 py-0.5 hover:bg-surface-2" onClick={() => setIsOpen((v) => !v)}>
+        <span className="sr-only whitespace-nowrap text-xs text-text-2 2xl:not-sr-only">{name}</span>
         {badge}
       </button>
       {isOpen && (

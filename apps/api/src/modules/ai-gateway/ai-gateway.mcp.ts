@@ -27,13 +27,13 @@ const listText = (items: BridgeRequestSummary[]) =>
 
 const text = (value: string): McpToolResult => ({ content: [{ type: 'text', text: value }] });
 
-async function callTool(name: string, args: unknown, clientId: string): Promise<McpToolResult> {
+async function callTool(name: string, args: unknown, clientId: string, gone?: AbortSignal): Promise<McpToolResult> {
   switch (name) {
     case 'list_model_requests':
       return text(listText(listBridgeRequests(clientId)));
     case 'wait_for_model_request': {
       const { timeoutSeconds = 50 } = waitArgs.parse(args ?? {});
-      return text(listText(await waitForBridgeRequests(clientId, timeoutSeconds * 1000)));
+      return text(listText(await waitForBridgeRequests(clientId, timeoutSeconds * 1000, gone)));
     }
     case 'get_model_request': {
       const { id } = idArgs.parse(args);
@@ -64,7 +64,7 @@ export function clientNameOf(message: McpMessage): string | undefined {
 }
 
 /** Answers one message. Null for notifications and stray responses, which get no answer. */
-export async function handleMcpMessage(message: McpMessage, clientId: string): Promise<McpResponse | null> {
+export async function handleMcpMessage(message: McpMessage, clientId: string, gone?: AbortSignal): Promise<McpResponse | null> {
   const { id, method, params } = message;
   if (id === undefined || !method) return null;
   const reply = (result: unknown): McpResponse => ({ jsonrpc: '2.0', id, result });
@@ -82,7 +82,7 @@ export async function handleMcpMessage(message: McpMessage, clientId: string): P
     case 'tools/call': {
       const name = typeof params?.name === 'string' ? params.name : '';
       try {
-        return reply(await callTool(name, params?.arguments, clientId));
+        return reply(await callTool(name, params?.arguments, clientId, gone));
       } catch (error) {
         // Tool failures are results the model can read and act on, not protocol errors.
         const reason =

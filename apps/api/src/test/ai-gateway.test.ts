@@ -109,6 +109,41 @@ test('waiting for work returns as soon as a request arrives', async () => {
   await answer;
 });
 
+test('docs/08 #20: a client that hangs up while waiting stops listening at once', async () => {
+  gateway.touchClient('session:a');
+  const hangUp = new AbortController();
+  const waiter = gateway.waitForBridgeRequests('session:a', 60_000, hangUp.signal);
+  const seenAt = gateway.gatewayClients()[0]?.lastSeenAt;
+  assert.equal(gateway.isWaitingForWork('session:a'), true);
+  hangUp.abort();
+  assert.deepEqual(await waiter, [], 'the wait ends without waiting for its timeout');
+  assert.equal(gateway.isWaitingForWork('session:a'), false);
+  await new Promise((r) => setTimeout(r, 5));
+  // A request after the hang-up does not count the gone client as seen again.
+  const answer = ask();
+  assert.equal(gateway.gatewayClients()[0]?.lastSeenAt, seenAt);
+  const [request] = gateway.listBridgeRequests();
+  gateway.answerBridgeRequest(request?.id ?? '', { agentId: 'text' });
+  await answer;
+});
+
+test('docs/08 #20: the worker holds a request for its whole run, past a client\'s 3-minute lease', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const answer = ask();
+  const job = gateway.leaseForWorker({ waitedAtLeastMs: 0, holdMs: 5 * 60 * 1000 });
+  assert.ok(job);
+  // The run reads the request: that renews its lease without cutting it to 3 minutes.
+  gateway.getBridgeRequest(job.id, gateway.WORKER_CLIENT_ID);
+  t.mock.timers.tick(4 * 60 * 1000);
+  assert.deepEqual(gateway.bridgeCounts(), { waiting: 1, held: 1 }, 'still held: the app bar says working, not waiting');
+  assert.equal(gateway.leaseForWorker({ waitedAtLeastMs: 0, holdMs: 5 * 60 * 1000 }), null, 'no second run takes the same request');
+  assert.equal(gateway.listBridgeRequests('session:b').length, 0);
+  t.mock.timers.tick(2 * 60 * 1000);
+  assert.equal(gateway.bridgeCounts().held, 0, 'after the run could have lasted, the request is free again');
+  gateway.answerBridgeRequest(job.id, { agentId: 'color' });
+  assert.deepEqual(await answer, { agentId: 'color' });
+});
+
 test('stopping a run drops only the requests of that project', async () => {
   const p = provider();
   const mine = runScope.run({ projectId: 'project-1', runId: 'run-1' }, () => ask(p));
@@ -158,6 +193,30 @@ test('MCP: handshake, tools, and a full read-and-answer round trip', async () =>
   assert.equal(data.provider, 'mcp-bridge');
   assert.ok(data.clients.some((c) => c.name === 'test-client'), 'the status names the connected client');
   assert.equal(data.lastAnswer?.by, 'test-client');
+});
+
+test('MCP: a wait whose HTTP call was cut off no longer counts as a session listening', async () => {
+  const headers = { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` };
+  const url = `http://127.0.0.1:${port}/mcp`;
+  const init = await fetch(url, { method: 'POST', headers, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'leaving-client', version: '1' } } }) });
+  const sessionId = init.headers.get('mcp-session-id') ?? '';
+  const session = { ...headers, 'mcp-session-id': sessionId };
+  const hangUp = new AbortController();
+  const call = fetch(url, { method: 'POST', headers: session, signal: hangUp.signal, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'wait_for_model_request', arguments: { timeoutSeconds: 60 } } }) });
+  for (let i = 0; i < 200 && !gateway.isWaitingForWork(`session:${sessionId}`); i += 1) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(gateway.isWaitingForWork(`session:${sessionId}`), true, 'the wait reached the gateway');
+  const seenAt = gateway.gatewayClients().find((c) => c.name === 'leaving-client')?.lastSeenAt;
+  assert.ok(seenAt);
+  hangUp.abort();
+  await assert.rejects(call);
+  for (let i = 0; i < 200 && gateway.isWaitingForWork(`session:${sessionId}`); i += 1) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(gateway.isWaitingForWork(`session:${sessionId}`), false, 'the wait ended with the call, not 60 seconds later');
+  // Before the fix the wait went on, and a new request marked the gone client as just seen.
+  const answer = ask();
+  assert.equal(gateway.gatewayClients().find((c) => c.name === 'leaving-client')?.lastSeenAt, seenAt);
+  const [request] = gateway.listBridgeRequests();
+  gateway.answerBridgeRequest(request?.id ?? '', { agentId: 'text' });
+  await answer;
 });
 
 test('MCP: refused without the token, from another site, or under another host name', async () => {

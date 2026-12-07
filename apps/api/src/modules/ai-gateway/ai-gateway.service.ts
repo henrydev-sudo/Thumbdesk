@@ -88,6 +88,11 @@ function isListening(c: Client): boolean {
   return c.waiting > 0 || Date.now() - c.lastSeenAt < LISTENING_MS;
 }
 
+/** Whether this client has a wait for work open right now (wait_for_model_request). */
+export function isWaitingForWork(clientId: string): boolean {
+  return (clients.get(clientId)?.waiting ?? 0) > 0;
+}
+
 /** Whether a session a person opened is waiting for work right now. */
 export function hasListeningSession(): boolean {
   return [...clients.values()].some((c) => c.kind === 'session' && isListening(c));
@@ -101,36 +106,52 @@ export function listBridgeRequests(holder?: string): BridgeRequestSummary[] {
     .map(summary);
 }
 
-/** Resolves with the open requests as soon as there is one, or with none when the time is up. */
-export function waitForBridgeRequests(holder: string, timeoutMs: number): Promise<BridgeRequestSummary[]> {
+/**
+ * Resolves with the open requests as soon as there is one, or with none when the time is up.
+ * `gone` fires when the caller hung up (docs/08 #20): its wait then ends at once and no longer
+ * counts as a session listening. Otherwise a client that left kept "listening" until its wait
+ * timed out, the worker gave it a head start it never used, and the app bar showed
+ * "AI starting" with nobody there.
+ */
+export function waitForBridgeRequests(holder: string, timeoutMs: number, gone?: AbortSignal): Promise<BridgeRequestSummary[]> {
   const now = listBridgeRequests(holder);
-  if (now.length > 0) return Promise.resolve(now);
+  if (now.length > 0 || gone?.aborted) return Promise.resolve(now);
   const client = clients.get(holder);
   if (client) client.waiting += 1;
   return new Promise((resolve) => {
-    const done = () => {
+    const finish = (isCallerThere: boolean) => {
       clearTimeout(timer);
       events.off('request', onRequest);
+      gone?.removeEventListener('abort', onGone);
       if (client) {
         client.waiting -= 1;
-        client.lastSeenAt = Date.now();
+        if (isCallerThere) client.lastSeenAt = Date.now();
       }
-      resolve(listBridgeRequests(holder));
+      resolve(isCallerThere ? listBridgeRequests(holder) : []);
     };
     const onRequest = () => {
-      if (listBridgeRequests(holder).length > 0) done();
+      if (listBridgeRequests(holder).length > 0) finish(true);
     };
-    const timer = setTimeout(done, timeoutMs);
+    const onGone = () => finish(false);
+    const timer = setTimeout(() => finish(true), timeoutMs);
     events.on('request', onRequest);
+    gone?.addEventListener('abort', onGone, { once: true });
   });
 }
 
-/** Reading a request takes it: other clients stop seeing it until it is answered or the lease ends. */
+/**
+ * Reading a request takes it: other clients stop seeing it until it is answered or the lease
+ * ends. Reading it again renews the lease but never shortens it (the worker's lease covers its
+ * whole run, see leaseForWorker).
+ */
 export function getBridgeRequest(id: string, holder?: string): BridgeRequestDetail {
   const p = pending.get(id);
   if (!p) throw notFound('Model request');
   if (isLeasedToOther(p, holder)) throw new AppError('CONFLICT', 'Another AI client is already answering this request.');
-  if (holder) p.lease = { holder, until: Date.now() + LEASE_MS };
+  if (holder) {
+    const until = Date.now() + LEASE_MS;
+    p.lease = { holder, until: p.lease?.holder === holder ? Math.max(p.lease.until, until) : until };
+  }
   return {
     ...summary(p),
     system: p.request.system,
@@ -174,14 +195,20 @@ export function cancelBridgeRequests(target: { projectId: string; runId?: string
 
 export type WorkerJob = { id: string; purpose: string; effort: string };
 
-/** The oldest request nobody holds, leased to the worker. Null when there is none. */
-export function leaseForWorker(options: { waitedAtLeastMs: number }): WorkerJob | null {
+/**
+ * The oldest request nobody holds, leased to the worker. Null when there is none. The lease
+ * lasts as long as the run may (`holdMs`, never less than a client's lease): a run is stopped
+ * after AI_WORKER_TIMEOUT_MS (5 minutes), longer than a client's 3-minute lease. With the
+ * shorter lease, a slow answer (the coach after an export) read as "waiting" in the app bar
+ * while the worker was still on it, and a second run could take the same request.
+ */
+export function leaseForWorker(options: { waitedAtLeastMs: number; holdMs?: number }): WorkerJob | null {
   const now = Date.now();
   const free = [...pending.values()]
     .filter((p) => !(p.lease && p.lease.until > now) && now - p.createdAt.getTime() >= options.waitedAtLeastMs)
     .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())[0];
   if (!free) return null;
-  free.lease = { holder: WORKER_CLIENT_ID, until: now + LEASE_MS };
+  free.lease = { holder: WORKER_CLIENT_ID, until: now + Math.max(LEASE_MS, options.holdMs ?? 0) };
   return { id: free.id, purpose: free.request.purpose, effort: free.request.effort ?? 'medium' };
 }
 

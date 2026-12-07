@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { AgentId } from '../constants.js';
+import { isFaceEdit, photoEditOf } from '../lib/photo-edits.js';
 
 /**
  * Credits (docs/09 section 4). 1 credit = 1 USD, kept as whole millicredits (1 credit = 1,000 mc)
@@ -7,8 +8,11 @@ import type { AgentId } from '../constants.js';
  */
 export const MC_PER_CREDIT = 1000;
 
-/** What a price is for: an AI agent's run, or a topic analysis on the Standards page. */
-export const PRICE_KEYS = ['brief', 'cutout', 'research', 'idea', 'layout', 'text', 'retouch', 'color', 'critic', 'image', 'coach', 'standard_analysis'] as const;
+/**
+ * What a price is for: an AI agent's run, a topic analysis on the Standards page, or an AI edit
+ * of a photo by the Image agent (photo_edit: expand, remove, sharpen; face_edit: expression, light).
+ */
+export const PRICE_KEYS = ['brief', 'cutout', 'research', 'idea', 'layout', 'text', 'retouch', 'color', 'critic', 'image', 'coach', 'standard_analysis', 'photo_edit', 'face_edit'] as const;
 export type PriceKey = (typeof PRICE_KEYS)[number];
 export const priceKeySchema = z.enum(PRICE_KEYS);
 
@@ -26,6 +30,8 @@ export const DEFAULT_PRICES_MC: Record<PriceKey, number> = {
   image: 50,
   coach: 10,
   standard_analysis: 30,
+  photo_edit: 60,
+  face_edit: 80,
 };
 
 export const PRICE_LABELS: Record<PriceKey, string> = {
@@ -41,11 +47,20 @@ export const PRICE_LABELS: Record<PriceKey, string> = {
   image: 'Draw a new picture',
   coach: 'Coach',
   standard_analysis: 'Topic analysis',
+  photo_edit: 'AI photo edit (expand, remove, sharpen)',
+  face_edit: 'AI face edit (expression, light)',
 };
 
 /** The price of an agent's run; agents that work in code (export, copyright, test) are free. */
 export function priceKeyOf(agentId: AgentId): PriceKey | null {
   return (PRICE_KEYS as readonly string[]).includes(agentId) ? (agentId as PriceKey) : null;
+}
+
+/** The price of one run: an Image agent run with a photo edit in its input is priced as that edit. */
+export function priceKeyOfRun(agentId: AgentId, input?: unknown): PriceKey | null {
+  const edit = agentId === 'image' ? photoEditOf(input) : null;
+  if (edit) return isFaceEdit(edit.kind) ? 'face_edit' : 'photo_edit';
+  return priceKeyOf(agentId);
 }
 
 /** "0.02", "12.80", "0.005": two decimals, three when a millicredit would be lost. */

@@ -758,6 +758,12 @@ export const agentStateSchema = z.object({
   /** Latest run per agent. */
   latest: z.array(agentRunSchema),
   activeTeamRun: teamRunSchema.nullable(),
+  /**
+   * Whether AI photo edits (Expand, Remove, Sharpen, face edits) can run now. isSimulated: the
+   * Image agent is simulated and the edits give labelled stand-ins. reason: why the buttons are
+   * off (no fal.ai key), one line in Vietnamese.
+   */
+  photoEdits: z.object({ isAvailable: z.boolean(), isSimulated: z.boolean(), reason: z.string().nullable() }).optional(),
 });
 export type AgentState = z.infer<typeof agentStateSchema>;
 

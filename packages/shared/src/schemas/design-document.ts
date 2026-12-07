@@ -796,10 +796,12 @@ export function stampProvenance(
     const incoming = layer.provenance;
     if (actor.type === 'user') {
       // A checked copy keeps the record of who made the layer it copies: an agent's layer
-      // stays an agent's layer, and the copying is noted as the user's edit.
-      const copyOf = touched.find((op) => op.op === 'addLayer')?.copyOf;
+      // stays an agent's layer, and the copying is noted as the user's edit. The copy is
+      // checked as added, so changes made to it later in the same patch are the user's edits.
+      const added = touched.find((op) => op.op === 'addLayer');
+      const copyOf = added?.op === 'addLayer' ? added.copyOf : undefined;
       const source = copyOf ? before.layers.find((l) => l.id === copyOf) : undefined;
-      if (source && isLayerCopy(layer, source)) return { ...layer, provenance: { ...withEditor(source.provenance, 'user'), copyOf: source.id } };
+      if (source && added?.op === 'addLayer' && isLayerCopy(added.layer, source)) return { ...layer, provenance: { ...withEditor(source.provenance, 'user'), copyOf: source.id } };
       // Client-sent provenance is ignored. Undo/redo restore stored layers and are not stamped.
       return { ...layer, provenance: sourceImageId ? { origin: 'user_photo' as const, sourceImageId } : { origin: 'user' as const } };
     }

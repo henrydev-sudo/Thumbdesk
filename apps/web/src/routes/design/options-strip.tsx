@@ -1,5 +1,5 @@
 import type { DesignDocument, DesignOption } from '@thumbdesk/shared';
-import { Columns3 } from 'lucide-react';
+import { Columns3, Copy } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { Button } from '@/components/ui/button';
 import { DocumentView } from '@/canvas/document-view';
@@ -13,6 +13,7 @@ export function OptionsStrip({
   phoneDocument,
   isDisabled,
   onCompare,
+  moreLikeThis,
 }: {
   options: DesignOption[];
   /** Options made in earlier rounds that are stored but not listed. */
@@ -26,6 +27,8 @@ export function OptionsStrip({
   isDisabled: boolean;
   /** Opens the options large and side by side. */
   onCompare: () => void;
+  /** "More like this": two variants of the open option, as new options. */
+  moreLikeThis: { label: string; isDisabled: boolean; reason: string | null; onRun: () => void };
 }) {
   // More than one round of options: smaller pictures, and the row scrolls sideways when it is full.
   const thumbWidth = options.length > 3 ? 104 : 128;
@@ -40,6 +43,20 @@ export function OptionsStrip({
               Compare {options.length} options large
             </Button>
           )}
+          {selectedId && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-6 px-2 text-xs"
+              onClick={moreLikeThis.onRun}
+              disabled={moreLikeThis.isDisabled}
+              title={moreLikeThis.reason ?? 'Idea agent làm hai biến thể của phương án đang mở (khác chữ, bố cục hoặc màu) và thêm thành phương án mới. Phương án bạn đang làm giữ nguyên.'}
+            >
+              <Copy className="h-3.5 w-3.5" aria-hidden />
+              {moreLikeThis.label}
+            </Button>
+          )}
+          {moreLikeThis.reason && <span className="text-[11px] text-text-3">{moreLikeThis.reason}</span>}
         </div>
         <div className="scrollbar-thin flex gap-3 overflow-x-auto p-0.5" role="radiogroup" aria-label="AI options">
           {options.map((o) => {

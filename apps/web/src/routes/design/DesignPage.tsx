@@ -1,10 +1,11 @@
-import { applyPatch, bendCurvedArrow, clampRegion, curvedArrowHandle, groupPatch, isPixelLayer, leaveGroupPatch, penLine, selectionFor, stepPatch, ungroupPatch, wholeGroupOf, withEmptyGroupsRemoved, provenanceLabel, simplifyPoints, uuidv7, type PenAnchor, type DesignDocument, type DocumentPatch, type ElementKind, type ImageLayer, type LabelPreset, type Layer, type PatchOp, type LayerChanges, type ProjectBundle, type Region, type SourceImage, type Transform } from '@thumbdesk/shared';
+import { applyPatch, OPTION_LABELS, bendCurvedArrow, clampRegion, curvedArrowHandle, groupPatch, isPixelLayer, leaveGroupPatch, penLine, selectionFor, stepPatch, ungroupPatch, wholeGroupOf, withEmptyGroupsRemoved, provenanceLabel, simplifyPoints, uuidv7, type PenAnchor, type DesignDocument, type DocumentPatch, type ElementKind, type ImageLayer, type LabelPreset, type Layer, type PatchOp, type LayerChanges, type ProjectBundle, type Region, type SourceImage, type Transform } from '@thumbdesk/shared';
 import { ArrowRight, Clock, History, Minus, Plus, Redo2, Sparkles, Trash2, Type, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { navigate, screenPath } from '@/lib/router';
 import { layerBox } from '@/canvas/render';
 import { useDocumentAssets } from '@/canvas/use-document-assets';
-import { useAgentState } from '@/data/use-agent-state';
+import { useAgentState, useRunAgent } from '@/data/use-agent-state';
+import { priceSuffix, useCreditSummary } from '@/components/use-credits';
 import { selectedOption, useNameMaps } from '@/data/use-project';
 import { Button } from '@/components/ui/button';
 import { Banner, EmptyState, ErrorState, Skeleton } from '@/components/ui/feedback';
@@ -101,6 +102,8 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
   const agentState = useAgentState(projectId);
   const events = useProjectEvents(projectId);
   const select = useSelectOption(projectId);
+  const runAgent = useRunAgent(projectId);
+  const credits = useCreditSummary().data;
   const names = useNameMaps(bundle);
   const [tool, setTool] = useState<ToolId>('move');
   const [zoomIndex, setZoomIndex] = useState(2);
@@ -159,6 +162,20 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
   const shownDoc = previewDoc ?? (workingDoc && draftShape ? { ...workingDoc, layers: [draftShape, ...workingDoc.layers] } : workingDoc);
   const { assets, error: assetError, retry: retryAssets } = useDocumentAssets(shownDoc);
   const isReadOnly = Boolean(previewDoc) || agentState.isWorking;
+  // More like this: the project keeps at most OPTION_LABELS.length options (A to X).
+  const isOptionsFull = bundle.options.length + bundle.olderOptionCount >= OPTION_LABELS.length;
+  const moreLikeThis = {
+    label: `More like this${priceSuffix(credits, ['idea'])}`,
+    isDisabled: !optionId || isOptionsFull || agentState.isWorking || runAgent.isPending || Boolean(pending) || editor.pendingCount > 0,
+    reason: isOptionsFull
+      ? `Dự án đã có ${OPTION_LABELS.length} phương án, là mức tối đa nên không thêm biến thể được.`
+      : pending
+        ? 'Giữ hoặc bỏ đề xuất trước'
+        : runAgent.error
+          ? errorMessage(runAgent.error)
+          : null,
+    onRun: () => optionId && runAgent.mutate({ agentId: 'idea', optionId, input: { mode: 'variants' } }),
+  };
   const selectedLayers = useMemo(() => (doc ? doc.layers.filter((l) => selectedIds.includes(l.id)) : []), [doc, selectedIds]);
   /** The one selected layer; undefined when none or several are selected. */
   const selected = selectedLayers.length === 1 ? selectedLayers[0] : undefined;
@@ -1088,6 +1105,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
               phoneDocument={previewDoc ?? workingDoc}
               isDisabled={select.isPending || agentState.isWorking || editor.pendingCount > 0}
               onCompare={() => setIsComparing(true)}
+              moreLikeThis={moreLikeThis}
             />
           )}
           {workingDoc && isComparing && (

@@ -35,6 +35,11 @@ export const SYSTEM_PROMPTS = {
   },
   'idea.create': { agentId: 'idea', label: 'Plan three options', text: `${SYSTEM_BASE}\nYou are the idea agent. You plan three clearly different thumbnail options; the app lays them out.` },
   'idea.direction': { agentId: 'idea', label: 'Propose another direction', text: `${SYSTEM_BASE}\nYou are the idea agent. You propose one different direction for the open option, to compare with.` },
+  'idea.variants': {
+    agentId: 'idea',
+    label: 'More like this',
+    text: `${SYSTEM_BASE}\nYou are the idea agent. The user likes the open option and wants close variants of it to compare: each variant keeps the option and changes one thing.`,
+  },
   'idea.learn': {
     agentId: 'idea',
     label: 'Read an idea reference',

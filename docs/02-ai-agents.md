@@ -28,6 +28,15 @@ layer khoá hoặc id lạ bị bỏ qua; từ khoá không có trong chữ khô
 bỏ; số ngoài khoảng bị kẹp lại; làm mờ nền chỉ thêm khi biết ảnh nào là ảnh nền; chỉ kẹp khi
 ngay dưới là layer ảnh, chữ hoặc hình. Người dùng vẫn giữ hoặc bỏ cả đề xuất.
 
+More like this (12/2026, `docs/12` #10): chạy `idea` với `optionId` và `input: { mode: 'variants' }`.
+Mô hình trả `variants`, mỗi mục có `change` (`words`, `layout` hoặc `colour`), `text`, `fill`,
+`strokeColor` (null khi không đổi) và `why`. Máy chủ giữ tối đa 2 mục, mỗi loại một mục; chữ
+dài quá số từ thì nhờ viết ngắn lại; `layout` là máy chủ lật bố cục trái phải, không hỏi mô
+hình. Trả lời chỉ đổi ít hơn mức cần thì thêm một bản lật bố cục. Mỗi biến thể là một phương án
+mới (nhãn kế tiếp, một dòng `options_created`); layer bị đổi giữ nguồn gốc và ghi thêm
+`editedBy: idea`. Không có đề xuất Keep / Discard, vì phương án đang mở không đổi. Hết nhãn thì
+lần chạy thất bại trước khi hỏi mô hình và hoàn lại credit. Giá: `idea`.
+
 Hai trường trả lời mới (07/12/2026):
 
 - Color agent, mỗi layer chỉnh màu: `curves` gồm `rgb`, `red`, `green`, `blue`, mỗi cái là danh sách

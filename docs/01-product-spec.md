@@ -455,6 +455,11 @@ Bố cục từ trái sang phải:
 - **Vùng làm việc (nền xám #222222):** canvas 1280 × 720, thu nhỏ vừa khung. Layer đang
   chọn có khung và 4 tay nắm (layer hình có 8 tay nắm để đổi riêng chiều rộng, chiều cao). Bên dưới là dải "AI options" gồm ba phương án A, B, C để
   chuyển qua lại, và một ô xem trước cỡ điện thoại cập nhật trực tiếp.
+  - **More like this · <giá> (thêm 12/2026, `docs/12` #10):** nút ở đầu dải. Idea agent làm hai
+    biến thể của phương án đang mở, mỗi biến thể đổi một thứ khác nhau (chữ, bố cục lật trái
+    phải, hoặc màu chữ), và thêm thành phương án mới với nhãn kế tiếp. Phương án bạn đang làm
+    giữ nguyên và vẫn được chọn. Giá là giá Idea agent. Dự án đã đủ 24 phương án (A đến X) thì
+    nút tắt và ghi lý do; còn một nhãn thì chỉ thêm một biến thể.
 - **Cột Layers (300 px; 264 px khi cửa sổ hẹp hơn 1440 px):** danh sách layer, layer trên cùng ở đầu. Mỗi dòng có ảnh thu nhỏ
   của riêng layer đó (vẽ bằng cùng bộ vẽ với canvas, nền ô cờ là chỗ trong suốt, góc ảnh có
   biểu tượng loại layer), nút mắt để ẩn hiện, nút khoá, tên và nguồn gốc (You, AI cut-out,

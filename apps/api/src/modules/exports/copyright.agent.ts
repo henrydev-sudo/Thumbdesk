@@ -22,6 +22,7 @@ import { listUsers } from '../projects/projects.service.js';
 import { findLatestEvaluationForVersion, isSimulatedEvaluation } from '../evaluations/evaluations.queries.js';
 import { findOption } from '../design/design.queries.js';
 import { findExport, updateExport } from './exports.queries.js';
+import { artworkNotices } from './artwork-notices.js';
 import { renderPdf } from './pdf.js';
 
 const fmt = (d: Date) => d.toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
@@ -181,6 +182,7 @@ export const copyrightAgent = defineAgent({
         if (aiPictures > 0) {
           w.paragraph(`Thumbnail có ${aiPictures} ảnh do Image agent vẽ bằng mô hình tạo ảnh AI theo mô tả của người, được người duyệt. Các ảnh này không phải ảnh gốc do người tải lên; layer của chúng ghi "AI picture" và tên Image agent.`);
         }
+        for (const notice of artworkNotices(approvedDocument)) w.paragraph(notice);
         w.paragraph('Mỗi layer trong design.psd ghi nguồn gốc trong tên layer: ảnh gốc của người dùng, phần người làm, hoặc phần AI làm kèm người duyệt. Phần AI làm không bị ghi thành người làm.');
         w.heading('AI agents đã tham gia');
         w.paragraph(agentsUsed.map((a) => AGENT_META[a].label).join(', ') || '—');

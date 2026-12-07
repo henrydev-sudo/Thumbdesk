@@ -84,7 +84,7 @@ function AddLesson({ projectId, scopes }: { projectId: string; scopes: Array<{ s
 /**
  * The coach's proposals, waiting for the user. Each one can be kept or discarded on its own, or
  * several at once: the ones ticked, or all of them. Either way the API logs one decision per
- * lesson.
+ * lesson. Cards are neutral with an accent marker, so they never read as primary buttons.
  */
 function WaitingLessons({ projectId, proposed, emptyText }: { projectId: string; proposed: Lesson[]; emptyText: string }) {
   const decide = useDecideLesson(projectId);
@@ -157,7 +157,7 @@ function WaitingLessons({ projectId, proposed, emptyText }: { projectId: string;
           {proposed.map((l) => {
             const isTicked = ticked.has(l.id);
             return (
-              <li key={l.id} className={cn('flex gap-2.5 rounded border border-accent/40 bg-accent-soft/40 p-2.5', isTicked && 'border-accent')}>
+              <li key={l.id} className={cn('flex gap-2.5 rounded border border-l-2 p-2.5', isTicked ? 'border-border-strong bg-surface-2' : 'border-border bg-surface-2/40', 'border-l-accent')}>
                 <input type="checkbox" className="mt-1 h-4 w-4 shrink-0 accent-[#E040C8]" aria-label={`Select lesson: ${l.text}`} checked={isTicked} disabled={isPending} onChange={() => toggle(l.id)} />
                 <div className="min-w-0 flex-1">
                   <p className="text-sm">{l.text}</p>

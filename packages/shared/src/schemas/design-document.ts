@@ -187,7 +187,9 @@ export type Clone = z.infer<typeof cloneSchema>;
 
 /** Most effects one layer may carry. */
 export const MAX_EFFECTS_PER_LAYER = 8;
-export const EFFECT_KINDS = ['stroke', 'shadow', 'glow', 'rimLight', 'light'] as const;
+export const EFFECT_KINDS = ['stroke', 'shadow', 'glow', 'rimLight', 'light', 'extrude'] as const;
+/** Deepest 3D depth, in design units. */
+export const MAX_EXTRUDE_DEPTH = 80;
 export type EffectKind = (typeof EFFECT_KINDS)[number];
 
 const effectBase = { id: z.string().min(1).max(60), isVisible: z.boolean() };
@@ -215,6 +217,20 @@ export const layerEffectSchema = z.discriminatedUnion('kind', [
     contrast: z.number().min(-100).max(100),
     saturation: z.number().min(-100).max(100),
     hue: z.number().min(-180).max(180),
+  }),
+  /**
+   * 3D block letters (docs/12 #8): the layer's shape stacked towards `angle` (90 is straight
+   * down) for `depth` units, under the layer, shading from `color` next to the letters to
+   * `farColor` at the far end when set.
+   */
+  z.object({
+    ...effectBase,
+    kind: z.literal('extrude'),
+    color: hexColor,
+    farColor: hexColor.optional(),
+    angle: z.number().min(-180).max(180),
+    depth: z.number().min(1).max(MAX_EXTRUDE_DEPTH),
+    opacity: strength,
   }),
 ]);
 export type LayerEffect = z.infer<typeof layerEffectSchema>;

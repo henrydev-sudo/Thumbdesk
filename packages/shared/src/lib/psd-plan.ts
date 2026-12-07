@@ -2,6 +2,7 @@ import type { OptionLabel, PsdOptions, SourceImage } from '../schemas/api.js';
 import { ADJUSTMENT_EXTRA_KEYS, type AdjustmentLayer, type DesignDocument, type Layer, type LayerEffect, type Provenance, type TextLayer } from '../schemas/design-document.js';
 import { BLEND_LABELS, blendModeOf, fadesOf, isClippedLayer } from './compositing.js';
 import { hasCurves } from './curves.js';
+import { fontLabel, isOrgFontRef, type OrgFontInfo } from './fonts.js';
 import { hasWordSizes } from './text-styles.js';
 import { provenanceLabel, provenanceTone, type ProvenanceContext, type ProvenanceTone } from './provenance.js';
 
@@ -20,6 +21,8 @@ export type PsdPlanEntry = {
     | { type: 'adjustment'; layerId: string; adjustment: 'brightness/contrast' | 'hue/saturation' | 'curves' }
     /** An adjustment Photoshop has no matching layer for (docs/11): the picture under it with it applied, as pixels. */
     | { type: 'bakedAdjustment'; layerId: string }
+    /** A layer's 3D depth effect (docs/12 #8), baked into pixels just under the layer. */
+    | { type: 'extrudeBaked'; layerId: string; effectId: string }
     /** A layer's own "Light and colour" effect: an adjustment clipped to the layer below it. */
     | { type: 'clippedAdjustment'; layerId: string; effectId: string; adjustment: 'brightness/contrast' | 'hue/saturation' }
     | { type: 'option'; label: OptionLabel }
@@ -39,6 +42,8 @@ export type PsdPlanInput = {
   viewerUserId: string;
   /** Name of the user who rejected the other options (the one who picked this one). */
   decidedByName: string;
+  /** The organisation's uploaded fonts, to name them in the list (docs/12 #3). */
+  orgFonts?: readonly Pick<OrgFontInfo, 'ref' | 'family'>[];
 };
 
 function baseName(fileName: string): string {
@@ -46,7 +51,7 @@ function baseName(fileName: string): string {
 }
 
 /** Vietnamese names of the effects Photoshop draws itself as Layer Style. */
-const STYLE_NAMES: Record<Exclude<LayerEffect['kind'], 'light'>, string> = { stroke: 'viền', shadow: 'đổ bóng', glow: 'phát sáng ngoài', rimLight: 'sáng viền trong' };
+const STYLE_NAMES: Record<Exclude<LayerEffect['kind'], 'light' | 'extrude'>, string> = { stroke: 'viền', shadow: 'đổ bóng', glow: 'phát sáng ngoài', rimLight: 'sáng viền trong' };
 
 /** Whether an adjustment uses what only ThumbDesk has: the tone and colour extras, blur, sharpen or vignette. */
 export function hasAdjustmentExtras(layer: AdjustmentLayer): boolean {
@@ -81,9 +86,28 @@ function entryFor(layer: Layer, input: PsdPlanInput): PsdPlanEntry[] {
   const effects = 'effects' in layer ? (layer.effects ?? []) : [];
   const main = entries[0];
   if (effects.length === 0 || !main) return entries;
-  const styles = [...new Set(effects.flatMap((e) => (e.kind === 'light' ? [] : [STYLE_NAMES[e.kind]])))];
+  const styles = [...new Set(effects.flatMap((e) => (e.kind === 'light' || e.kind === 'extrude' ? [] : [STYLE_NAMES[e.kind]])))];
   if (styles.length > 0) main.note += ` · Layer Style: ${styles.join(', ')}, tắt bật được`;
   const psdLabel = provenanceLabel(layer.provenance, { ...input.names });
+  // Photoshop has no 3D depth style: each is a picture of its own just under the layer, the last in the list on top.
+  const depths: PsdPlanEntry[] = effects.flatMap((e) =>
+    e.kind !== 'extrude'
+      ? []
+      : [
+          {
+            byLabel: main.byLabel,
+            tone: main.tone,
+            isHidden: main.isHidden || !e.isVisible,
+            children: [],
+            key: `${layer.id}:${e.id}:depth`,
+            psdName: `${layer.name} · 3D depth [${psdLabel}]`,
+            title: `${layer.name} · 3D depth`,
+            note: 'Chiều sâu 3D đã chuyển thành ảnh, nằm ngay dưới layer, tắt bật được',
+            render: { type: 'extrudeBaked' as const, layerId: layer.id, effectId: e.id },
+          },
+        ],
+  );
+  depths.reverse();
   const lights: PsdPlanEntry[] = [];
   // The first light in the list acts first, so it sits lowest in the clipped stack.
   for (const e of effects) {
@@ -114,7 +138,7 @@ function entryFor(layer: Layer, input: PsdPlanInput): PsdPlanEntry[] {
     }
     lights.unshift(...stack);
   }
-  return [...lights, ...entries];
+  return [...lights, ...entries, ...depths];
 }
 
 function entryForLayer(layer: Layer, input: PsdPlanInput): PsdPlanEntry[] {
@@ -191,7 +215,7 @@ function entryForLayer(layer: Layer, input: PsdPlanInput): PsdPlanEntry[] {
         psdName: `${layer.name} [${psdLabel}]`,
         title: layer.name,
         note: editable
-          ? `Layer chữ còn sửa được · font ${layer.fontFamily}${layer.strokeWidth ? ', viền' : ''}${layer.shadow ? ', bóng' : ''}${colours}${gradient}${layer.cuts?.length ? ' · phần xoá tay thành mask riêng' : ''}`
+          ? `Layer chữ còn sửa được · font ${fontLabel(layer.fontFamily, input.orgFonts)}${isOrgFontRef(layer.fontFamily) ? ' (font tải lên, cần cài trong Photoshop)' : ''}${layer.strokeWidth ? ', viền' : ''}${layer.shadow ? ', bóng' : ''}${colours}${gradient}${layer.cuts?.length ? ' · phần xoá tay thành mask riêng' : ''}`
           : `Chữ đã chuyển thành ảnh, không sửa được${reason && input.psdOptions.keepTextEditable ? ` vì ${reason}` : ''}${layer.cuts?.length ? ' · phần xoá tay đã áp vào ảnh' : ''}`,
         render: { type: 'layer', layerId: layer.id, asText: editable, separateMask: false },
       },

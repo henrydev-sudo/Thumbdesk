@@ -343,6 +343,19 @@ Bố cục từ trái sang phải:
     Brightness, Contrast, Saturation, Hue ở cột Layers. Layer này nằm trên cùng nên đổi mọi
     thứ đang thấy trong vùng; kéo nó xuống dưới một layer để layer đó không bị đổi. Khi đang
     chọn một layer chỉnh vùng, "Move adjustment here" dời nó sang vùng vừa khoanh.
+    - **Magnify this area (thêm 12/2026, `docs/12` #9):** chọn layer ảnh ở cột Layers, khoanh
+      vùng trên ảnh đó rồi bấm nút. Phần mềm thêm một nhóm "Magnify · <ảnh>" gồm: vòng tròn
+      có viền (White ring hoặc Red ring, chọn ở ô bên cạnh) và bóng mềm, đặt bên phía còn
+      trống; bản sao của ảnh to gấp đôi, kẹp trong vòng tròn; vòng mảnh quanh vùng đã khoanh;
+      mũi tên từ vùng tới vòng tròn. Ảnh gốc không đổi; bản sao giữ nguồn gốc của ảnh. Đều là
+      layer thường, sửa được, PSD giữ đủ layer.
+    - **Before / after split (thêm 12/2026):** hai ảnh đặt cạnh nhau, mỗi ảnh phủ kín một nửa
+      khung và kẹp trong nửa đó, vạch trắng ở giữa, nhãn ở góc dưới mỗi nửa. Dùng hai ảnh đang
+      chọn ở cột Layers (giữ Shift); không chọn thì dùng hai ảnh thêm sau cùng, ảnh cũ hơn bên
+      trái. Nhãn là "Trước / Sau" khi tên hay mô tả video có dấu tiếng Việt, không thì
+      "Before / After"; viết hoa nếu nhận diện kênh chọn chữ in hoa. Cả cụm thành nhóm
+      "Before / after", nằm ở chỗ của ảnh cao hơn trong hai ảnh, nên chữ phía trên vẫn ở trên.
+      Ảnh đang khoá thì phần mềm báo để bạn mở khoá trước.
   - **Shape:** chọn Arrow, Frame, Circle hoặc Box và một màu, rồi kéo trên ảnh để vẽ. Mũi tên
     chạy từ điểm bắt đầu kéo tới điểm thả. Giữ Shift để vẽ hình vuông, tròn đều, hoặc mũi
     tên theo bước 45°. Hình là một layer của người dùng: di chuyển, xoay, kéo tay nắm để đổi

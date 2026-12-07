@@ -1,4 +1,4 @@
-import { applyPatch, bendCurvedArrow, clampRegion, curvedArrowHandle, groupPatch, isPixelLayer, leaveGroupPatch, penLine, selectionFor, stepPatch, ungroupPatch, wholeGroupOf, withEmptyGroupsRemoved, provenanceLabel, simplifyPoints, uuidv7, type PenAnchor, type DesignDocument, type DocumentPatch, type ElementKind, type LabelPreset, type Layer, type PatchOp, type LayerChanges, type ProjectBundle, type Region, type SourceImage, type Transform } from '@thumbdesk/shared';
+import { applyPatch, bendCurvedArrow, clampRegion, curvedArrowHandle, groupPatch, isPixelLayer, leaveGroupPatch, penLine, selectionFor, stepPatch, ungroupPatch, wholeGroupOf, withEmptyGroupsRemoved, provenanceLabel, simplifyPoints, uuidv7, type PenAnchor, type DesignDocument, type DocumentPatch, type ElementKind, type ImageLayer, type LabelPreset, type Layer, type PatchOp, type LayerChanges, type ProjectBundle, type Region, type SourceImage, type Transform } from '@thumbdesk/shared';
 import { ArrowRight, Clock, History, Minus, Plus, Redo2, Sparkles, Trash2, Type, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { navigate, screenPath } from '@/lib/router';
@@ -26,6 +26,7 @@ import { pendingProposal } from '@/data/pending-proposal';
 import { PhotoPicker } from './photo-picker';
 import { ElementsPicker } from './elements-picker';
 import { buildElementLayer, labelPatch } from './element-layers';
+import { magnifyPatch, splitLabels, splitPatch, type RingColor } from './photo-actions';
 import { useOpenPsd } from './use-open-psd';
 import { PropertiesPanel } from './properties-panel';
 import { SaveAsTemplate } from './save-as-template';
@@ -115,6 +116,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
   const [shapeColor, setShapeColor] = useState(DEFAULT_SHAPE_COLOR);
   const [isHandDrawn, setIsHandDrawn] = useState(false);
   const [isElementsOpen, setIsElementsOpen] = useState(false);
+  const [ringColor, setRingColor] = useState<RingColor>('white');
   const [pickedColor, setPickedColor] = useState<string | null>(null);
   const [hoverColor, setHoverColor] = useState<string | null>(null);
   const [brushSize, setBrushSize] = useState(24);
@@ -390,6 +392,46 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
     const label = SHAPE_VARIANTS.find((v) => v.id === shapeVariant)?.label.toLowerCase() ?? 'shape';
     edit([{ op: 'addLayer', layer, index: 0 }], `Drew ${label === 'arrow' ? 'an' : 'a'} ${isHandDrawn && shapeVariant === 'curved' ? 'hand-drawn ' : ''}${label}`);
     setSelectedId(layer.id);
+    setTool('move');
+  };
+
+  /** Magnify this area (docs/12 #9): the selected photo again, twice as big, in a circle beside the area. */
+  const magnifyArea = () => {
+    if (!doc || !area) return;
+    if (selected?.kind !== 'image') {
+      setNotice('Bạn chọn layer ảnh cần phóng to ở cột Layers, rồi khoanh vùng trên ảnh đó.');
+      return;
+    }
+    const { patch, ids } = magnifyPatch(doc, selected, area, ringColor);
+    edit(patch, `Magnified a ${area.width} × ${area.height} area of ${selected.name}`);
+    setSelectedIds(ids);
+    setTool('move');
+  };
+
+  /** Before / after split (docs/12 #9): the two selected photos, else the two added last. */
+  const splitPhotos = () => {
+    if (!doc) return;
+    const chosen = selectedLayers.filter((l): l is ImageLayer => l.kind === 'image');
+    // Layer ids are time-ordered, so the largest ids are the photos added last.
+    const latest = doc.layers.filter((l): l is ImageLayer => l.kind === 'image' && l.isVisible).sort((a, b) => (a.id < b.id ? 1 : -1));
+    const pair = chosen.length === 2 ? chosen : latest.slice(0, 2);
+    const [first, second] = [...pair].sort((a, b) => (a.id < b.id ? -1 : 1));
+    if (!first || !second) {
+      setNotice('Before / after cần hai layer ảnh. Bạn thêm ảnh bằng Add image rồi thử lại.');
+      return;
+    }
+    if (pair.some((l) => l.isLocked)) {
+      setNotice('Một trong hai ảnh đang khoá. Bạn mở khoá ở cột Layers rồi thử lại.');
+      return;
+    }
+    if (pair.some((l) => !assets?.get(l.fileId))) {
+      setNotice('Ảnh chưa tải xong. Bạn đợi một chút rồi thử lại.');
+      return;
+    }
+    const labels = splitLabels(`${bundle.project.videoTitle} ${bundle.project.description}`, bundle.channel.identity?.textCase ?? 'upper');
+    const { patch, ids } = splitPatch(doc, first, second, labels, (l) => layerBox(l, assets ?? new Map()));
+    edit(patch, `Made a before / after split of ${first.name} and ${second.name}`);
+    setSelectedIds(ids);
     setTool('move');
   };
 
@@ -750,6 +792,17 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
                 Move adjustment here
               </Button>
             )}
+            <span className="mx-1 h-4 w-px bg-border" aria-hidden />
+            <Button size="sm" variant="outline" onClick={magnifyArea} disabled={!area} title="Chọn layer ảnh rồi khoanh vùng: phần đó hiện to gấp đôi trong một vòng tròn bên cạnh, có mũi tên chỉ vào.">
+              Magnify this area
+            </Button>
+            <select aria-label="Magnifier ring color" className="h-7 rounded border border-border-strong bg-surface-2 px-1.5 text-xs" value={ringColor} onChange={(e) => setRingColor(e.target.value === 'red' ? 'red' : 'white')}>
+              <option value="white">White ring</option>
+              <option value="red">Red ring</option>
+            </select>
+            <Button size="sm" variant="outline" onClick={splitPhotos} title="Hai ảnh đặt cạnh nhau, có vạch chia và nhãn Trước / Sau. Chọn hai ảnh ở cột Layers (giữ Shift); không chọn thì dùng hai ảnh thêm sau cùng.">
+              Before / after split
+            </Button>
             <Button size="sm" variant="ghost" onClick={() => setArea(null)} disabled={!area}>
               Clear
             </Button>

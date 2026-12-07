@@ -636,13 +636,17 @@ export async function getTeamRun(teamRunId: string): Promise<TeamRun> {
 
 export async function getAgentState(projectId: string): Promise<AgentState> {
   await requireProject(db, projectId);
+  // Read before the runs, not after: the brief run can finish, the next run be inserted and the
+  // entry be removed while the query is on its way. The rows would then predate the next run
+  // and the entry be gone, and the project would read idle between the brief and that run.
+  const waitingAfterBrief = waitingForBrief.get(projectId);
   const [runs, team] = await Promise.all([findRecentRuns(db, projectId), findLatestTeamRun(db, projectId)]);
   const latest = new Map<AgentId, AgentRunRow>();
   for (const run of runs) if (!latest.has(run.agentId)) latest.set(run.agentId, run);
   const running = runs.find((r) => r.status === 'running');
   const isActiveTeam = team && (team.status === 'running' || (team.status === 'done' && team.proposal?.patch && !team.decision) || team.status === 'failed');
   return {
-    runningAgentId: running?.agentId ?? waitingForBrief.get(projectId) ?? null,
+    runningAgentId: running?.agentId ?? waitingAfterBrief ?? null,
     latest: [...latest.values()].map(toRunDto),
     activeTeamRun: isActiveTeam && team ? toTeamDto(team) : null,
   };

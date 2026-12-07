@@ -37,13 +37,16 @@ async function call<T = Record<string, unknown>>(method: 'GET' | 'POST' | 'PATCH
   return { status: res.statusCode, json: (res.body ? JSON.parse(res.body) : {}) as Json<T> };
 }
 
-/** Waits until nothing runs, and records every agent seen running on the way. */
-async function waitIdle(pid: string, seen: string[] = []): Promise<string[]> {
+/**
+ * Waits until nothing runs. Returns every agent seen running on the way, and the first agent
+ * state that read idle: what the runs looked like at that very moment.
+ */
+async function waitIdle(pid: string, seen: string[] = []): Promise<{ seen: string[]; idle: AgentState }> {
   for (let i = 0; i < 500; i += 1) {
     const { json } = await call<AgentState>('GET', `/projects/${pid}/agent-state`);
     const running = json.data.runningAgentId;
     if (running && seen.at(-1) !== running) seen.push(running);
-    if (!running && json.data.activeTeamRun?.status !== 'running') return seen;
+    if (!running && json.data.activeTeamRun?.status !== 'running') return { seen, idle: json.data };
     await new Promise((r) => setTimeout(r, 5));
   }
   throw new Error('agents did not finish');
@@ -95,8 +98,12 @@ test('a changed request makes the brief out of date, and a score writes it again
   assert.equal(started.json.data.agentId, 'brief', 'the brief is written again before the critic reads it');
   // Another agent cannot start between the brief and the score.
   assert.equal((await call('POST', `/projects/${project.id}/agent-runs`, { agentId: 'color' })).status, 409);
-  const seen = await waitIdle(project.id, ['brief']);
-  assert.deepEqual(seen, ['brief', 'critic'], 'the agent state never reads idle between the brief and the score');
+  const { seen, idle } = await waitIdle(project.id, ['brief']);
+  // The first reading that says idle must already hold the finished score. Polling alone cannot
+  // show this: the fake critic can start and finish between two readings, so whether it is
+  // "seen" running depends on timing. The idle reading itself does not.
+  assert.equal(idle.latest.find((r) => r.agentId === 'critic')?.status, 'done', 'the agent state never reads idle between the brief and the score');
+  assert.deepEqual(seen, ['brief', 'critic'].slice(0, seen.length), 'only the brief, then the critic, ever run');
 
   const after = await projectOf(project.id);
   assert.equal(after.briefState, 'current');

@@ -3,10 +3,11 @@ import { db, type DbOrTx } from '../../db/client.js';
 import { storage } from '../../deps.js';
 import { AppError, notFound } from '../../lib/app-error.js';
 import { AgentFailure } from '../agents/agent-types.js';
-import { resolveAgent } from '../agents/registry.js';
+import { resolveAgent, usesOwnKeys } from '../agents/registry.js';
 import { runScope } from '../agents/run-scope.js';
 import { analyzeStandardThumbnails, type AnalysisPicture } from '../agents/research/analyze-standard.js';
-import { holdFor, settle } from '../credits/credits.service.js';
+import { holdFor, recordAnalysisCost, settle } from '../credits/credits.service.js';
+import { takeRunUsage } from '../agents/usage-meter.js';
 import { readFileBytes } from '../files/files.service.js';
 import {
   countTemplates,
@@ -104,6 +105,11 @@ export async function startAnalysis(standardId: string, userId: string): Promise
   return toDto(db, row);
 }
 
+/** The usage meter's key for an analysis: apart from agent run ids. */
+function usageKey(analysisId: string): string {
+  return `analysis:${analysisId}`;
+}
+
 async function runAnalysis(analysisId: string): Promise<void> {
   try {
     const row = await findAnalysis(db, analysisId);
@@ -130,7 +136,8 @@ async function runAnalysis(analysisId: string): Promise<void> {
     }
     if (pictures.length === 0) throw new AgentFailure('Các thumbnail chuẩn đã bị gỡ trong lúc agent chuẩn bị. Bạn thêm ảnh rồi chạy lại.');
     // In the Research agent's scope, so its settings from the Agents page apply.
-    const proposal = await runScope.run({ agentId: 'research' }, () =>
+    // The run id tags its model requests, so the tokens are counted for this analysis.
+    const proposal = await runScope.run({ agentId: 'research', runId: usageKey(analysisId) }, () =>
       analyzeStandardThumbnails({
         topic: { name: standard.name, description: standard.description },
         criteria: buildRubric(version.criteria),
@@ -154,7 +161,8 @@ async function runAnalysis(analysisId: string): Promise<void> {
           updatedBy: 'system',
         });
       }
-      await settle(tx, { standardAnalysisId: analysisId }, true);
+      const chargedMc = await settle(tx, { standardAnalysisId: analysisId }, true);
+      await recordAnalysisCost(tx, analysisId, takeRunUsage(usageKey(analysisId)), chargedMc, usesOwnKeys('research'));
       await updateAnalysis(tx, analysisId, { status: 'done', summary: proposal.summary, criteria: proposal.criteria, removedCriteria: proposal.removedCriteria, finishedAt: new Date(), updatedBy: 'system' });
     });
   } catch (error) {
@@ -162,6 +170,7 @@ async function runAnalysis(analysisId: string): Promise<void> {
     const message = error instanceof AgentFailure ? error.message : 'Research agent gặp lỗi không mong muốn. Bạn thử chạy lại.';
     await db.transaction(async (tx) => {
       await settle(tx, { standardAnalysisId: analysisId }, false);
+      await recordAnalysisCost(tx, analysisId, takeRunUsage(usageKey(analysisId)), null, usesOwnKeys('research'));
       await updateAnalysis(tx, analysisId, { status: 'failed', errorMessage: message, finishedAt: new Date(), updatedBy: 'system' });
     });
   }

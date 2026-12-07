@@ -78,17 +78,58 @@ export async function insertPrices(tx: DbOrTx, row: typeof creditPrices.$inferIn
 }
 
 export async function findCreditUser(tx: DbOrTx, userId: string) {
-  const [row] = await tx.select({ id: users.id, role: users.role, organizationId: users.organizationId, hasCreditLimit: users.hasCreditLimit }).from(users).where(eq(users.id, userId));
+  const [row] = await tx
+    .select({ id: users.id, role: users.role, organizationId: users.organizationId, hasCreditLimit: users.hasCreditLimit, monthlyAllowanceMc: users.monthlyAllowanceMc })
+    .from(users)
+    .where(eq(users.id, userId));
   return row;
 }
 
-export async function setCreditLimit(tx: DbOrTx, userId: string, hasCreditLimit: boolean, by: string): Promise<void> {
-  await tx.update(users).set({ hasCreditLimit, updatedAt: new Date(), updatedBy: by }).where(eq(users.id, userId));
+export async function setCreditLimit(
+  tx: DbOrTx,
+  userId: string,
+  limit: { hasCreditLimit: boolean; monthlyAllowanceMc: number | null; allowanceRefreshedFor: string | null },
+  by: string,
+): Promise<void> {
+  await tx.update(users).set({ ...limit, updatedAt: new Date(), updatedBy: by }).where(eq(users.id, userId));
+}
+
+/** Members whose allowance is topped up each month and was not yet for this month, across organisations. */
+export async function findMonthlyAllowancesDue(tx: DbOrTx, month: string) {
+  return tx
+    .select({ id: users.id, organizationId: users.organizationId, monthlyAllowanceMc: users.monthlyAllowanceMc })
+    .from(users)
+    .where(
+      and(
+        eq(users.hasCreditLimit, true),
+        isNotNull(users.monthlyAllowanceMc),
+        isNotNull(users.organizationId),
+        eq(users.isDisabled, false),
+        sql`${users.allowanceRefreshedFor} IS DISTINCT FROM ${month}`,
+      ),
+    );
+}
+
+/** Marks the month done for one member, only if no one did it meanwhile. True when this call did it. */
+export async function claimAllowanceMonth(tx: DbOrTx, userId: string, month: string): Promise<boolean> {
+  const rows = await tx
+    .update(users)
+    .set({ allowanceRefreshedFor: month, updatedAt: new Date(), updatedBy: 'system' })
+    .where(and(eq(users.id, userId), eq(users.hasCreditLimit, true), isNotNull(users.monthlyAllowanceMc), sql`${users.allowanceRefreshedFor} IS DISTINCT FROM ${month}`))
+    .returning({ id: users.id });
+  return rows.length > 0;
 }
 
 /** The run's model, tokens, real cost and the credits it was charged. */
-export async function setRunCost(tx: DbOrTx, runId: string, changes: Partial<Pick<typeof agentRuns.$inferInsert, 'model' | 'inputTokens' | 'outputTokens' | 'cacheReadTokens' | 'costMicroUsd' | 'creditMc'>>): Promise<void> {
+export type CostChanges = Partial<Pick<typeof agentRuns.$inferInsert, 'model' | 'inputTokens' | 'outputTokens' | 'cacheReadTokens' | 'costMicroUsd' | 'creditMc' | 'usesOwnKey'>>;
+
+export async function setRunCost(tx: DbOrTx, runId: string, changes: CostChanges): Promise<void> {
   await tx.update(agentRuns).set(changes).where(eq(agentRuns.id, runId));
+}
+
+/** The same for a topic analysis on the Standards page. */
+export async function setAnalysisCost(tx: DbOrTx, analysisId: string, changes: CostChanges): Promise<void> {
+  await tx.update(standardAnalyses).set(changes).where(eq(standardAnalyses.id, analysisId));
 }
 
 /** The organisation's whole chain in order, to check its hashes. */
@@ -205,8 +246,12 @@ export async function findRevenue(tx: DbOrTx, range: { from: Date; to: Date }): 
 }
 
 /** What the models cost in [from, to), by organisation and agent, and how many runs had no model price. */
+/**
+ * What the models cost DIGINOVATE, per organisation and agent (topic analyses as
+ * 'standard_analysis'). Work done on an organisation's own key is left out: that cost is theirs.
+ */
 export async function findModelCosts(tx: DbOrTx, range: { from: Date; to: Date }): Promise<Array<{ organizationId: string; agentId: string; costMicroUsd: number; unpriced: number }>> {
-  const rows = await tx
+  const runs = await tx
     .select({
       organizationId: projects.organizationId,
       agentId: agentRuns.agentId,
@@ -215,9 +260,21 @@ export async function findModelCosts(tx: DbOrTx, range: { from: Date; to: Date }
     })
     .from(agentRuns)
     .innerJoin(projects, eq(projects.id, agentRuns.projectId))
-    .where(and(isNotNull(agentRuns.model), gte(agentRuns.startedAt, range.from), lt(agentRuns.startedAt, range.to)))
+    .where(and(isNotNull(agentRuns.model), eq(agentRuns.usesOwnKey, false), gte(agentRuns.startedAt, range.from), lt(agentRuns.startedAt, range.to)))
     .groupBy(projects.organizationId, agentRuns.agentId);
-  return rows.map((r) => ({ organizationId: r.organizationId, agentId: r.agentId, costMicroUsd: Number(r.cost), unpriced: r.unpriced }));
+  const analyses = await tx
+    .select({
+      organizationId: standardAnalyses.organizationId,
+      cost: sql<string>`coalesce(sum(${standardAnalyses.costMicroUsd}), 0)`,
+      unpriced: sql<number>`count(*) FILTER (WHERE ${standardAnalyses.costMicroUsd} IS NULL)::int`,
+    })
+    .from(standardAnalyses)
+    .where(and(isNotNull(standardAnalyses.model), eq(standardAnalyses.usesOwnKey, false), gte(standardAnalyses.startedAt, range.from), lt(standardAnalyses.startedAt, range.to)))
+    .groupBy(standardAnalyses.organizationId);
+  return [
+    ...runs.map((r) => ({ organizationId: r.organizationId, agentId: r.agentId as string, costMicroUsd: Number(r.cost), unpriced: r.unpriced })),
+    ...analyses.map((r) => ({ organizationId: r.organizationId, agentId: 'standard_analysis', costMicroUsd: Number(r.cost), unpriced: r.unpriced })),
+  ];
 }
 
 /** Runs whose recorded credits differ from what the ledger spent on them. */
@@ -237,11 +294,33 @@ export async function findRunCreditMismatches(tx: DbOrTx, organizationId: string
   return rows.map((r) => r.id);
 }
 
+/** Topic analyses whose recorded credits differ from what the ledger spent on them. */
+export async function findAnalysisCreditMismatches(tx: DbOrTx, organizationId: string): Promise<string[]> {
+  const spent = tx
+    .select({ analysisId: sql<string>`${creditEntries.standardAnalysisId}`.as('analysis_id'), total: sql<string>`-sum(${creditEntries.amountMc})`.as('total') })
+    .from(creditEntries)
+    .where(and(eq(creditEntries.organizationId, organizationId), eq(creditEntries.wallet, 'organization'), eq(creditEntries.kind, 'spend'), isNotNull(creditEntries.standardAnalysisId)))
+    .groupBy(creditEntries.standardAnalysisId)
+    .as('spent');
+  const rows = await tx
+    .select({ id: standardAnalyses.id })
+    .from(standardAnalyses)
+    .leftJoin(spent, eq(spent.analysisId, standardAnalyses.id))
+    .where(and(eq(standardAnalyses.organizationId, organizationId), sql`coalesce(${standardAnalyses.creditMc}, 0) <> coalesce(${spent.total}, 0)`));
+  return rows.map((r) => r.id);
+}
+
 /** Holds still open for work that is no longer running: credits stuck until a restart. */
 export async function findStuckHolds(tx: DbOrTx, organizationId: string): Promise<CreditEntryRow[]> {
   const open = (await findOpenHolds(tx)).filter((h) => h.organizationId === organizationId);
   const runIds = open.flatMap((h) => (h.agentRunId ? [h.agentRunId] : []));
-  if (runIds.length === 0) return open.filter((h) => !h.agentRunId);
-  const running = new Set((await tx.select({ id: agentRuns.id }).from(agentRuns).where(and(inArray(agentRuns.id, runIds), eq(agentRuns.status, 'running')))).map((r) => r.id));
-  return open.filter((h) => !h.agentRunId || !running.has(h.agentRunId));
+  const analysisIds = open.flatMap((h) => (h.standardAnalysisId ? [h.standardAnalysisId] : []));
+  const running = new Set<string>();
+  if (runIds.length > 0) {
+    for (const r of await tx.select({ id: agentRuns.id }).from(agentRuns).where(and(inArray(agentRuns.id, runIds), eq(agentRuns.status, 'running')))) running.add(r.id);
+  }
+  if (analysisIds.length > 0) {
+    for (const r of await tx.select({ id: standardAnalyses.id }).from(standardAnalyses).where(and(inArray(standardAnalyses.id, analysisIds), eq(standardAnalyses.status, 'running')))) running.add(r.id);
+  }
+  return open.filter((h) => !running.has(h.agentRunId ?? h.standardAnalysisId ?? ''));
 }

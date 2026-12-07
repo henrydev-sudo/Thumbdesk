@@ -60,7 +60,7 @@ export function RevenueCard() {
   const usage = useAdminUsage(range);
   return (
     <Card>
-      <CardHeader title="Cost against revenue" hint="Doanh thu là credit khách đã dùng (1 credit = 1 USD). Chi phí là tiền model theo bảng giá model ở trên; cổng MCP và fal.ai chưa có số." />
+      <CardHeader title="Cost against revenue" hint="Doanh thu là credit khách đã dùng (1 credit = 1 USD). Chi phí là tiền model theo bảng giá model ở trên, không tính các lần chạy bằng khoá AI riêng của tổ chức; cổng MCP chưa có số." />
       <div className="mb-3 flex gap-3">
         <div>
           <Label htmlFor="revenue-from">From</Label>

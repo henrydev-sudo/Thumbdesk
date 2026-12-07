@@ -330,9 +330,25 @@ test('the ledger is append-only and its hash chain shows a changed row', async (
   assert.equal((await credits.verifyLedger(org.id)).brokenAt, null);
 });
 
-test('an unpriced model has no real cost rather than a guessed one', () => {
-  assert.equal(credits.costOf({ model: 'other-model', inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, requests: 1 }, {}), null);
-  assert.equal(credits.costOf({ model: 'stub-modelx', inputTokens: 1, outputTokens: 0, cacheReadTokens: 0, requests: 1 }, { 'stub-model': { inputUsdPerMTok: 3, outputUsdPerMTok: 0, cacheReadUsdPerMTok: 0 } }), null, 'a name that only starts alike is another model');
+test('an unpriced model has no real cost rather than a guessed one; per-call models are priced per call', () => {
+  const usage = (model: string, tokens: { inputTokens: number; outputTokens: number; cacheReadTokens: number; calls: number }) => ({
+    model,
+    inputTokens: tokens.inputTokens,
+    outputTokens: tokens.outputTokens,
+    cacheReadTokens: tokens.cacheReadTokens,
+    requests: tokens.calls,
+    byModel: { [model]: tokens },
+  });
+  assert.equal(credits.costOf(usage('other-model', { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, calls: 1 }), {}), null);
+  assert.equal(
+    credits.costOf(usage('stub-modelx', { inputTokens: 1, outputTokens: 0, cacheReadTokens: 0, calls: 1 }), { 'stub-model': { inputUsdPerMTok: 3, outputUsdPerMTok: 0, cacheReadUsdPerMTok: 0 } }),
+    null,
+    'a name that only starts alike is another model',
+  );
+  // fal.ai is priced per call; without a per-call price the cost stays unknown.
+  const falPrice = { inputUsdPerMTok: 0, outputUsdPerMTok: 0, cacheReadUsdPerMTok: 0 };
+  assert.equal(credits.costOf(usage('fal-ai/birefnet/v2', { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, calls: 2 }), { 'fal-ai/birefnet/v2': falPrice }), null);
+  assert.equal(credits.costOf(usage('fal-ai/birefnet/v2', { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, calls: 2 }), { 'fal-ai/birefnet/v2': { ...falPrice, usdPerCall: 0.004 } }), 8000);
 });
 
 test('the Usage page: the owner sees everyone by member and channel, a member only their own; CSV cannot carry a formula', async () => {

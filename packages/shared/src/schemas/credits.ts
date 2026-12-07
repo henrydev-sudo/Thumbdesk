@@ -57,7 +57,13 @@ export function formatCredits(mc: number): string {
 const mc = z.number().int().min(0).max(1_000_000_000);
 const usdPerMTok = z.number().min(0).max(10_000);
 
-export const modelPriceSchema = z.object({ inputUsdPerMTok: usdPerMTok, outputUsdPerMTok: usdPerMTok, cacheReadUsdPerMTok: usdPerMTok });
+export const modelPriceSchema = z.object({
+  inputUsdPerMTok: usdPerMTok,
+  outputUsdPerMTok: usdPerMTok,
+  cacheReadUsdPerMTok: usdPerMTok,
+  /** For models paid per request rather than per token (fal.ai pictures and cut-outs). */
+  usdPerCall: z.number().min(0).max(100).optional(),
+});
 export type ModelPrice = z.infer<typeof modelPriceSchema>;
 
 export const creditPricesSchema = z.object({
@@ -66,6 +72,8 @@ export const creditPricesSchema = z.object({
   prices: z.record(priceKeySchema, mc),
   /** What a model costs DIGINOVATE, entered by the platform admin, for the real cost of each run. */
   modelPrices: z.record(z.string(), modelPriceSchema),
+  /** Work done with an organisation's own AI keys costs this percent of the price (the software fee). */
+  ownKeyPercent: z.number().int().min(0).max(100),
   updatedAt: z.string().nullable(),
 });
 export type CreditPrices = z.infer<typeof creditPricesSchema>;
@@ -73,7 +81,8 @@ export type CreditPrices = z.infer<typeof creditPricesSchema>;
 export const updateCreditPricesRequestSchema = z.object({
   baseVersion: z.number().int().min(0),
   prices: z.record(priceKeySchema, mc),
-  modelPrices: z.record(z.string().trim().min(1).max(80).regex(/^[\w.:-]+$/), modelPriceSchema).default({}),
+  modelPrices: z.record(z.string().trim().min(1).max(80).regex(/^[\w.:/-]+$/), modelPriceSchema).default({}),
+  ownKeyPercent: z.number().int().min(0).max(100).default(20),
 });
 
 /** What the signed-in person may spend, for the top bar and the prices on AI buttons. */
@@ -89,6 +98,8 @@ export const creditSummarySchema = z.object({
   priceVersion: z.number().int(),
   /** Runs of agents that are simulated here cost nothing; their buttons show no price. */
   freeKeys: z.array(priceKeySchema),
+  /** Work done with the organisation's own AI keys: its price above is already the software fee. */
+  ownKeyKeys: z.array(priceKeySchema),
   /** Under 10% of the balance after the last top-up: the top bar warns (docs/09 section 4.5). */
   isLow: z.boolean(),
 });
@@ -117,7 +128,8 @@ export type GrantCreditsRequest = z.infer<typeof grantCreditsRequestSchema>;
 /** Owner: a member's allowance. No limit, or a balance the owner sets (the difference is booked). */
 export const setAllowanceRequestSchema = z.discriminatedUnion('hasLimit', [
   z.object({ hasLimit: z.literal(false) }),
-  z.object({ hasLimit: z.literal(true), balanceMc: mc }),
+  /** isMonthly: the balance is also topped back up to this amount on the first day of each month. */
+  z.object({ hasLimit: z.literal(true), balanceMc: mc, isMonthly: z.boolean().default(false) }),
 ]);
 export type SetAllowanceRequest = z.infer<typeof setAllowanceRequestSchema>;
 

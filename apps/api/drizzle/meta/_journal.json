@@ -148,6 +148,13 @@
       "when": 1796641128392,
       "tag": "0020_credits",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796646533864,
+      "tag": "0021_own_keys_reset_monthly",
+      "breakpoints": true
     }
   ]
 }

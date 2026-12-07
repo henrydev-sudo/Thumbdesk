@@ -3,8 +3,10 @@ import { Banner, ErrorState, Skeleton } from '@/components/ui/feedback';
 import { Button } from '@/components/ui/button';
 import { errorMessage } from '@/lib/api';
 import { useSessionInfo, useSignOut } from '@/data/use-session';
+import { usePath } from '@/lib/router';
 import { AuthLayout } from './auth-layout';
 import { ChangePasswordForm } from './change-password-form';
+import { ResetPasswordPage } from './ResetPasswordPage';
 import { SignInPage } from './SignInPage';
 import { TotpSetupFlow } from './totp-setup';
 import { useState } from 'react';
@@ -49,6 +51,7 @@ function Notices({ children }: { children: ReactNode }) {
  */
 export function AuthGate({ children }: { children: ReactNode }) {
   const info = useSessionInfo();
+  const path = usePath();
   if (info.isError) {
     return (
       <div className="flex h-full items-center justify-center p-6">
@@ -64,7 +67,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     );
   }
   const account = info.data.account;
-  if (!account) return <SignInPage />;
+  if (!account) return path === '/reset-password' ? <ResetPasswordPage /> : <SignInPage />;
   if (account.mustChangePassword) {
     return (
       <AuthLayout title="Choose your own password" hint="Bạn đang dùng mật khẩu tạm. Bạn đặt mật khẩu riêng để bắt đầu làm việc.">

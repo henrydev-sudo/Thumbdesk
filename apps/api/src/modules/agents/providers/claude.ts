@@ -5,10 +5,14 @@ import type { TextProvider, TextRequest } from './text-provider.js';
 import { recordModelUsage } from '../usage-meter.js';
 
 /** Turns SDK errors into messages the user can act on (Vietnamese, docs/02 §3). */
-function failureFor(error: unknown): Error {
+function failureFor(error: unknown, isOwnKey: boolean): Error {
   if (error instanceof AgentFailure) return error;
   if (error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.PermissionDeniedError) {
-    return new AgentFailure('Khoá API của Claude không dùng được. Bạn báo người cài ThumbDesk kiểm tra khoá.');
+    return new AgentFailure(
+      isOwnKey
+        ? 'Khoá Claude của tổ chức không dùng được. Chủ tổ chức kiểm tra khoá ở trang Team.'
+        : 'Khoá API của Claude không dùng được. Bạn báo người cài ThumbDesk kiểm tra khoá.',
+    );
   }
   if (error instanceof Anthropic.RateLimitError) return new AgentFailure('Claude đang giới hạn lượt gọi. Chờ một lát rồi chạy lại.');
   if (error instanceof Anthropic.BadRequestError) return new AgentFailure('Claude không nhận yêu cầu này. Chạy lại; nếu vẫn lỗi, báo người quản trị.');
@@ -18,7 +22,7 @@ function failureFor(error: unknown): Error {
 }
 
 /** TextProvider on the Claude API: one structured-output request per agent step. */
-export function createClaudeProvider(options: { model: string; client?: Anthropic }): TextProvider {
+export function createClaudeProvider(options: { model: string; client?: Anthropic; isOwnKey?: boolean }): TextProvider {
   const client = options.client ?? new Anthropic();
   return {
     async generate<T>(request: TextRequest<T>): Promise<T> {
@@ -28,9 +32,11 @@ export function createClaudeProvider(options: { model: string; client?: Anthropi
         content.push({ type: 'image', source: { type: 'base64', media_type: image.mediaType, data: image.data.toString('base64') } });
       }
       content.push({ type: 'text', text: request.prompt });
+      const model = request.model ?? options.model;
+      if (!model) throw new AgentFailure('Chưa chọn model Claude cho agent này. Bạn chọn model ở trang Agents.');
       try {
         const response = await client.beta.messages.parse({
-          model: request.model ?? options.model,
+          model,
           max_tokens: request.maxTokens ?? 16000,
           betas: ['server-side-fallback-2026-07-01'],
           fallbacks: 'default',
@@ -54,7 +60,7 @@ export function createClaudeProvider(options: { model: string; client?: Anthropi
         }
         return response.parsed_output as T;
       } catch (error) {
-        throw failureFor(error);
+        throw failureFor(error, options.isOwnKey ?? false);
       }
     },
   };

@@ -1,4 +1,4 @@
-import type { SetAllowanceRequest, TeamMember, TemporaryPassword } from '@thumbdesk/shared';
+import type { AiKeyProvider, AiKeys, SetAllowanceRequest, TeamMember, TemporaryPassword } from '@thumbdesk/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 
@@ -39,6 +39,27 @@ export function useSetAllowance() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: teamKey });
       void queryClient.invalidateQueries({ queryKey: ['credits'] });
+    },
+  });
+}
+
+const aiKeysKey = ['team', 'ai-keys'] as const;
+
+/** The organisation's own AI keys: which are set (last four characters) and the fee for work done with them. */
+export function useAiKeys(isEnabled: boolean) {
+  return useQuery({ queryKey: aiKeysKey, queryFn: () => api.get<AiKeys>('/team/ai-keys'), enabled: isEnabled });
+}
+
+export function useSaveAiKey() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { provider: AiKeyProvider; key: string | null }) =>
+      input.key === null ? api.delete<AiKeys>(`/team/ai-keys/${input.provider}`) : api.put<AiKeys>(`/team/ai-keys/${input.provider}`, { key: input.key }),
+    onSuccess: (keys) => {
+      queryClient.setQueryData(aiKeysKey, keys);
+      // Prices and which agents can run for real depend on the keys.
+      void queryClient.invalidateQueries({ queryKey: ['credits'] });
+      void queryClient.invalidateQueries({ queryKey: ['agents'] });
     },
   });
 }

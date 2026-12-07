@@ -1,7 +1,7 @@
 import { and, desc, eq, gt, inArray, isNull, ne, sql, type SQL } from 'drizzle-orm';
 import { uuidv7 } from '@thumbdesk/shared';
 import type { DbOrTx } from '../../db/client.js';
-import { accountEvents, authAttempts, organizations, sessions, totpRecoveryCodes, users } from '../../db/schema.js';
+import { accountEvents, authAttempts, organizations, passwordResetTokens, sessions, totpRecoveryCodes, users } from '../../db/schema.js';
 
 export type UserRow = typeof users.$inferSelect;
 export type OrganizationRow = typeof organizations.$inferSelect;
@@ -162,4 +162,23 @@ export async function claimTotpStep(db: DbOrTx, userId: string, step: number): P
     .where(and(eq(users.id, userId), sql`(${users.totpLastStep} IS NULL OR ${users.totpLastStep} < ${step})`))
     .returning({ id: users.id });
   return rows.length > 0;
+}
+
+/** A password reset link: a newer one ends the person's older unused links. */
+export async function insertResetToken(db: DbOrTx, values: { userId: string; tokenHash: string; expiresAt: Date; ip: string | null }, now: Date): Promise<void> {
+  await db
+    .update(passwordResetTokens)
+    .set({ usedAt: now, updatedAt: now, updatedBy: 'system' })
+    .where(and(eq(passwordResetTokens.userId, values.userId), isNull(passwordResetTokens.usedAt)));
+  await db.insert(passwordResetTokens).values({ id: uuidv7(), ...values, updatedBy: 'system' });
+}
+
+/** Uses a reset link once: marks it used and returns its person, or null if it is unknown, used or old. */
+export async function claimResetToken(db: DbOrTx, tokenHash: string, now: Date): Promise<string | null> {
+  const rows = await db
+    .update(passwordResetTokens)
+    .set({ usedAt: now, updatedAt: now, updatedBy: 'system' })
+    .where(and(eq(passwordResetTokens.tokenHash, tokenHash), isNull(passwordResetTokens.usedAt), gt(passwordResetTokens.expiresAt, now)))
+    .returning({ userId: passwordResetTokens.userId });
+  return rows[0]?.userId ?? null;
 }

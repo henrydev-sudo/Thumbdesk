@@ -8,9 +8,10 @@ Quyết định của Henry:
 - Băm mật khẩu: thêm thư viện `@node-rs/argon2` (Argon2id, đúng chuẩn DIGINOVATE cấp 1).
 - **1 credit = 1 USD.**
 
-**Tiến độ (07/12/2026): đã làm đủ 5 giai đoạn của mục 7** trên nhánh của PR #1. Còn để sau:
-khoá API riêng của tổ chức (câu 4 mục 8, chưa làm ở v1), đặt lại mật khẩu qua email (câu 5),
-tự làm mới hạn mức nhân viên mỗi tháng, chi phí fal.ai và token của phân tích chủ đề (chưa đo được).
+**Tiến độ (07/12/2026): đã làm đủ 5 giai đoạn của mục 7**, và cả câu 4, câu 5 của mục 8 (Henry để
+đội code tự quyết): tổ chức được dùng khoá API riêng (chỉ trả phí phần mềm), quên mật khẩu qua email
+có ngay ở bản đầu. Thêm: hạn mức nhân viên tự về lại mỗi tháng, chi phí thật của fal.ai (theo lượt)
+và của phân tích chủ đề. Chi tiết ở mục 10.
 
 Hệ quả của 1 credit = 1 USD:
 
@@ -247,3 +248,26 @@ Bốn màn chính (Resources, Design, Evaluate, Export) không đổi cách làm
 - [ ] Giới hạn số lần đăng nhập được chứng minh bằng script 100 lần thử.
 - [ ] TOTP: quét QR bằng Google Authenticator, đăng ký, xác nhận rồi đăng nhập được.
 - [ ] Tổ chức A không đọc được dự án, file hay credit của tổ chức B qua mọi đường API.
+
+## 10. Đã quyết và đã làm thêm (07/12/2026)
+
+**Khoá API riêng của tổ chức (câu 4).**
+
+- Chủ tổ chức dán khoá Claude (bắt đầu bằng `sk-ant-`) và khoá fal.ai ở trang Team, thẻ "Your own AI keys".
+- Khoá được mã hoá AES-256-GCM bằng `TOTP_ENCRYPTION_KEY`, không bao giờ trả về trình duyệt; chỉ hiện 4 ký tự cuối. Mỗi lần đặt hay gỡ ghi vào `account_events`, không ghi khoá.
+- Khi có khoá Claude, mọi agent viết và nhìn ảnh của tổ chức gọi Claude bằng khoá đó, kể cả khi máy chủ dùng cổng MCP. Khi có khoá fal.ai, cắt nền và vẽ ảnh dùng khoá đó.
+- Việc chạy bằng khoá riêng chỉ tính phí phần mềm: `own_key_percent` của bảng giá (mặc định 20%), admin sửa ở trang Admin. Nút AI hiện giá đã giảm.
+- Chi phí mô hình của các lần chạy đó là của tổ chức, nên không cộng vào chi phí của DIGINOVATE trên trang Admin.
+- Khoá sai: agent báo "Khoá Claude của tổ chức không dùng được. Chủ tổ chức kiểm tra khoá ở trang Team."
+
+**Quên mật khẩu qua email (câu 5).**
+
+- Bật khi máy chủ có `SMTP_URL`, `MAIL_FROM`, `APP_URL`. Không có thì trang đăng nhập không hiện "Forgot password?" và chủ tổ chức đặt lại như trước.
+- Gửi thư bằng bộ SMTP nhỏ viết sẵn (không thêm thư viện), chỉ qua TLS, trừ máy chủ thư trên cùng máy.
+- Trả lời giống nhau dù email có tài khoản hay không. Tối đa 3 thư một giờ cho một email, 10 cho một địa chỉ IP.
+- Đường dẫn mang mã sau dấu `#`, nên trình duyệt không gửi mã tới máy chủ trong URL và log không có mã. Mã 32 byte ngẫu nhiên, chỉ lưu sha256, dùng một lần trong 30 phút.
+- Đổi xong thì mọi phiên kết thúc. Xác thực 2 bước giữ nguyên: đặt lại mật khẩu không bỏ qua được mã điện thoại. Lần đăng nhập sau có thông báo "đã đặt lại bằng đường dẫn gửi qua email".
+
+**Hạn mức tháng.** Chủ tổ chức tick "Refill each month" khi đặt hạn mức. Ngày 1 mỗi tháng (UTC) hạn mức về lại số đó, một lần, ghi `allocate` hoặc `reclaim` vào sổ. Máy chủ kiểm mỗi giờ và lúc khởi động.
+
+**Chi phí thật.** fal.ai tính theo lượt: admin điền cột "Per call" của model (ví dụ `fal-ai/flux/dev`). Phân tích chủ đề ghi token và chi phí như lần chạy agent. Cổng MCP vẫn không có số token: nó chỉ dùng thử nội bộ.

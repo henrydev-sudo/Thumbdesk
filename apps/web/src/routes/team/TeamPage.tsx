@@ -13,6 +13,7 @@ import { errorMessage } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
 import { useSearchParam } from '@/lib/router';
 import { useAccount } from '@/data/use-session';
+import { AiKeysCard } from './ai-keys-card';
 import { AllowanceControl } from './allowance-control';
 import { useAddMember, useResetMemberPassword, useSetMemberDisabled, useTeam } from './use-team';
 
@@ -69,7 +70,7 @@ function MemberRow({ member, onIssued, showsAllowance }: { member: TeamMember; o
             {error && <p className="text-xs text-danger">{errorMessage(error)}</p>}
           </div>
         ) : (
-          <span className="text-xs text-text-3">{member.isYou ? 'Đổi ở trang Account' : '—'}</span>
+          <span className="inline-block max-w-32 text-xs text-text-3">{member.isYou ? 'Đổi ở trang Account' : '—'}</span>
         )}
       </td>
     </tr>
@@ -172,6 +173,7 @@ export function TeamPage() {
           </>
         )}
       </Card>
+      {showsAllowance && <AiKeysCard />}
     </SimplePage>
   );
 }

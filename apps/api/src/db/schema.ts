@@ -41,6 +41,15 @@ export const organizations = pgTable('organizations', {
   name: text('name').notNull(),
   status: text('status', { enum: ['active', 'suspended'] }).notNull().default('active'),
   plan: text('plan').notNull().default('standard'),
+  /**
+   * The organisation's own AI keys (docs/09 section 8, question 4), AES-256-GCM with
+   * TOTP_ENCRYPTION_KEY (lib/secret-box.ts). Work done with them costs only the software fee.
+   * The hint is the key's last four characters, shown to the owner instead of the key.
+   */
+  anthropicKeyEnc: text('anthropic_key_enc'),
+  anthropicKeyHint: text('anthropic_key_hint'),
+  falKeyEnc: text('fal_key_enc'),
+  falKeyHint: text('fal_key_hint'),
 });
 
 /**
@@ -82,6 +91,10 @@ export const users = pgTable(
     lastLoginAt: ts('last_login_at'),
     /** The owner set a credit allowance for this member; their runs then also spend from it. */
     hasCreditLimit: boolean('has_credit_limit').notNull().default(false),
+    /** With a limit: the allowance is topped back up to this on the first day of each month (UTC). */
+    monthlyAllowanceMc: integer('monthly_allowance_mc'),
+    /** The month (YYYY-MM, UTC) the allowance was last topped up for, by the owner or the monthly refill. */
+    allowanceRefreshedFor: text('allowance_refreshed_for'),
   },
   (t) => [
     uniqueIndex('users_email_unique').on(t.email),
@@ -106,6 +119,23 @@ export const sessions = pgTable(
     userAgent: text('user_agent'),
   },
   (t) => [uniqueIndex('sessions_token_hash_unique').on(t.tokenHash), index('sessions_user_idx').on(t.userId)],
+);
+
+/**
+ * A password reset sent by email (docs/09 section 3). The link carries a random token; only its
+ * sha256 is stored. Usable once, for 30 minutes; a newer request ends the older ones.
+ */
+export const passwordResetTokens = pgTable(
+  'password_reset_tokens',
+  {
+    ...audit,
+    userId: uuid('user_id').notNull().references(() => users.id),
+    tokenHash: text('token_hash').notNull(),
+    expiresAt: ts('expires_at').notNull(),
+    usedAt: ts('used_at'),
+    ip: text('ip'),
+  },
+  (t) => [uniqueIndex('password_reset_tokens_hash_unique').on(t.tokenHash), index('password_reset_tokens_user_idx').on(t.userId)],
 );
 
 /** Failed sign-in counters per email and per IP address (docs/09 section 3). */
@@ -262,6 +292,15 @@ export const standardAnalyses = pgTable(
     errorMessage: text('error_message'),
     startedAt: ts('started_at').notNull().defaultNow(),
     finishedAt: ts('finished_at'),
+    /** Real cost, as on agent_runs (docs/09 section 4.4). */
+    model: text('model'),
+    inputTokens: integer('input_tokens'),
+    outputTokens: integer('output_tokens'),
+    cacheReadTokens: integer('cache_read_tokens'),
+    costMicroUsd: bigint('cost_micro_usd', { mode: 'number' }),
+    creditMc: integer('credit_mc'),
+    /** Done with the organisation's own AI key: the model cost is theirs, not DIGINOVATE's. */
+    usesOwnKey: boolean('uses_own_key').notNull().default(false),
   },
   (t) => [index('standard_analyses_standard_idx').on(t.standardId)],
 );
@@ -505,6 +544,8 @@ export const agentRuns = pgTable(
     costMicroUsd: bigint('cost_micro_usd', { mode: 'number' }),
     /** Credits charged for the run, as booked in credit_entries; null when it was free. */
     creditMc: integer('credit_mc'),
+    /** Done with the organisation's own AI key: the model cost is theirs, not DIGINOVATE's. */
+    usesOwnKey: boolean('uses_own_key').notNull().default(false),
   },
   (t) => [
     // One agent at a time per project (docs/02-ai-agents.md section 3).
@@ -667,7 +708,12 @@ export const creditPrices = pgTable(
     ...audit,
     version: integer('version').notNull(),
     prices: jsonb('prices').$type<Record<string, number>>().notNull(),
-    modelPrices: jsonb('model_prices').$type<Record<string, { inputUsdPerMTok: number; outputUsdPerMTok: number; cacheReadUsdPerMTok: number }>>().notNull().default({}),
+    modelPrices: jsonb('model_prices')
+      .$type<Record<string, { inputUsdPerMTok: number; outputUsdPerMTok: number; cacheReadUsdPerMTok: number; usdPerCall?: number }>>()
+      .notNull()
+      .default({}),
+    /** Work done with an organisation's own AI key costs this percent of the price: the software fee. */
+    ownKeyPercent: integer('own_key_percent').notNull().default(20),
   },
   (t) => [uniqueIndex('credit_prices_version_unique').on(t.version)],
 );

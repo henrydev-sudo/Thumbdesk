@@ -49,6 +49,16 @@ const envSchema = z.object({
       .refine((v) => Buffer.from(v, 'base64').length === 32, 'must be 32 bytes in base64 (openssl rand -base64 32)')
       .optional(),
   ),
+  /**
+   * Mail for password resets: smtp://user:password@host:587 (STARTTLS) or smtps://…:465. Empty:
+   * no "Forgot password?"; owners reset their staff's passwords as before. TLS is required
+   * except to a server on this machine.
+   */
+  SMTP_URL: z.preprocess((v) => (v === '' ? undefined : v), z.string().regex(/^smtps?:\/\//, 'must start with smtp:// or smtps://').optional()),
+  /** The sender of those emails, e.g. "ThumbDesk <no-reply@example.com>". */
+  MAIL_FROM: optionalText,
+  /** The address people open ThumbDesk at, e.g. https://thumbdesk.example.com, for links in emails. */
+  APP_URL: z.preprocess((v) => (v === '' ? undefined : v), z.string().url().optional()),
   /** A session ends after this many hours without a request. */
   SESSION_IDLE_HOURS: z.coerce.number().positive().default(12),
   /** A session ends this many days after sign-in, used or not. */
@@ -124,6 +134,8 @@ const envSchema = z.object({
   if (v.AUTH_MODE === 'accounts' && !v.TOTP_ENCRYPTION_KEY) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['TOTP_ENCRYPTION_KEY'], message: 'required when AUTH_MODE is accounts' });
   }
+  if (v.SMTP_URL && !v.MAIL_FROM) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['MAIL_FROM'], message: 'required when SMTP_URL is set' });
+  if (v.SMTP_URL && !v.APP_URL) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['APP_URL'], message: 'required when SMTP_URL is set' });
   if (v.REAL_AGENTS.includes('cutout') && !v.FAL_KEY && !v.CUTOUT_COMMAND) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['FAL_KEY'], message: 'FAL_KEY or CUTOUT_COMMAND is required when REAL_AGENTS includes cutout' });
   }

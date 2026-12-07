@@ -1,5 +1,6 @@
 import { AGENT_META, isActiveAgentId, type ActiveAgentId, type AgentId } from '@thumbdesk/shared';
 import { AppError } from '../../lib/app-error.js';
+import { ownAiKey } from '../ai-keys/ai-keys.cache.js';
 import { env, type RealAgentChoice } from '../../env.js';
 import type { AnyAgentHandler } from './agent-types.js';
 import { briefAgent as fakeBrief } from './brief/fake.js';
@@ -85,13 +86,28 @@ export const AGENTS: Record<ActiveAgentId, AnyAgentHandler> = pickAgents(
 /** Agents that do their work in code, with no model to set. */
 export const CODE_AGENT_IDS: readonly ActiveAgentId[] = ['export', 'copyright', 'test'];
 
+/**
+ * Whether this work runs on the organisation's own AI keys only (docs/09 section 8, question 4):
+ * then it costs just the software fee. Claude agents need the Claude key; cut-outs the fal.ai
+ * key; the Image agent draws with fal.ai, or with Claude when the server has no fal.ai key.
+ */
+export function usesOwnKeys(agentId: ActiveAgentId): boolean {
+  if (CODE_AGENT_IDS.includes(agentId)) return false;
+  if (agentId === 'cutout') return Boolean(ownAiKey('fal'));
+  if (agentId === 'image') return Boolean(ownAiKey('fal')) || (Boolean(ownAiKey('anthropic')) && !env.FAL_KEY);
+  return Boolean(ownAiKey('anthropic'));
+}
+
 /** Why a real run is not possible on this server, or null when it is. */
 export function realBlocker(agentId: ActiveAgentId): string | null {
   const pair = PAIRS[agentId];
   if (!pair.real) return 'Agent này chưa có bản chạy thật; nó chạy giả lập cho tới khi ThumbDesk nối kênh YouTube.';
   if (agentId === 'export' || agentId === 'copyright') return null;
   if (agentId === 'cutout') {
-    return env.FAL_KEY || findLocalCutout(env.CUTOUT_COMMAND) ? null : 'Máy chủ chưa có khoá fal.ai và chưa cài chương trình cắt nền, nên chỉ cắt giả lập được.';
+    return env.FAL_KEY || ownAiKey('fal') || findLocalCutout(env.CUTOUT_COMMAND) ? null : 'Máy chủ chưa có khoá fal.ai và chưa cài chương trình cắt nền, nên chỉ cắt giả lập được.';
+  }
+  if (ownAiKey('anthropic')) {
+    return env.CLAUDE_MODEL || currentSettings(agentId).textModel ? null : 'Tổ chức có khoá Claude riêng nhưng agent này chưa có model. Bạn chọn model ở trang Agents.';
   }
   if (env.TEXT_PROVIDER === 'mcp-bridge') return null;
   if (!env.ANTHROPIC_API_KEY) return 'Máy chủ chưa có khoá API Claude, nên agent này chỉ chạy giả lập được.';

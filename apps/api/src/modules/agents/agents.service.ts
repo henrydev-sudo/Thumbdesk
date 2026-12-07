@@ -49,7 +49,7 @@ import {
   type TeamRunRow,
 } from './agents.queries.js';
 import { keywordRouter, modelRouter, type MessageRouter } from './chat-router.js';
-import { handlerFor } from './registry.js';
+import { handlerFor, usesOwnKeys } from './registry.js';
 import { runScope } from './run-scope.js';
 import { currentSettings } from './settings-cache.js';
 import { cancelBridgeRequests } from '../ai-gateway/ai-gateway.service.js';
@@ -131,9 +131,12 @@ async function buildContext(tx: DbOrTx, run: AgentRunRow, userId: string, docume
 
 /** Runs one agent to completion. Never throws: failures are stored on the run. */
 async function executeRun(runId: string, userId: string, document?: DesignDocument): Promise<AgentRunRow> {
+  // Read once: whether this run works on the organisation's own AI keys (costs then are theirs).
+  let isOwnKeyRun = false;
   try {
     const started = await findAgentRun(db, runId);
     if (!started) throw new Error('Run disappeared');
+    isOwnKeyRun = isActiveAgentId(started.agentId) && usesOwnKeys(started.agentId);
     const handler = handlerFor(started.agentId);
     if (handler.isFake) await delay(env.FAKE_AGENT_DELAY_MS);
     throwIfStopped(runId);
@@ -187,7 +190,7 @@ async function executeRun(runId: string, userId: string, document?: DesignDocume
       }
       // The credits held at the start are spent in the same transaction that finishes the run.
       const chargedMc = await settle(tx, { agentRunId: runId }, true);
-      await recordRunCost(tx, runId, takeRunUsage(runId), chargedMc);
+      await recordRunCost(tx, runId, takeRunUsage(runId), chargedMc, isOwnKeyRun);
       return updateAgentRun(tx, runId, {
         status: 'done',
         output: outcome.output ?? null,
@@ -209,7 +212,7 @@ async function executeRun(runId: string, userId: string, document?: DesignDocume
     return db.transaction(async (tx) => {
       // A failed or stopped run costs nothing: its hold goes back. The tokens are still recorded.
       await settle(tx, { agentRunId: runId }, false);
-      await recordRunCost(tx, runId, takeRunUsage(runId), null);
+      await recordRunCost(tx, runId, takeRunUsage(runId), null, isOwnKeyRun);
       return updateAgentRun(tx, runId, { status: 'failed', errorMessage: message, finishedAt: new Date(), updatedBy: 'system' });
     });
   } finally {

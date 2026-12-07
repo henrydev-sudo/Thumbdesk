@@ -23,6 +23,7 @@ import { standardAnalysesRoutes } from './modules/standard-analyses/standard-ana
 import { hasRunningAnalyses } from './modules/standard-analyses/standard-analyses.queries.js';
 import { standardsRoutes } from './modules/standards/standards.routes.js';
 import { teamRoutes } from './modules/team/team.routes.js';
+import { aiKeysRoutes } from './modules/ai-keys/ai-keys.routes.js';
 import { registerCurrentUser } from './plugins/current-user.js';
 import { registerErrorHandler } from './plugins/error-handler.js';
 
@@ -53,6 +54,7 @@ export async function buildApp(options: { logger?: boolean } = {}): Promise<Fast
     async (api) => {
       await api.register(authRoutes);
       await api.register(teamRoutes);
+      await api.register(aiKeysRoutes);
       await api.register(adminRoutes);
       await api.register(creditsRoutes);
       await api.register(usageRoutes);

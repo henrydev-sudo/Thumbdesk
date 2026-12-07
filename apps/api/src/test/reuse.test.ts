@@ -282,6 +282,13 @@ test('layers paste between options and projects, keep their provenance, and brin
   await waitIdle(other.id);
   const target = (await bundleOf(other.id)).options[0];
   assert.ok(target);
+  // The same picture uploaded twice to the source project: still one record in the target.
+  const photoSource = bundle.sourceImages.find((s) => s.id === photoLayer.provenance.sourceImageId);
+  assert.ok(photoSource);
+  const photoBytes = (await app.inject({ method: 'GET', url: `/api/files/${photoSource.fileId}` })).rawPayload;
+  const twice = await upload(pid, photoSource.layerKind, `again-${photoSource.originalFileName}`, photoBytes);
+  assert.equal(twice.status, 201, JSON.stringify(twice.json.error));
+  assert.equal(twice.json.data.fileId, photoSource.fileId, 'the same stored file');
   const filesBefore = await fileCount();
   const cross = await call<{ option: DesignOption; event: DesignEvent }>('POST', `/design-options/${target.id}/paste-layers`, { baseVersion: target.documentVersion, fromOptionId: optionB.id, layerIds: [photoLayer.id, agentLayer.id] });
   assert.equal(cross.status, 200, JSON.stringify(cross.json.error));
@@ -292,6 +299,7 @@ test('layers paste between options and projects, keep their provenance, and brin
   assert.ok(sourcePhoto && attached, 'the original is attached to the target project');
   assert.equal(attached.sha256, sourcePhoto.sha256);
   assert.equal(attached.copiedFromProjectId, pid);
+  assert.equal(after.sourceImages.filter((s) => s.fileId === sourcePhoto.fileId).length, 1, 'one record for one stored file');
   const pastedPhoto = cross.json.data.option.document.layers.find((l) => l.name === photoLayer.name);
   assert.equal(pastedPhoto?.provenance.origin, 'user_photo');
   assert.equal(pastedPhoto?.provenance.sourceImageId, attached.id);

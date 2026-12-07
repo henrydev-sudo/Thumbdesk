@@ -45,9 +45,18 @@ type PlannedOriginal = { photo: SourceImage; targetId: string; isNew: boolean };
 async function planOriginals(tx: DbOrTx, targetProjectId: string, layers: readonly Layer[], sources: readonly SourceImage[]): Promise<PlannedOriginal[]> {
   const used = splitOriginals({ width: 1280, height: 720, layers: [...layers] }, sources).used;
   const plan: PlannedOriginal[] = [];
+  // The same picture uploaded twice is one stored file: the target gets one record for it.
+  const byFile = new Map<string, string>();
   for (const photo of used) {
+    const planned = byFile.get(photo.fileId);
+    if (planned) {
+      plan.push({ photo, targetId: planned, isNew: false });
+      continue;
+    }
     const existing = await findProjectSourceImageByFile(tx, targetProjectId, photo.fileId);
-    plan.push(existing ? { photo, targetId: existing.id, isNew: false } : { photo, targetId: uuidv7(), isNew: true });
+    const entry = existing ? { photo, targetId: existing.id, isNew: false } : { photo, targetId: uuidv7(), isNew: true };
+    byFile.set(photo.fileId, entry.targetId);
+    plan.push(entry);
   }
   return plan;
 }

@@ -79,8 +79,14 @@ Build the Design screen:
   routing for now, behind a function that can later call a model).
 - Live phone-size preview and the A/B/C option switcher.
 
-The remaining toolbar tools (lasso, brush, eraser, retouch, pen, shape, color picker)
-render as disabled buttons with a tooltip "Coming later". Do not implement them now.
+The remaining toolbar tools (lasso, brush, eraser, retouch, pen) were first shipped as
+disabled buttons. Henry approved building them in 12/2026; see `docs/01-product-spec.md`
+section 4 for what each one does.
+
+Added after phase 5, on Henry's request: Select area (an adjustment limited to a dragged
+rectangle), Shape (arrow, frame, circle, box as a `shape` layer) and Color picker (sample
+the canvas, apply to the selected text or shape). They use Konva and the Canvas 2D renderer
+already in place; no new dependency. See `docs/01-product-spec.md` section 4.
 ```
 
 ## Giai đoạn 3 · Màn Evaluate
@@ -122,8 +128,11 @@ verifies the hash chain and the manifest hashes for a seeded project.
 
 Làm từng cái một, mỗi cái thay một agent giả:
 
-1. `research` → TubeIQ (đối thủ) và YouTube Analytics (kênh của mình).
-2. `upload` → `thumbnails.set`.
+1. `research` → chấm ảnh tham chiếu của bộ tiêu chuẩn chủ đề bằng mô hình nhìn ảnh. Bản
+   đọc TubeIQ qua MCP model bridge đã làm rồi bỏ (12/2026): anh Henry chọn tự đưa bộ tiêu
+   chuẩn và ảnh tham chiếu cho từng chủ đề (trang Standards, `01-product-spec.md` mục 3a).
+2. ~~`upload` → `thumbnails.set`~~: đã bỏ. Màn Export xuất ảnh tối ưu cho YouTube, người
+   dùng tự đăng trong YouTube Studio.
 3. `test` → bộ chạy Take turns thật: đổi thumbnail theo ngày, đọc số liệu hôm trước.
 4. `cutout` → nhà cung cấp tách nền.
 5. `critic` → mô hình có khả năng nhìn ảnh, chấm theo bộ tiêu chí và trả lý do.
@@ -138,15 +147,20 @@ Làm từng cái một, mỗi cái thay một agent giả:
 | 3 | Nhà cung cấp AI cho tách nền, tạo và sửa ảnh, mô hình ngôn ngữ và nhìn ảnh | Anh Henry | 5 |
 | 4 | Đăng nhập: dùng SSO nội bộ theo skill bảo mật, hay tạm một tài khoản | Anh Henry | 1 |
 | 5 | Tên chính thức: tra nhãn hiệu ThumbDesk, dự phòng HookFrame | Anh Henry | Không chặn |
-| 6 | "YouTube test": chưa tìm thấy API cho tính năng A/B của YouTube Studio. Nếu không có thì phần mềm chuẩn bị sẵn 2–3 file, người dùng tự bật test trong Studio rồi nhập kết quả | Đội code xác minh | 5 |
+| 6 | "YouTube test": chưa tìm thấy API cho tính năng A/B của YouTube Studio. Đã làm cách dự phòng: phần mềm chuẩn bị sẵn 2–3 file, người dùng tự bật test trong Studio rồi nhập kết quả | Đã làm | — |
 | 7 | YouTube Analytics có trả CTR theo ngày, theo từng video không, và trễ bao lâu | Đội code xác minh ở giai đoạn 0 | 3, 5 |
 | 8 | Đổi thumbnail hằng ngày có vướng giới hạn số lần đặt thumbnail của kênh không | Đội code xác minh ở giai đoạn 0 | 5 |
 | 9 | YouTube chấp nhận loại bằng chứng nào khi xét nội dung gốc | Người phụ trách chính sách kênh | Không chặn code |
 | 10 | Có cần dấu thời gian từ bên thứ ba cho bộ hồ sơ không | Anh Henry | Không chặn |
 | 11 | Bộ tiêu chí chấm điểm và ngưỡng 75 là bản tạm, cần chuyên gia thumbnail của công ty rà lại | Anh Henry | 3 |
 
+## Ngoài phạm vi bốn màn, đã được duyệt
+
+- Trang Standards (bộ tiêu chuẩn theo chủ đề): anh Henry yêu cầu và duyệt 12/2026, dù
+  `CLAUDE.md` chỉ cho bốn màn. Spec ở `01-product-spec.md` mục 3a.
+
 ## Không làm ở bản đầu
 
 Giao diện sáng, bản điện thoại, nhiều người cùng sửa một lúc, thư viện mẫu, sản xuất hàng
-loạt, công cụ vẽ nâng cao (brush, pen, lasso, retouch tay), đọc file PSD có sẵn, phân
-quyền chi tiết.
+loạt, đọc file PSD có sẵn, phân quyền chi tiết. (Brush, Pen, Lasso, Eraser và Retouch tay
+từng nằm ở đây; Henry duyệt làm trong 12/2026.)

@@ -1,0 +1,10 @@
+Inter, JetBrains Mono and Anton are licensed under the SIL Open Font License, Version 1.1.
+Downloaded from Google Fonts (latin, latin-ext and vietnamese subsets).
+https://openfontlicense.org
+
+Display fonts added 12/2026 (Be Vietnam Pro Black, Montserrat Black, Oswald Bold, Roboto
+Condensed Bold, Bangers, Barlow Condensed ExtraBold, Saira Condensed Black, Kanit Black,
+Paytone One, Bungee) are licensed under the SIL Open Font License, Version 1.1. Each family's
+licence, copyright line and Reserved Font Names are in licences/. They are the same files the
+server renderer uses (apps/api/assets/fonts/render, see its OFL.txt for how each was made):
+WOFF2 where the font may be repackaged, the unchanged TTF for Paytone One and Saira Condensed.

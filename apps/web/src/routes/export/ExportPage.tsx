@@ -1,5 +1,5 @@
 import { APPROVAL_THRESHOLD, DEFAULT_YOUTUBE_OPTIONS, OWNER_NAME, splitOriginals, TEAMS, type ExportFileId, type ProjectBundle, type PsdOptions, type YoutubeImageOptions } from '@thumbdesk/shared';
-import { ArrowLeft, Download, GraduationCap, Loader2, PackageCheck } from 'lucide-react';
+import { ArrowLeft, CopyPlus, Download, GraduationCap, Loader2, PackageCheck } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { errorMessage } from '@/lib/api';
 import { formatBytes, formatDateTime } from '@/lib/format';
@@ -9,6 +9,7 @@ import { latestRun, useAgentState } from '@/data/use-agent-state';
 import { useEvaluations } from '@/data/use-evaluations';
 import { useProjectLessons } from '@/data/use-lessons';
 import { useProjectEvents } from '@/data/use-project-actions';
+import { copySourceNote, useCopyDesign } from '@/data/use-reuse';
 import { AgentCard, agentStatus } from '@/components/agent-card';
 import { LessonsPanel } from '@/components/lessons-panel';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -143,6 +144,7 @@ export function ExportPage({ bundle }: { bundle: ProjectBundle }) {
   const hasExport = exp?.status === 'active';
   // Shares its cache with the lessons panel: no extra request.
   const waitingLessons = useProjectLessons(projectId).data?.proposed.length ?? 0;
+  const copyDesign = useCopyDesign();
   const reviewLessons = () => {
     const panel = document.getElementById(LESSONS_ID);
     panel?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -164,6 +166,18 @@ export function ExportPage({ bundle }: { bundle: ProjectBundle }) {
             <ArrowLeft className="h-4 w-4" aria-hidden />
             Back to evaluate
           </Button>
+          {/* docs/12 #4: a finished project is the start of the next episode's thumbnail. */}
+          {hasExport && option && (
+            <Button
+              variant="outline"
+              onClick={() => copyDesign.mutate(projectId)}
+              disabled={copyDesign.isPending}
+              title={`${copySourceNote({ optionId: option.id, optionLabel: option.label, isApproved: Boolean(project.approvedAt) })} Bạn thay ảnh và chữ cho tập mới.`}
+            >
+              {copyDesign.isPending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <CopyPlus className="h-4 w-4" aria-hidden />}
+              Start a new thumbnail from this design
+            </Button>
+          )}
           <Button variant="primary" size="lg" onClick={startExport} disabled={!canExport}>
             {isExporting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <PackageCheck className="h-4 w-4" aria-hidden />}
             {primaryLabel}
@@ -192,6 +206,7 @@ export function ExportPage({ bundle }: { bundle: ProjectBundle }) {
         )}
         {prepared.error && <Banner tone="danger">Không dựng được file trong trình duyệt: {prepared.error}</Banner>}
         {create.error && <Banner tone="danger">{errorMessage(create.error)}</Banner>}
+        {copyDesign.error && <Banner tone="danger">Không tạo được thumbnail mới: {errorMessage(copyDesign.error)}</Banner>}
         {exp?.status === 'failed' && isExportCurrent && <Banner tone="danger">Lần xuất trước lỗi: {exp.errorMessage ?? 'không rõ lý do'}. Bạn bấm xuất lại.</Banner>}
         {isExported && exp && (
           <Banner

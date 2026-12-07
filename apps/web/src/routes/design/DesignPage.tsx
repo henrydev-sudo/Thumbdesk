@@ -135,6 +135,9 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
   /** What a hand tool needs before it can work, e.g. a selected photo layer. */
   const [notice, setNotice] = useState<string | null>(null);
   const [showDurationLabel, setShowDurationLabel] = useState(() => window.localStorage.getItem(DURATION_LABEL_KEY) === '1');
+  /** A project started from an earlier design says so until the user dismisses it (docs/12 #4). */
+  const copiedNoteKey = `thumbdesk.copiedNote.${projectId}`;
+  const [isCopiedNoteOpen, setIsCopiedNoteOpen] = useState(() => Boolean(bundle.project.copiedFromProjectId) && window.localStorage.getItem(copiedNoteKey) !== 'dismissed');
   const panels = useSidePanels();
   const textInput = useRef<HTMLTextAreaElement>(null);
   /** Arrow-key moves in progress: shown live, saved as one change when the keys rest. */
@@ -910,6 +913,26 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
         </Button>
       </div>
 
+      {isCopiedNoteOpen && (
+        <Banner
+          tone="info"
+          className="rounded-none border-x-0 border-t-0"
+          action={
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                window.localStorage.setItem(copiedNoteKey, 'dismissed');
+                setIsCopiedNoteOpen(false);
+              }}
+            >
+              Dismiss
+            </Button>
+          }
+        >
+          Thay ảnh và chữ cho tập này. Thiết kế được chép từ một dự án trước, mỗi layer vẫn ghi ai đã làm; bạn kéo ảnh mới vào hoặc chọn ở Add image.
+        </Banner>
+      )}
       {editor.status === 'offline' && (
         <Banner tone="warning" className="rounded-none border-x-0 border-t-0">
           Mất kết nối khi lưu. {editor.pendingCount} thao tác đang được giữ trong máy và sẽ tự lưu khi có mạng.

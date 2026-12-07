@@ -3,6 +3,7 @@ import {
   blendModeOf,
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
+  CURVE_CHANNELS,
   DEFAULT_TEXT_LINE_HEIGHT,
   fadesOf,
   findLayer,
@@ -244,8 +245,13 @@ function bakedAdjustment(doc: DesignDocument, layer: AdjustmentLayer, assets: As
   return { ...area, data };
 }
 
-function adjustmentData(layer: Pick<AdjustmentLayer, 'brightness' | 'contrast' | 'saturation' | 'hue'>, which: 'brightness/contrast' | 'hue/saturation'): NonNullable<PsdLayer['adjustment']> {
+function adjustmentData(
+  layer: Pick<AdjustmentLayer, 'brightness' | 'contrast' | 'saturation' | 'hue'> & Partial<Pick<AdjustmentLayer, 'curves'>>,
+  which: 'brightness/contrast' | 'hue/saturation' | 'curves',
+): NonNullable<PsdLayer['adjustment']> {
   if (which === 'brightness/contrast') return { type: 'brightness/contrast', brightness: layer.brightness, contrast: layer.contrast, useLegacy: false };
+  // Photoshop's channels in order: the master (RGB), then red, green and blue; an empty channel is left out.
+  if (which === 'curves') return { type: 'curves', channels: CURVE_CHANNELS.map((c) => (layer.curves?.[c] ?? []).map((p) => ({ input: p.x, output: p.y }))) };
   return { type: 'hue/saturation', master: { hue: layer.hue, saturation: layer.saturation, lightness: 0 } };
 }
 

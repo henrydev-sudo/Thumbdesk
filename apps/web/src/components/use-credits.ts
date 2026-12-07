@@ -1,4 +1,4 @@
-import { formatCredits, priceKeyOf, type AgentId, type CreditSummary, type PriceKey } from '@thumbdesk/shared';
+import { formatCredits, PRICE_KEYS, type AgentId, type CreditSummary, type PriceKey } from '@thumbdesk/shared';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 
@@ -15,11 +15,15 @@ export function useCreditSummary(isEnabled = true) {
   });
 }
 
-/** The price in millicredits of work that runs these agents (or the topic analysis); 0 when nothing is charged. */
-export function priceOf(summary: CreditSummary | undefined, work: ReadonlyArray<AgentId | 'standard_analysis'>): number {
+/** Work that has a price: an agent run, or a price key itself (the topic analysis, an AI photo edit). */
+export type PricedWork = AgentId | PriceKey;
+
+/** The price in millicredits of this work; 0 when nothing is charged. */
+export function priceOf(summary: CreditSummary | undefined, work: ReadonlyArray<PricedWork>): number {
   if (!summary?.isBillingOn) return 0;
   return work.reduce((sum, item) => {
-    const key: PriceKey | null = item === 'standard_analysis' ? item : priceKeyOf(item);
+    // An agent whose id is a price key is priced by it; other agents are free.
+    const key: PriceKey | null = (PRICE_KEYS as readonly string[]).includes(item) ? (item as PriceKey) : null;
     if (!key || summary.freeKeys.includes(key)) return sum;
     return sum + (summary.prices[key] ?? 0);
   }, 0);
@@ -29,11 +33,11 @@ export function priceOf(summary: CreditSummary | undefined, work: ReadonlyArray<
  * The end of an AI button's label: " · 0.12 credit", or nothing when the work is free here
  * (single-user mode, or simulated agents). The button then says what will happen.
  */
-export function priceSuffix(summary: CreditSummary | undefined, work: ReadonlyArray<AgentId | 'standard_analysis'>): string {
+export function priceSuffix(summary: CreditSummary | undefined, work: ReadonlyArray<PricedWork>): string {
   const priceMc = priceOf(summary, work);
   return priceMc > 0 ? ` · ${formatCredits(priceMc)} credit` : '';
 }
 
-export function usePriceSuffix(work: ReadonlyArray<AgentId | 'standard_analysis'>): string {
+export function usePriceSuffix(work: ReadonlyArray<PricedWork>): string {
   return priceSuffix(useCreditSummary().data, work);
 }

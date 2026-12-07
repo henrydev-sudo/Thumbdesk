@@ -100,3 +100,60 @@ test('the PSD plan keeps effects: Layer Style named in the note, light as adjust
   assert.equal(plan[1]?.render.type === 'clippedAdjustment' && plan[1].render.adjustment, 'brightness/contrast');
   assert.match(plan[2]?.note ?? '', /Layer Style: viền/);
 });
+
+test('3D depth stacks the shape towards its angle under the layer, shading to the far colour; the PSD bake is the same pixels', async () => {
+  const { extrudePixels } = await import('./layer-effects.js');
+  const depth: LayerEffect = { id: 'x', isVisible: true, kind: 'extrude', color: '#804000', farColor: '#000000', angle: 0, depth: 10, opacity: 1 };
+  const data = square();
+  applyLayerEffects(data, W, H, [depth], 1);
+  assert.deepEqual(px(data, 40, 30), [200, 40, 40, 255], 'the layer covers its depth');
+  assert.deepEqual(px(data, 50, 30), [115, 58, 0, 255], 'next to the edge: close to the near colour');
+  assert.deepEqual(px(data, 59, 30), [0, 0, 0, 255], 'at the far end: the far colour');
+  assert.equal(px(data, 61, 30)[3], 0, 'no further than the depth');
+  assert.equal(px(data, 40, 45)[3], 0, 'only towards the angle');
+  assert.equal(effectsReach([depth], 2), 22, 'the depth is reached, scaled, with the usual 2 px margin');
+
+  // The PSD bakes the depth alone; laid under the plain layer it gives what the renderers draw.
+  const baked = extrudePixels(square(), W, H, 'x', [depth], 1);
+  assert.equal(baked[(30 * W + 40) * 4 + 3], 255, 'under the layer too: the depth is a full picture of its own');
+  for (const x of [50, 55, 59, 61]) assert.deepEqual(px(baked, x, 30), px(data, x, 30), `same pixel at x ${x}`);
+  const hidden = extrudePixels(square(), W, H, 'x', [{ ...depth, isVisible: false }], 1);
+  assert.ok(hidden.every((v) => v === 0), 'a hidden depth bakes to nothing');
+});
+
+test('3D depth is pushed out of the outline too, and an outline effect stays on top of it', () => {
+  const effects: LayerEffect[] = [
+    { id: 'x', isVisible: true, kind: 'extrude', color: '#804000', angle: 90, depth: 8, opacity: 0.5 },
+    { ...defaultEffect('stroke', 's'), size: 3, color: '#FFFFFF' } as LayerEffect,
+  ];
+  const data = square();
+  applyLayerEffects(data, W, H, effects, 1);
+  assert.deepEqual(px(data, 40, 41), [255, 255, 255, 255], 'the outline is drawn over the depth');
+  assert.equal(px(data, 40, 49)[3], 128, 'the depth starts under the outline and is laid on at its opacity');
+  assert.equal(px(data, 40, 51)[3], 0, 'as deep as the outline plus the depth');
+});
+
+test('the PSD plan bakes each 3D depth into a picture layer just under its layer and names uploaded fonts', async () => {
+  const { buildPsdPlan } = await import('./psd-plan.js');
+  const ref = 'org-font:0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b';
+  const text = {
+    id: 't', name: 'Text · KHỐI', isVisible: true, isLocked: false, opacity: 1, kind: 'text' as const, text: 'KHỐI', fontFamily: ref, fontSize: 120, fill: '#FFD400',
+    transform: { x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0 }, provenance: { origin: 'user' as const },
+    effects: [{ id: 'd', isVisible: true, kind: 'extrude', color: '#804000', angle: 45, depth: 20, opacity: 1 }] as LayerEffect[],
+  };
+  const plan = buildPsdPlan({
+    document: { width: 1280, height: 720, layers: [text] } as never,
+    psdOptions: { keepTextEditable: true, keepMasks: true, embedOriginals: false } as never,
+    rejectedOptions: [],
+    sourceImages: [],
+    names: { userNames: {} } as never,
+    viewerUserId: 'u',
+    decidedByName: 'Henry',
+    orgFonts: [{ ref, family: 'SVN Gilroy Black' }],
+  });
+  assert.deepEqual(plan.map((e) => e.render.type), ['layer', 'extrudeBaked'], 'the depth right under the text');
+  assert.equal(plan[1]?.title, 'Text · KHỐI · 3D depth');
+  assert.match(plan[1]?.psdName ?? '', /^Text · KHỐI · 3D depth \[/);
+  assert.match(plan[0]?.note ?? '', /font SVN Gilroy Black \(font tải lên, cần cài trong Photoshop\)/);
+  assert.doesNotMatch(plan[0]?.note ?? '', /Layer Style/, 'the depth is not a Layer Style');
+});

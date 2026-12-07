@@ -44,7 +44,7 @@ export async function getOption(optionId: string): Promise<DesignOption> {
   return toOptionDto(await requireOption(db, optionId));
 }
 
-function validDocument(doc: DesignDocument): DesignDocument {
+export function validDocument(doc: DesignDocument): DesignDocument {
   const parsed = designDocumentSchema.safeParse(doc);
   if (!parsed.success) {
     throw new AppError('VALIDATION_FAILED', `The change would make the design invalid: ${parsed.error.issues[0]?.message ?? ''}`);
@@ -52,7 +52,7 @@ function validDocument(doc: DesignDocument): DesignDocument {
   return parsed.data;
 }
 
-function applyOrFail(doc: DesignDocument, patch: DocumentPatch): DesignDocument {
+export function applyOrFail(doc: DesignDocument, patch: DocumentPatch): DesignDocument {
   try {
     return applyPatch(doc, patch);
   } catch (error) {
@@ -68,7 +68,7 @@ type Merged = { layerId: string; fileId: string };
  * Looking at another option writes nothing (docs/08 #15). The first change a person makes or
  * keeps on an option they switched to is what records the pick, once, just before it.
  */
-async function recordPickBeforeChange(tx: DbOrTx, option: { id: string; projectId: string; label: string }, userId: string): Promise<void> {
+export async function recordPickBeforeChange(tx: DbOrTx, option: { id: string; projectId: string; label: string }, userId: string): Promise<void> {
   const lastPick = await findLastProjectEventOfAction(tx, option.projectId, 'option_selected');
   if (lastPick?.optionId === option.id) return;
   await appendEvent(tx, {
@@ -273,7 +273,8 @@ function stacks(events: EventRow[]): { undo: EventRow[]; redo: EventRow[]; previ
   const previousOf = new Map<string, DesignDocument>();
   let current: DesignDocument | null = null;
   for (const e of events) {
-    if (e.action === 'options_created') {
+    // A design copied from an earlier project starts the option like a created one (docs/12 #4).
+    if (e.action === 'options_created' || e.action === 'design_copied') {
       current = e.documentAfter;
       continue;
     }

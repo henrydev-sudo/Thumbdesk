@@ -8,7 +8,7 @@ export type { EventRow };
 export const GENESIS_HASH = '0'.repeat(64);
 
 /** Actions that change a document (they carry documentAfter and take part in undo/redo). */
-export const DOCUMENT_ACTIONS = ['options_created', 'manual_edit', 'proposal_kept', 'undo', 'redo'] as const;
+export const DOCUMENT_ACTIONS = ['options_created', 'design_copied', 'manual_edit', 'proposal_kept', 'undo', 'redo'] as const;
 /** Actions that are a human decision (docs/04-psd-export.md section 6). */
 export const DECISION_ACTIONS = ['decision', 'option_selected', 'approved'] as const;
 /** User actions that count as manual edits. */

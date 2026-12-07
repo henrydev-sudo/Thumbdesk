@@ -93,7 +93,7 @@ export const copyrightAgent = defineAgent({
     const originalsIn = (folder: string): ManifestOriginal[] =>
       exportRow.contents.flatMap((c) => {
         const photo = c.path.startsWith(`${folder}/`) ? photoByFile.get(c.fileId) : undefined;
-        return photo ? [{ path: c.path, originalFileName: photo.originalFileName, sha256: photo.sha256, uploadedAt: photo.uploadedAt }] : [];
+        return photo ? [{ path: c.path, originalFileName: photo.originalFileName, sha256: photo.sha256, uploadedAt: photo.uploadedAt, ...(photo.originNote ? { origin: photo.originNote } : {}) }] : [];
       });
 
     const entries: Array<{ path: string; data: Buffer }> = [];
@@ -168,15 +168,20 @@ export const copyrightAgent = defineAgent({
         ]);
         w.heading('Tuyên bố');
         w.paragraph(`${OWNER_NAME} là chủ sở hữu thumbnail này. Thumbnail được dựng từ ${photos.used.length} ảnh gốc do người của ${OWNER_NAME} tải lên, qua ${human.manualEdits} thao tác tay và ${human.decisions} quyết định của người, cùng ${human.agentSteps} bước do AI agent làm theo yêu cầu và được người duyệt.`);
-        const photoRows = (list: typeof photos.used) => list.map((s) => [s.originalFileName, fmt(new Date(s.uploadedAt)), `${s.sha256.slice(0, 16)}…`]);
+        // Where each original came from (docs/12): this project, an earlier project (same file), the channel's assets, a video frame.
+        const photoRows = (list: typeof photos.used) => list.map((s) => [s.originalFileName, s.originNote ?? 'Tải lên dự án này', fmt(new Date(s.uploadedAt)), `${s.sha256.slice(0, 16)}…`]);
         if (photos.used.length > 0) {
           w.heading('Ảnh gốc dùng trong thiết kế');
-          w.table(['Ảnh', 'Tải lên lúc', 'sha256'], photoRows(photos.used), [229, 130, 140]);
+          w.table(['Ảnh', 'Nguồn', 'Vào dự án lúc', 'sha256'], photoRows(photos.used), [130, 159, 100, 110]);
+        }
+        const fromEarlier = photos.used.filter((s) => s.copiedFromProjectId !== null).length;
+        if (fromEarlier > 0) {
+          w.paragraph(`${fromEarlier} ảnh gốc ở trên đến từ dự án trước của kênh: dự án này dùng lại đúng file đã lưu (cùng sha256), không tải lên lại.`);
         }
         if (photos.other.length > 0) {
           w.heading('Ảnh gốc khác của dự án');
           w.paragraph(`${photos.other.length} ảnh dưới đây được tải lên cho dự án nhưng không có trong bản đã duyệt.${selected.has('originals') ? ` Trong file zip, chúng nằm riêng ở ${ORIGINALS_OTHER_FOLDER}.` : ''}`);
-          w.table(['Ảnh', 'Tải lên lúc', 'sha256'], photoRows(photos.other), [229, 130, 140]);
+          w.table(['Ảnh', 'Nguồn', 'Vào dự án lúc', 'sha256'], photoRows(photos.other), [130, 159, 100, 110]);
         }
         if (aiPictures > 0) {
           w.paragraph(`Thumbnail có ${aiPictures} ảnh do Image agent vẽ bằng mô hình tạo ảnh AI theo mô tả của người, được người duyệt. Các ảnh này không phải ảnh gốc do người tải lên; layer của chúng ghi "AI picture" và tên Image agent.`);

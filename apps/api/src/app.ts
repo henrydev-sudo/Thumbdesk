@@ -12,6 +12,8 @@ import { creditsRoutes } from './modules/credits/credits.routes.js';
 import { usageRoutes } from './modules/usage/usage.routes.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
 import { designRoutes } from './modules/design/design.routes.js';
+import { channelAssetsRoutes } from './modules/channel-assets/channel-assets.routes.js';
+import { copiesRoutes } from './modules/copies/copies.routes.js';
 import { evaluationsRoutes } from './modules/evaluations/evaluations.routes.js';
 import { exportsRoutes } from './modules/exports/exports.routes.js';
 import { filesRoutes } from './modules/files/files.routes.js';
@@ -67,6 +69,8 @@ export async function buildApp(options: { logger?: boolean } = {}): Promise<Fast
       await api.register(agentSettingsRoutes);
       await api.register(feedRoutes);
       await api.register(designRoutes);
+      await api.register(channelAssetsRoutes);
+      await api.register(copiesRoutes);
       await api.register(evaluationsRoutes);
       await api.register(abTestsRoutes);
       await api.register(exportsRoutes);

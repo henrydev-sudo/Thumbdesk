@@ -4,6 +4,7 @@ import type { Brief, CutoutMethod } from '@thumbdesk/shared';
 import type { DbOrTx } from '../../db/client.js';
 import { inOrg, projectInOrg } from '../../db/org-scope.js';
 import { agentRuns, benchmarks, evaluations, projects, sourceImages, teamRuns } from '../../db/schema.js';
+import { shareCutoutWithAsset } from '../channel-assets/channel-assets.queries.js';
 
 export type AgentRunRow = typeof agentRuns.$inferSelect;
 export type TeamRunRow = typeof teamRuns.$inferSelect;
@@ -138,6 +139,8 @@ export async function setCutout(
     .update(sourceImages)
     .set({ cutoutFileId, maskFileId, cutoutMethod, updatedAt: new Date(), updatedBy: 'system' })
     .where(and(eq(sourceImages.id, sourceImageId), projectInOrg(sourceImages.projectId)));
+  // A photo from the channel's asset shelf is cut out once; later projects reuse it (docs/12 #5).
+  await shareCutoutWithAsset(db, sourceImageId, cutoutFileId, maskFileId, cutoutMethod);
 }
 
 /**

@@ -24,6 +24,7 @@ import { findTemplate } from '../../standards/standards.queries.js';
 import type { AgentContext } from '../agent-types.js';
 import type { ProviderImage } from '../providers/index.js';
 import { imageSize, textWidth } from './design-helpers.js';
+import { describeChannelAssets } from '../../channel-assets/channel-assets.service.js';
 
 /**
  * What real agents tell the model: the request, the design as pictures, and the layers as
@@ -130,6 +131,8 @@ export async function describeProject(ctx: AgentContext, forAgent?: LessonAgentI
     channel?.identity
       ? `Channel design identity, saved by the user (keep to it; "channel_style" is judged against it): ${describeChannelIdentity(channel.identity)}.`
       : 'Channel design identity: none saved.',
+    // The shelf of logos, the host's photos and props (docs/12 #5): names and kinds only.
+    await describeChannelAssets(ctx.tx, ctx.project.channelId, ctx.sourceImages),
     `Video title: ${ctx.project.videoTitle || '(none yet)'}`,
     `The user's request (Vietnamese): ${ctx.project.description || '(empty)'}`,
     brief

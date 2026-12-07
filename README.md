@@ -20,7 +20,7 @@ One command installs ThumbDesk as an app and keeps it up to date. It installs wh
 `~/THUMBDESK`) and asks for no admin password of its own:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/henrydev-sudo/Thumbdesk/claude/compassionate-edison-3jiib4/scripts/setup-mac.sh -o /tmp/thumbdesk-setup.sh && bash /tmp/thumbdesk-setup.sh ~/THUMBDESK
+curl -fsSL https://raw.githubusercontent.com/henrydev-sudo/Thumbdesk/main/scripts/setup-mac.sh -o /tmp/thumbdesk-setup.sh && bash /tmp/thumbdesk-setup.sh ~/THUMBDESK
 ```
 
 After that:

@@ -34,6 +34,8 @@ wait_for() {
 }
 thumbdesk() { /bin/bash "$TARGET/scripts/mac/thumbdesk.sh" "$@"; }
 head_short() { git -C "$TARGET" rev-parse --short HEAD; }
+# The version before HEAD: on a merge commit (main), the merged branch, not main's old line.
+previous_version() { git -C "$TARGET" rev-parse -q --verify "HEAD^2" || git -C "$TARGET" rev-parse "HEAD~1"; }
 health_version() { curl -fs http://localhost:3001/api/health | sed -E 's/.*"version":"([^"]*)".*/\1/'; }
 runs_version() { [ "$(health_version)" = "$1" ]; }
 api_pid() { lsof -nP -t -iTCP:3001 -sTCP:LISTEN 2>/dev/null | head -1; }
@@ -154,7 +156,7 @@ echo "::endgroup::"
 
 echo "::group::3. The updater installs a newer version"
 # A Mac that is one version behind: the folder and the record of what was built.
-git -C "$TARGET" reset -q --hard HEAD~1
+git -C "$TARGET" reset -q --hard "$(previous_version)"
 git -C "$TARGET" rev-parse HEAD > "$STATE/built-commit"
 echo "the folder is now at $(head_short), one version behind GitHub"
 before="$(api_pid)"
@@ -171,7 +173,7 @@ echo "::endgroup::"
 echo "::group::4. Install again over an old version running in a Terminal window, with an edited file"
 thumbdesk uninstall
 check "the ports are free after uninstall" wait_for 60 ports_free
-git -C "$TARGET" reset -q --hard HEAD~1
+git -C "$TARGET" reset -q --hard "$(previous_version)"
 echo "# edited by hand" >> "$TARGET/README.md"
 (cd "$TARGET" && nohup pnpm dev > "$OUT/dev.log" 2>&1 &)
 check "the old version runs in the foreground" wait_for 180 curl -fs http://localhost:3001/api/health
@@ -222,7 +224,8 @@ ditto -x -k "$OUT/ThumbDesk-Installer.zip" "$OUT/unpacked"
 COMMAND="$OUT/unpacked/ThumbDesk Installer/Install ThumbDesk.command"
 check "the package unpacks with a runnable installer" test -x "$COMMAND"
 check "the package has the guide" test -s "$OUT/unpacked/ThumbDesk Installer/Huong dan cai dat.html"
-"$COMMAND" < /dev/null 2>&1 | tee "$OUT/install-5.log"
+# The command downloads the setup script from GitHub; here it uses the one being tested.
+THUMBDESK_SETUP_URL="file://$SETUP" "$COMMAND" < /dev/null 2>&1 | tee "$OUT/install-5.log"
 code="${PIPESTATUS[0]}"
 if [ "$code" = "0" ]; then pass "the installer from the package finished"; else fail "the installer from the package stopped with code $code"; fi
 check "it installed into the home folder" test "$(sed -n 's/^ROOT="\(.*\)"$/\1/p' "$STATE/service.sh")" = "$HOME/THUMBDESK"

@@ -25,6 +25,8 @@ UPDATE_EVERY_SECONDS=300
 MAX_LOG_BYTES=20000000
 # How long an update waits for the agents to finish before it restarts the app anyway.
 MAX_BUSY_WAIT_SECONDS=1200
+# Installs made before 12/2026 follow this branch; the updater moves them to main.
+RETIRED_BRANCH="claude/compassionate-edison-3jiib4"
 export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 
 mkdir -p "$STATE" "$LOGS"
@@ -305,6 +307,19 @@ cmd_update() {
   local branch remote local_head
   branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"
   [ -n "$branch" ] && [ "$branch" != "HEAD" ] || { log "not on a branch; nothing to follow"; exit 0; }
+  # The first install branch was merged into main (12/2026) and is retired: move to main once.
+  if [ "$branch" = "$RETIRED_BRANCH" ]; then
+    git fetch --quiet origin main 2>/dev/null || exit 0
+    if [ -z "$(git status --porcelain --untracked-files=no)" ] && git merge-base --is-ancestor "$(head_commit)" FETCH_HEAD; then
+      git checkout --quiet -B main FETCH_HEAD || { log "could not move to main"; exit 1; }
+      log "moved from $RETIRED_BRANCH to main"
+      branch=main
+    else
+      notify_once "retired-branch" "ThumbDesk đã chuyển sang nhánh main nhưng máy này chưa tự chuyển được. Bạn chạy lại lệnh cài đặt."
+      log "could not move from $RETIRED_BRANCH to main (edited files or local commits)"
+      exit 0
+    fi
+  fi
   # No network is normal (laptop on the road): try again next time, quietly.
   git fetch --quiet origin "$branch" 2>/dev/null || exit 0
   remote="$(git rev-parse FETCH_HEAD)"

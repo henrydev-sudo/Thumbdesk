@@ -27,7 +27,7 @@ for arg in "$@"; do
 done
 TARGET="${TARGET:-$HOME/THUMBDESK}"
 REPO_URL="https://github.com/henrydev-sudo/Thumbdesk.git"
-BRANCH="claude/compassionate-edison-3jiib4"
+BRANCH="main"
 export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 
 step() { printf '\n\033[1;35m==> %s\033[0m\n' "$1"; }

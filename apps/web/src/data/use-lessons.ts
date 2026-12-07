@@ -34,6 +34,15 @@ export function useDecideLesson(projectId: string) {
   });
 }
 
+/** Keep or Discard several proposed lessons at once; the API logs one decision per lesson. */
+export function useDecideLessons(projectId: string) {
+  const refresh = useRefreshLessons(projectId);
+  return useMutation({
+    mutationFn: ({ ids, decision }: { ids: string[]; decision: 'kept' | 'discarded' }) => api.post<Lesson[]>('/lessons/decisions', { ids, decision }),
+    onSettled: refresh,
+  });
+}
+
 export function useRetireLesson(projectId: string) {
   const refresh = useRefreshLessons(projectId);
   return useMutation({ mutationFn: (id: string) => api.delete<void>(`/lessons/${id}`), onSettled: refresh });

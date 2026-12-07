@@ -1,5 +1,5 @@
 import { APPROVAL_THRESHOLD, DEFAULT_YOUTUBE_OPTIONS, OWNER_NAME, TEAMS, type ExportFileId, type ProjectBundle, type PsdOptions, type YoutubeImageOptions } from '@thumbdesk/shared';
-import { ArrowLeft, Download, Loader2, PackageCheck } from 'lucide-react';
+import { ArrowLeft, Download, GraduationCap, Loader2, PackageCheck } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { errorMessage } from '@/lib/api';
 import { formatBytes, formatDateTime } from '@/lib/format';
@@ -7,6 +7,7 @@ import { navigate, screenPath } from '@/lib/router';
 import { DocumentView } from '@/canvas/document-view';
 import { latestRun, useAgentState } from '@/data/use-agent-state';
 import { useEvaluations } from '@/data/use-evaluations';
+import { useProjectLessons } from '@/data/use-lessons';
 import { useProjectEvents } from '@/data/use-project-actions';
 import { AgentCard, agentStatus } from '@/components/agent-card';
 import { LessonsPanel } from '@/components/lessons-panel';
@@ -25,6 +26,7 @@ import { useCreateExport, useHumanWork, useLatestExport, usePreparedFiles, usePs
 
 const ALL_FILES: ExportFileId[] = ['youtube', 'png', 'psd', 'originals', 'history', 'ownership', 'reference'];
 const DEFAULT_PSD: PsdOptions = { embedOriginals: true, keepTextEditable: true, keepMasks: true };
+const LESSONS_ID = 'export-lessons';
 
 /** Manifest paths that make up each file choice, to show real sizes after export. */
 function manifestBytes(id: ExportFileId, files: Array<{ path: string; bytes: number }>): number | null {
@@ -133,6 +135,13 @@ export function ExportPage({ bundle }: { bundle: ProjectBundle }) {
   const state = agentState.data;
   const exportTeam = state?.activeTeamRun?.team === 'export' ? state.activeTeamRun : null;
   const hasExport = exp?.status === 'active';
+  // Shares its cache with the lessons panel: no extra request.
+  const waitingLessons = useProjectLessons(projectId).data?.proposed.length ?? 0;
+  const reviewLessons = () => {
+    const panel = document.getElementById(LESSONS_ID);
+    panel?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    panel?.focus({ preventScroll: true });
+  };
   const primaryLabel = isExporting ? (step ?? 'Exporting…') : isExported ? `Export again · ${sizeLabel}` : `Export ${fileCount} files · ${sizeLabel}`;
   const exportedFiles = exp?.manifest ? exp.manifest.files.length + MANIFEST_FILES : 0;
   const exportedBytes = exp?.manifest ? exp.manifest.files.reduce((s, f) => s + f.bytes, 0) : 0;
@@ -195,10 +204,24 @@ export function ExportPage({ bundle }: { bundle: ProjectBundle }) {
           </Banner>
         )}
         {exp?.status === 'active' && isExportCurrent && !isSameChoice && <Banner tone="info">Lựa chọn đã đổi sau lần xuất trước. Bạn bấm xuất lại để có bộ file mới.</Banner>}
+        {/* docs/08 #18: right after an export, ask for the coach's lessons to be reviewed. Not a modal: the files are ready either way. */}
+        {hasExport && waitingLessons > 0 && (
+          <Banner
+            tone="info"
+            action={
+              <Button size="sm" variant="outline" onClick={reviewLessons}>
+                <GraduationCap className="h-3.5 w-3.5" aria-hidden />
+                Review {waitingLessons === 1 ? '1 lesson' : `${waitingLessons} lessons`}
+              </Button>
+            }
+          >
+            {waitingLessons === 1 ? 'Coach agent đề xuất 1 bài học' : `Coach agent đề xuất ${waitingLessons} bài học`} cho thumbnail sau của kênh này. Đội AI chỉ dùng bài học bạn giữ; bạn giữ hoặc bỏ từng bài, hoặc nhiều bài một lần.
+          </Banner>
+        )}
       </div>
 
       {/* Once the files are out, the lessons are the next thing to look at; before that they wait at the bottom. */}
-      {hasExport && <LessonsPanel projectId={projectId} state={state} isBusy={isBusy} withCoach className="mx-6 mt-3" />}
+      {hasExport && <LessonsPanel id={LESSONS_ID} projectId={projectId} state={state} isBusy={isBusy} withCoach className="mx-6 mt-3" />}
 
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,340px)_minmax(0,1fr)_minmax(0,1fr)] gap-4 p-6">
         <div className="space-y-4">

@@ -161,12 +161,12 @@ Cả 9 việc của mức 1 và mức 2 đã làm. Mỗi việc ra cùng một �
 
 | Việc | Người dùng | Agent |
 |---|---|---|
-| 1. Chữ nhiều màu | Bôi đen chữ, chọn Words color, Words outline | Text agent tô từ khoá (`highlights`) |
+| 1. Chữ nhiều màu | Bôi đen chữ, chọn Words color, Words outline, Words size | Text agent tô và phóng to từ khoá (`highlights`, có `size`) |
 | 2. Blend mode | Mục Blend, 16 cách trộn | Color agent đặt cách trộn cho layer ánh sáng |
 | 3. Mask mềm | Fade Bottom, Top, Left, Right, Oval; Eraser có Softness | Layout agent làm ảnh mờ dần (`fades`) |
 | 4. Nhóm | Ctrl+G, nút Group, menu nhóm ở cột Layers | Layout agent gom nhóm (`groups`) |
 | 5. Clipping | "Clip to layer below", Ctrl+Alt+G | Layout agent kẹp layer (`clips`) |
-| 6. Thêm chỉnh màu | Exposure, Vibrance, Temperature, Shadows, Highlights, Blur, Sharpen, Vignette | Color agent dùng các thông số mới; làm mờ riêng ảnh nền |
+| 6. Thêm chỉnh màu | Exposure, Vibrance, Temperature, Shadows, Highlights, Curves, Blur, Sharpen, Vignette | Color agent dùng các thông số mới, đề xuất đường cong (`curves`); làm mờ riêng ảnh nền |
 | 7. Căn, chia đều | Align to Each other hoặc Canvas; Distribute | Không cần: layout agent đặt vị trí trực tiếp |
 | 8. Copy, paste style | Ctrl+Alt+C, Ctrl+Alt+V, nút trong Properties | Không cần |
 | 9. Gradient | Gradient fill cho chữ và hình | Text agent tô gradient (`gradient`) |
@@ -175,11 +175,38 @@ Khác với gợi ý ở mục 3:
 
 - Vùng mờ (fade) lưu thành thông số trên layer (hướng, độ dài), không lưu thành file mask riêng.
   Ảnh gốc vẫn không đổi; vùng mờ đi theo layer khi dời hay đổi cỡ; PSD ghi thành layer mask.
-- Chữ màu riêng chỉ có màu và viền cho từng đoạn, chưa có cỡ chữ riêng cho từng đoạn.
-- Chưa làm Curves.
 - Nhóm chỉ một cấp: nhóm không chứa nhóm. Nhóm là nhãn trên từng layer, các layer của một nhóm luôn
   nằm liền nhau.
 - Clipping không đi qua layer chỉnh màu: layer kẹp tìm layer ảnh, chữ hoặc hình gần nhất bên dưới.
+
+Curves (07/12/2026):
+
+- Layer chỉnh màu có mục Curves trong Properties: một đường chung (RGB) và một đường riêng cho
+  Red, Green, Blue. Kéo điểm để uốn, bấm vào chỗ trống để thêm điểm (tối đa 7 điểm mỗi đường), bấm
+  đúp hoặc bấm Remove point để bỏ điểm. Phím mũi tên dời điểm 1 đơn vị, giữ Shift dời 10. Ô Input,
+  Output để gõ số. Có sẵn Contrast S, Brighten, Darken, Fade blacks, Warm; Reset để bỏ đường cong.
+- Đường cong đi qua đúng các điểm, không vồng quá điểm. Đường riêng của từng màu chạy trước, đường
+  chung chạy sau, như Photoshop. Thứ tự trong một layer: Blur, Sharpen, các thanh sáng và màu, Curves,
+  rồi Vignette.
+- PSD ghi thành layer Curves, tắt bật được trong Photoshop. Layer có thêm Blur, Sharpen hoặc Vignette
+  thì vẫn ghi thành ảnh đã chỉnh như trước.
+- Color agent đề xuất đường cong. Máy chủ làm tròn, giới hạn 0 đến 255, xếp lại thứ tự, bỏ điểm thừa
+  và bỏ đường thẳng trước khi đưa cho bạn.
+
+Cỡ chữ riêng cho từng đoạn (07/12/2026):
+
+- Bôi đen chữ trong ô Text, đặt Words size từ 50 đến 200 phần trăm cỡ của layer. Reset selected
+  words trả lại màu, viền và cỡ của layer.
+- Mọi chữ trên một dòng đứng chung một đường chân chữ. Dòng cao theo chữ lớn nhất trên dòng đó, nên
+  dòng có chữ to đẩy các dòng dưới xuống. Khoảng cách chữ (letter spacing) và độ dày viền không đổi
+  theo cỡ.
+- Cảnh báo dấu tiếng Việt chạm dòng trên tính theo cỡ từng chữ: chữ to ở dòng dưới cần nhiều chỗ hơn.
+- PSD ghi mỗi đoạn với cỡ chữ riêng và khoảng dòng riêng, để dòng nằm đúng chỗ như trên ảnh. Mở PSD
+  có chữ nhiều cỡ thì giữ lại các đoạn đó.
+- Text agent đặt `size` cho từ khoá. Máy chủ giới hạn 0,5 đến 2 lần và tăng khoảng dòng nếu chữ to
+  làm dấu chạm dòng trên.
+- Khi so ảnh, phát hiện máy chủ đo chữ font JetBrains Mono rộng hơn trình duyệt một chút ở mọi đoạn.
+  Đã sửa; chữ canh giữa hoặc canh phải bằng font này giờ cũng khớp trình duyệt.
 
 Còn hạn chế:
 

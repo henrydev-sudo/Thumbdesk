@@ -105,6 +105,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
   const events = useProjectEvents(projectId);
   const select = useSelectOption(projectId);
   const runAgent = useRunAgent(projectId);
+  const placeRun = useRunAgent(projectId);
   const draftScoring = useDraftScore(projectId);
   const evaluations = useEvaluations(projectId);
   const credits = useCreditSummary().data;
@@ -124,6 +125,8 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
   const [isHandDrawn, setIsHandDrawn] = useState(false);
   const [isElementsOpen, setIsElementsOpen] = useState(false);
   const [ringColor, setRingColor] = useState<RingColor>('white');
+  /** "Place with AI": offered right after a photo layer is added, until it is used or dismissed. */
+  const [placeOffer, setPlaceOffer] = useState<{ layerId: string; name: string } | null>(null);
   const [pickedColor, setPickedColor] = useState<string | null>(null);
   const [hoverColor, setHoverColor] = useState<string | null>(null);
   const [brushSize, setBrushSize] = useState(24);
@@ -531,11 +534,23 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
       : null;
 
   /** Places an original as a new layer. A picture just uploaded keeps the panel open for the next one. */
+  /**
+   * The one place a new photo layer is added (picked, uploaded, and later pasted or dropped).
+   * It also offers "Place with AI" for that layer; nothing runs until the user asks.
+   */
   const addPhoto = (source: SourceImage, isKeepingPanel = false) => {
     const layer = buildPhotoLayer(source);
     edit([{ op: 'addLayer', layer, index: 0 }], `Placed photo ${source.originalFileName} as a new layer`);
     setSelectedId(layer.id);
+    setPlaceOffer({ layerId: layer.id, name: layer.name });
+    placeRun.reset();
     if (!isKeepingPanel) setTool('move');
+  };
+  // The offer goes when its layer is no longer on the open option (deleted, undone, other option).
+  const placeTarget = placeOffer && doc?.layers.some((l) => l.id === placeOffer.layerId && l.kind === 'image') ? placeOffer : null;
+  const placeWithAi = () => {
+    if (!optionId || !placeTarget) return;
+    placeRun.mutate({ agentId: 'layout', optionId, input: { focusLayerId: placeTarget.layerId } }, { onSuccess: () => setPlaceOffer(null) });
   };
 
   const psd = useOpenPsd({
@@ -1022,6 +1037,33 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
       {notice && (
         <Banner tone="warning" className="rounded-none border-x-0 border-t-0" action={<Button size="sm" variant="ghost" onClick={() => setNotice(null)}>Dismiss</Button>}>
           {notice}
+        </Banner>
+      )}
+      {placeTarget && (
+        <Banner
+          tone="info"
+          className="rounded-none border-x-0 border-t-0"
+          action={
+            <div className="flex items-center gap-1">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={placeWithAi}
+                disabled={isReadOnly || Boolean(pending) || editor.pendingCount > 0 || placeRun.isPending}
+                title={pending ? 'Giữ hoặc bỏ đề xuất trước' : editor.pendingCount > 0 ? 'Đang lưu thao tác của bạn' : undefined}
+              >
+                <Sparkles className="h-3.5 w-3.5" aria-hidden />
+                Place with AI{priceSuffix(credits, ['layout'])}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setPlaceOffer(null)}>
+                Dismiss
+              </Button>
+            </div>
+          }
+        >
+          {placeRun.error
+            ? errorMessage(placeRun.error)
+            : `Đã thêm ${placeTarget.name}. Layout agent có thể đề xuất chỗ đặt và cỡ cho riêng ảnh này; bạn giữ hoặc bỏ như mọi đề xuất.`}
         </Banner>
       )}
       {psd.progress && (

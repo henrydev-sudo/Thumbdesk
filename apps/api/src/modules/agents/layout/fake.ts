@@ -2,16 +2,29 @@ import { z } from 'zod';
 import { CANVAS_WIDTH, type DocumentPatch } from '@thumbdesk/shared';
 import { AgentFailure, defineAgent } from '../agent-types.js';
 import { estimateTextWidth, imageSize } from '../shared/design-helpers.js';
+import { focusLayerIdOf, requireFocusLayer, simulatedPlacement } from './focus.js';
 
-/** Fake: mirrors the layout left-to-right. The background stays where it is. */
+/**
+ * Fake: mirrors the layout left-to-right. The background stays where it is. With
+ * `{ focusLayerId }` ("Place with AI") it places only that photo.
+ */
 export const layoutAgent = defineAgent({
   id: 'layout',
   needsOption: true,
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.object({}),
-  async run(_input, ctx) {
+  async run(input, ctx) {
     const doc = ctx.document;
     if (!doc) throw new AgentFailure('Chưa có thiết kế để sắp bố cục.');
+    const focusLayerId = focusLayerIdOf(input);
+    if (focusLayerId) {
+      const layer = requireFocusLayer(doc, focusLayerId);
+      return {
+        resultNote: `Đã đề xuất chỗ đặt ${layer.name}`,
+        output: {},
+        proposal: { label: `Layout agent · placed ${layer.name}`.slice(0, 80), note: 'Đặt ảnh vừa thêm đứng trên mép dưới, phía không có chữ.', patch: simulatedPlacement(doc, layer, ctx) },
+      };
+    }
     const patch: DocumentPatch = [];
     for (const layer of doc.layers) {
       if (layer.isLocked || (layer.kind !== 'image' && layer.kind !== 'text')) continue;

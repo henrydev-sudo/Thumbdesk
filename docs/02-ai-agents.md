@@ -37,6 +37,14 @@ mới (nhãn kế tiếp, một dòng `options_created`); layer bị đổi gi�
 `editedBy: idea`. Không có đề xuất Keep / Discard, vì phương án đang mở không đổi. Hết nhãn thì
 lần chạy thất bại trước khi hỏi mô hình và hoàn lại credit. Giá: `idea`.
 
+Place with AI (12/2026, `docs/12` #15): chạy `layout` với `input: { focusLayerId }`, id của layer ảnh
+người dùng vừa thêm. Layer phải nằm ở cấp trên cùng, là ảnh và không khoá; không thì lần chạy
+thất bại kèm lý do. Mô hình (`purpose: 'layout.place'`, khung lệnh "layout") được bảo chỉ đặt layer
+này, hệ số cỡ từ 0,25 đến 4. Máy chủ chỉ giữ thao tác trên layer đó: di chuyển, cỡ, mờ dần, kẹp;
+bỏ mọi `moves`, `fades`, `clips` của layer khác, `groups` và `addPhotos`. Agent giả đặt ảnh cao
+khoảng 70% khung, đứng trên mép dưới, phía không có chữ chính. Kết quả là đề xuất thường
+(Keep / Discard). Phía web gọi từ `addPhoto` trong `DesignPage.tsx`, hàm duy nhất thêm layer ảnh mới.
+
 Hai trường trả lời mới (07/12/2026):
 
 - Color agent, mỗi layer chỉnh màu: `curves` gồm `rgb`, `red`, `green`, `blue`, mỗi cái là danh sách

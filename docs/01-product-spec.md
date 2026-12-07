@@ -391,6 +391,12 @@ Bố cục từ trái sang phải:
       trong 45% chiều rộng và 60% chiều cao khung, không phóng to quá cỡ gốc (docs/08 #14).
     Layer trỏ tới ảnh gốc đã lưu, không sao chép hay sửa ảnh gốc; nguồn gốc ghi "Your
     photo". Máy chủ chỉ nhận ảnh gốc của dự án và không nhận mask gửi kèm.
+    - **Place with AI · <giá> (thêm 12/2026, `docs/12` #15):** ngay khi một ảnh được đặt thành
+      layer mới (chọn, tải lên, và cả dán hoặc kéo thả khi có), một dòng mời hiện dưới thanh trên:
+      "Place with AI" và "Dismiss". Không có gì tự chạy. Bấm thì Layout agent đề xuất chỗ đặt và
+      cỡ cho riêng layer đó (có thể thêm mờ dần hoặc kẹp cho chính nó), thành một đề xuất thường
+      để bạn giữ hoặc bỏ ở cột AI team; các layer khác không đổi. Giá là giá Layout agent. Dòng
+      mời mất khi bạn bấm, bỏ qua, xoá layer đó hoặc đổi phương án.
   - **Mở file PSD:** trình duyệt đọc file (bằng `ag-psd`, trong Web Worker), tối đa 300 MB
     và 200 layer. Nhóm được mở ra (nhóm ẩn thì layer bên trong ẩn); layer mask áp vào độ
     trong suốt của layer. Mỗi layer ảnh thành một PNG và được lưu làm ảnh gốc: layer dưới

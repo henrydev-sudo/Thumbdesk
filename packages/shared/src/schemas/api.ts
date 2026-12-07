@@ -1,6 +1,9 @@
 import { z } from 'zod';
-import { CANVAS_HEIGHT, CANVAS_WIDTH, CRITERION_LABEL_MAX, CUTOUT_METHODS, DEFAULT_YOUTUBE_OPTIONS, EXPORT_FILE_IDS, FIX_AGENT_IDS, LAYER_KINDS, LESSON_AGENT_IDS, OPTION_LABELS, RUBRIC_TOTAL, TEAMS, TEMPLATE_STARTER_KEYS, TEXT_FONTS, YOUTUBE_IMAGE_FORMATS, YOUTUBE_IMAGE_SIZES, YOUTUBE_SIZE_TARGETS , criteriaProblem } from '../constants.js';
+import { CANVAS_HEIGHT, CANVAS_WIDTH, CRITERION_LABEL_MAX, CUTOUT_METHODS, DEFAULT_YOUTUBE_OPTIONS, EXPORT_FILE_IDS, FIX_AGENT_IDS, LAYER_KINDS, LESSON_AGENT_IDS, OPTION_LABELS, RUBRIC_TOTAL, TEAMS, TEMPLATE_STARTER_KEYS, YOUTUBE_IMAGE_FORMATS, YOUTUBE_IMAGE_SIZES, YOUTUBE_SIZE_TARGETS , criteriaProblem } from '../constants.js';
 import { activeAgentIdSchema, agentIdSchema, designDocumentSchema, documentPatchSchema } from './design-document.js';
+import { copySourceSchema } from './reuse.js';
+import { photoEditSchema } from '../lib/photo-edits.js';
+import { fontFamilySchema, fontLabel, isOrgFontRef, type OrgFontInfo } from '../lib/fonts.js';
 
 const id = z.string().min(1);
 const isoDate = z.string();
@@ -18,7 +21,8 @@ export const hexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Màu phải
  * channel: the text style the idea agent builds options with, and notes every agent reads.
  */
 export const channelIdentitySchema = z.object({
-  fontFamily: z.enum(TEXT_FONTS),
+  /** A bundled font or one the organisation uploaded (docs/12 #3); the API checks the upload is the organisation's. */
+  fontFamily: fontFamilySchema,
   textFill: hexColorSchema,
   textStroke: hexColorSchema,
   /** The channel's own colour; a second choice for the text, and what the colour agent keeps. */
@@ -40,9 +44,9 @@ export const DEFAULT_CHANNEL_IDENTITY: ChannelIdentity = {
 };
 
 /** The identity in one line, as agents read it and as the history records it. */
-export function describeChannelIdentity(identity: ChannelIdentity): string {
+export function describeChannelIdentity(identity: ChannelIdentity, orgFonts: readonly Pick<OrgFontInfo, 'ref' | 'family'>[] = []): string {
   return [
-    `font ${identity.fontFamily}`,
+    `font ${isOrgFontRef(identity.fontFamily) ? `"${fontLabel(identity.fontFamily, orgFonts)}" (uploaded by the team)` : identity.fontFamily}`,
     `text colour ${identity.textFill} with outline ${identity.textStroke}`,
     `channel colour ${identity.accentColor}`,
     `at most ${identity.maxWords} words${identity.textCase === 'upper' ? ', in capitals' : ''}`,
@@ -106,6 +110,9 @@ export const projectSchema = z.object({
   approvedBy: z.string().nullable(),
   approvedOptionId: z.string().nullable(),
   approvedDocumentVersion: z.number().int().nullable(),
+  /** Set when the project started from an earlier project's design (docs/12 #4). */
+  copiedFromProjectId: z.string().nullable(),
+  copiedFromOptionId: z.string().nullable(),
   createdAt: isoDate,
   createdBy: z.string(),
   updatedAt: isoDate,
@@ -139,6 +146,11 @@ export const sourceImageSchema = z.object({
    */
   cutoutMethod: z.enum(CUTOUT_METHODS).nullable(),
   uploadedAt: isoDate,
+  /** Where the picture came from when it is not a plain upload: a video frame, a channel asset, an earlier project. */
+  originNote: z.string().nullable(),
+  /** The earlier project whose original this record points at (the same file and sha256). */
+  copiedFromProjectId: z.string().nullable(),
+  channelAssetId: z.string().nullable(),
 });
 export type SourceImage = z.infer<typeof sourceImageSchema>;
 
@@ -245,7 +257,7 @@ export const templateLayoutSchema = z.object({
   /** A colour block behind the text. */
   band: slotBox.extend({ fill: hexColorSchema, opacity: z.number().min(0.05).max(1) }).nullable(),
   /** The template's own text style. Null: the channel identity's, or the idea agent's choice. */
-  textStyle: z.object({ fontFamily: z.enum(TEXT_FONTS), fill: hexColorSchema, strokeColor: hexColorSchema }).nullable(),
+  textStyle: z.object({ fontFamily: fontFamilySchema, fill: hexColorSchema, strokeColor: hexColorSchema }).nullable(),
 });
 export type TemplateLayout = z.infer<typeof templateLayoutSchema>;
 
@@ -469,6 +481,8 @@ export const agentRunSchema = z.object({
   errorMessage: z.string().nullable(),
   /** The idea reference the run read or scored, when it was about one. */
   ideaReferenceId: z.string().nullable(),
+  /** The AI photo edit an Image agent run made or tried, so "Try again" can run the same edit. */
+  photoEdit: photoEditSchema.nullable().optional(),
   startedAt: isoDate.nullable(),
   finishedAt: isoDate.nullable(),
 });
@@ -520,6 +534,19 @@ export type ProjectLessons = z.infer<typeof projectLessonsSchema>;
 
 export const createLessonRequestSchema = z.object({ scope: lessonScopeSchema, agentId: z.enum(LESSON_AGENT_IDS).nullable().default(null), text: lessonText });
 export const decideLessonRequestSchema = z.object({ decision: z.enum(['kept', 'discarded']) });
+/**
+ * Keep or discard several proposed lessons at once (docs/08 #18). Still one decision per
+ * lesson, each logged like a single one; the whole batch is refused if one cannot be decided.
+ */
+export const decideLessonsRequestSchema = z.object({
+  ids: z
+    .array(z.string().uuid())
+    .min(1, 'Chọn ít nhất một bài học.')
+    .max(100)
+    .refine((ids) => new Set(ids).size === ids.length, 'Một bài học được chọn hai lần.'),
+  decision: z.enum(['kept', 'discarded']),
+});
+export type DecideLessonsRequest = z.infer<typeof decideLessonsRequestSchema>;
 
 export const teamIdSchema = z.enum(Object.keys(TEAMS) as [keyof typeof TEAMS, ...Array<keyof typeof TEAMS>]);
 
@@ -572,6 +599,8 @@ export const evaluationSchema = z.object({
   total: z.number().int(),
   /** True when the simulated critic made the score: shown as such, never accepted by the approval gate. */
   isSimulated: z.boolean(),
+  /** A quick draft score (docs/12 #13): labelled "Draft score" and never accepted by the approval gate. */
+  isDraft: z.boolean(),
   /** The brief's must-haves, each seen or not on the design. Null on scores made before the check existed. */
   mustHaves: z.array(mustHaveResultSchema).nullable(),
   /** sha256 of the brief the score was made against; null when there was no brief or on older scores. */
@@ -593,6 +622,10 @@ export const latestEvaluationSchema = z.object({
   isKept: z.boolean(),
 });
 export type LatestEvaluation = z.infer<typeof latestEvaluationSchema>;
+
+/** Score the option (Evaluate), or make a quick draft score that never counts for approval (docs/12 #13). */
+export const startEvaluationRequestSchema = z.object({ isDraft: z.boolean().optional() });
+export type StartEvaluationRequest = z.infer<typeof startEvaluationRequestSchema>;
 
 export const approveRequestSchema = z.object({
   /** The user saw which must-haves the critic did not find and approves anyway; written in the history. */
@@ -667,6 +700,17 @@ export const youtubeImageOptionsSchema = z.object({
 });
 export type YoutubeImageOptions = z.infer<typeof youtubeImageOptionsSchema>;
 
+/** One uploaded original in the zip: where it is, what it was called, its hash and upload time. */
+export const manifestOriginalSchema = z.object({
+  path: z.string(),
+  originalFileName: z.string(),
+  sha256: z.string(),
+  uploadedAt: isoDate,
+  /** Where the original came from when it was not uploaded to this project: an earlier project, the channel's assets, a video frame. */
+  origin: z.string().optional(),
+});
+export type ManifestOriginal = z.infer<typeof manifestOriginalSchema>;
+
 export const manifestSchema = z.object({
   project: z.string(),
   owner: z.string(),
@@ -677,6 +721,17 @@ export const manifestSchema = z.object({
   score: z.number().int(),
   files: z.array(z.object({ path: z.string(), sha256: z.string(), bytes: z.number().int() })),
   historyHeadHash: z.string(),
+  /**
+   * The uploaded originals in the zip, as two lists (docs/08 #19): the ones the approved design
+   * uses, and the project's other photos. Each file is byte-identical to the upload. Absent in
+   * exports made before the split, and when originals were not chosen.
+   */
+  originals: z
+    .object({
+      usedInDesign: z.array(manifestOriginalSchema),
+      otherProjectPhotos: z.array(manifestOriginalSchema),
+    })
+    .optional(),
   humanWork: z.object({
     originalPhotos: z.number().int(),
     manualEdits: z.number().int(),
@@ -730,10 +785,22 @@ export const agentStateSchema = z.object({
   /** Latest run per agent. */
   latest: z.array(agentRunSchema),
   activeTeamRun: teamRunSchema.nullable(),
+  /**
+   * Whether AI photo edits (Expand, Remove, Sharpen, face edits) can run now. isSimulated: the
+   * Image agent is simulated and the edits give labelled stand-ins. reason: why the buttons are
+   * off (no fal.ai key), one line in Vietnamese.
+   */
+  photoEdits: z.object({ isAvailable: z.boolean(), isSimulated: z.boolean(), reason: z.string().nullable() }).optional(),
 });
 export type AgentState = z.infer<typeof agentStateSchema>;
 
-export const projectSummarySchema = z.object({ id, fileName: z.string(), updatedAt: isoDate });
+export const projectSummarySchema = z.object({
+  id,
+  fileName: z.string(),
+  updatedAt: isoDate,
+  /** The design "Start a new thumbnail from this design" would copy; null when there is none yet. */
+  copySource: copySourceSchema.nullable(),
+});
 export type ProjectSummary = z.infer<typeof projectSummarySchema>;
 
 // ---------- Requests ----------

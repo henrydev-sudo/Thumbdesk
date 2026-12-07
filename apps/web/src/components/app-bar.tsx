@@ -1,7 +1,7 @@
 import { useHealth, versionLabel } from '@/data/use-health';
 import type { ProjectSummary } from '@thumbdesk/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, CopyPlus, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, errorMessage } from '@/lib/api';
 import { cn } from '@/lib/cn';
@@ -9,6 +9,7 @@ import { formatDateTime } from '@/lib/format';
 import { agentsPath, Link, navigate, screenPath, SCREENS, standardsPath, useRoute, type Screen } from '@/lib/router';
 import { useRecentProjects } from '@/data/use-project';
 import { keys } from '@/data/keys';
+import { copySourceNote, useCopyDesign } from '@/data/use-reuse';
 import { AiStatus } from './ai-status';
 import { CreditChip } from './credit-chip';
 import { UserMenu } from './user-menu';
@@ -42,7 +43,7 @@ function RecentMenu({ fileName }: { fileName: string }) {
     },
   });
   // One row at a time is being renamed or waits for the remove confirmation.
-  const [rowAction, setRowAction] = useState<{ id: string; kind: 'rename' | 'remove' } | null>(null);
+  const [rowAction, setRowAction] = useState<{ id: string; kind: 'rename' | 'remove' | 'copy' } | null>(null);
   const [nameDraft, setNameDraft] = useState('');
   const route = useRoute();
   const currentId = route.name === 'project' ? route.projectId : null;
@@ -72,6 +73,11 @@ function RecentMenu({ fileName }: { fileName: string }) {
     rename.reset();
     setNameDraft(p.fileName);
     setRowAction({ id: p.id, kind: 'rename' });
+  };
+  const copy = useCopyDesign();
+  const startCopy = (p: ProjectSummary) => {
+    copy.reset();
+    setRowAction({ id: p.id, kind: 'copy' });
   };
   const startRemove = (p: ProjectSummary) => {
     remove.reset();
@@ -104,10 +110,10 @@ function RecentMenu({ fileName }: { fileName: string }) {
   }, [isOpen]);
 
   return (
-    <div ref={ref} className="relative">
+    <div ref={ref} className="relative min-w-0 max-w-56">
       <button
         type="button"
-        className="flex h-8 max-w-56 items-center gap-1.5 rounded px-2 text-sm text-text-2 hover:bg-surface-2 hover:text-text"
+        className="flex h-8 w-full items-center gap-1.5 rounded px-2 text-sm text-text-2 hover:bg-surface-2 hover:text-text"
         aria-haspopup="menu"
         aria-expanded={isOpen}
         onClick={() => setIsOpen((v) => !v)}
@@ -149,6 +155,34 @@ function RecentMenu({ fileName }: { fileName: string }) {
                 </div>
                 {rename.isError && <p className="px-1 pt-1 text-xs text-danger">{errorMessage(rename.error)}</p>}
               </form>
+            ) : rowAction?.id === p.id && rowAction.kind === 'copy' && p.copySource ? (
+              <div key={p.id} className="rounded bg-surface-2 px-2 py-1.5">
+                <p className="truncate text-sm">
+                  Start a new thumbnail from <span className="num">{p.fileName}</span>?
+                </p>
+                <p className="text-xs text-text-2">{copySourceNote(p.copySource)} Layer, hiệu ứng và chữ được chép, ảnh gốc dùng lại đúng file cũ. Bạn thay ảnh và chữ cho tập mới.</p>
+                <div className="mt-1.5 flex gap-1">
+                  <button
+                    type="button"
+                    className="h-7 rounded border border-border-strong px-2 text-xs hover:bg-surface disabled:opacity-60"
+                    onClick={() =>
+                      copy.mutate(p.id, {
+                        onSuccess: () => {
+                          setRowAction(null);
+                          setIsOpen(false);
+                        },
+                      })
+                    }
+                    disabled={copy.isPending}
+                  >
+                    {copy.isPending ? 'Starting…' : `Start from option ${p.copySource.optionLabel}`}
+                  </button>
+                  <button type="button" className="h-7 rounded px-2 text-xs text-text-2 hover:bg-surface hover:text-text" onClick={() => setRowAction(null)}>
+                    Cancel
+                  </button>
+                </div>
+                {copy.isError && <p className="pt-1 text-xs text-danger">{errorMessage(copy.error)}</p>}
+              </div>
             ) : rowAction?.id === p.id && rowAction.kind === 'remove' ? (
               <div key={p.id} className="rounded bg-surface-2 px-2 py-1.5">
                 <p className="truncate text-sm">
@@ -178,6 +212,17 @@ function RecentMenu({ fileName }: { fileName: string }) {
                   <span className={cn('num truncate', p.id === currentId && 'font-medium')}>{p.fileName}</span>
                   <span className="shrink-0 text-xs text-text-3">{formatDateTime(p.updatedAt)}</span>
                 </Link>
+                {p.copySource && (
+                  <button
+                    type="button"
+                    aria-label={`Start a new thumbnail from ${p.fileName}`}
+                    title="Start a new thumbnail from this design"
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-text-3 hover:text-text"
+                    onClick={() => startCopy(p)}
+                  >
+                    <CopyPlus className="h-3.5 w-3.5" aria-hidden />
+                  </button>
+                )}
                 <button type="button" aria-label={`Rename ${p.fileName}`} title="Rename" className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-text-3 hover:text-text" onClick={() => startRename(p)}>
                   <Pencil className="h-3.5 w-3.5" aria-hidden />
                 </button>
@@ -207,7 +252,7 @@ export function AppBar({ projectId, fileName, screen, userInitials, userName }: 
         <span className="h-5 w-px bg-border" aria-hidden />
         <RecentMenu fileName={fileName} />
       </div>
-      <nav aria-label="Steps" className="flex flex-1 items-center justify-center gap-1">
+      <nav aria-label="Steps" className="flex flex-1 shrink-0 items-center justify-center gap-1">
         {SCREENS.map((s, i) => {
           const isCurrent = s === screen;
           return (

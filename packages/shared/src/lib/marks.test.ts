@@ -100,6 +100,10 @@ test('a checked copy keeps who made the layer; anything else added by the user i
   // Claiming to copy an agent's layer while sending other content gives a plain user layer.
   const forged: DocumentPatch = [{ op: 'addLayer', layer: { ...copy, text: 'Mine now' } as Layer, index: 0, copyOf: 't1' }];
   assert.deepEqual(stampProvenance(doc, applyPatch(doc, forged), forged, user, new Map()).layers[0]?.provenance, { origin: 'user' });
+
+  // A checked copy changed later in the same patch (Magnify clips its copy) is still the copy, edited by the user.
+  const changed: DocumentPatch = [...good, { op: 'updateLayer', layerId: 't2', changes: { isClipped: true, opacity: 0.5 } }];
+  assert.deepEqual(stampProvenance(doc, applyPatch(doc, changed), changed, user, new Map()).layers[0]?.provenance, { origin: 'agent', agentId: 'idea', approvedByUserId: 'u1', editedBy: ['user'], copyOf: 't1' });
 });
 
 test('cuts on text are in font sizes and on shapes in fractions of the box, so they follow a resize', () => {

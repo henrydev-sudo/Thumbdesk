@@ -239,7 +239,8 @@ function dispatch(): void {
   if (isSignedIn !== true && running === 0 && Date.now() - signInCheckedAt > RECHECK_SIGN_IN_MS) checkSignIn();
   while (running < MAX_PARALLEL) {
     // A person's session that is listening goes first; the worker takes what it leaves.
-    const job = leaseForWorker({ waitedAtLeastMs: hasListeningSession() ? SESSION_HEAD_START_MS : 0 });
+    // Held for the whole run (plus a moment to settle), so no second run takes it meanwhile.
+    const job = leaseForWorker({ waitedAtLeastMs: hasListeningSession() ? SESSION_HEAD_START_MS : 0, holdMs: opts.runTimeoutMs + 5000 });
     if (!job) break;
     runJob(program, job, opts);
   }

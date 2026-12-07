@@ -26,6 +26,26 @@ Mỗi màn có đúng **một** nút tô màu nhấn, là hành động chính �
 | 3 | Evaluate | Chấm điểm, so sánh, A/B test | Approve and export |
 | 4 | Export | Xuất file và hồ sơ | Export N files · X MB |
 
+**Làm thumbnail mới từ một thiết kế cũ** (docs/12 #4, anh Henry duyệt 12/2026): menu dự án
+gần đây (bấm tên file trên thanh trên cùng) có nút "Start a new thumbnail from this design"
+ở mỗi dự án đã có thiết kế; màn Export của dự án đã xuất cũng có nút này (viền, không tô màu).
+- Mỗi lần tạo đúng một dự án mới, cùng kênh, cùng chủ đề và mẫu thiết kế (nếu chủ đề còn).
+  Không làm hàng loạt. Chỉ trong cùng tổ chức.
+- Thiết kế được chép là phương án đã duyệt, đúng bản lúc duyệt. Chưa duyệt thì chép phương
+  án đang làm, và dòng xác nhận nói rõ điều đó.
+- Layer, hiệu ứng, chỉnh màu, nhóm và chữ được chép nguyên. Nguồn gốc giữ đúng: layer của
+  agent vẫn là của agent, kèm người đã duyệt.
+- Ảnh gốc mà các layer dùng được gắn vào dự án mới, trỏ tới đúng file cũ (cùng file, cùng
+  sha256, không tải lên lại). Mỗi ảnh một dòng lịch sử ghi lấy từ dự án nào.
+- Lịch sử dự án mới mở đầu bằng "Copied from <tên dự án> (option X, …)". Hồ sơ bản quyền
+  ghi các ảnh gốc này là "từ dự án <tên>".
+- Dự án mới mở ở màn Design, có dải "Thay ảnh và chữ cho tập này" (bấm Dismiss để ẩn).
+
+**Phím tắt** (docs/12 #12): ở màn Design, phím "?" mở bảng "Keyboard shortcuts" liệt kê mọi
+phím tắt. Bảng mở được từ nút bàn phím trên thanh công cụ Design và từ menu người dùng
+(chế độ tài khoản). Bảng và bộ xử lý phím đọc chung một danh sách
+(`apps/web/src/routes/design/design-shortcuts.ts`), có test kiểm tra hai bên khớp nhau.
+
 File tham chiếu trong `prototype/`: `S1-Resources`, `S2-Design`, `S3-Evaluate`,
 `S4-Export`, `AppBar`, `Thumb` (hình thumbnail giả lập bằng SVG, bản thật thay bằng canvas).
 
@@ -47,6 +67,23 @@ Bốn thẻ, xếp lưới 2 × 2, cột phải là đội agent của bước n
      hoa đó, màu chữ chỉ lấy trong hai màu của nhận diện; mọi agent đọc nhận diện và ghi
      chú; Critic agent chấm tiêu chí "Matches the channel style" theo nhận diện. Không có
      thì AI tự chọn cho từng thumbnail.
+   - **Channel assets** (docs/12 #5, anh Henry duyệt 12/2026): kho ảnh dùng chung của kênh,
+     nằm ngay dưới nhận diện kênh, không có màn riêng. Mỗi ảnh có loại (Logo, Person, Prop,
+     Graphic) và tên; lưu một lần kèm sha256, theo tổ chức, gỡ được (gỡ mềm, dự án đã dùng
+     vẫn giữ ảnh). Tối đa 40 ảnh mỗi kênh. Ảnh người và đồ vật được cắt nền một lần, lần
+     đầu dùng trong dự án; các lần sau dùng lại phần đã cắt (dấu chấm kèm chữ cho biết đã
+     cắt hay chưa). Logo và Graphic giữ nguyên. Danh sách có đủ bốn trạng thái.
+   - **Fonts (docs/12 #3):** khi sửa kênh có mục nhỏ "Fonts" để tải font riêng của tổ chức.
+     Chỉ nhận TTF hoặc OTF, tối đa 5 MB. Máy chủ đọc chữ ký đầu tệp, không tin đuôi tệp.
+     Tên font lấy từ bảng name của tệp. Tệp lưu một lần với sha256, như ảnh gốc. Mỗi dòng
+     có chữ mẫu, định dạng, dung lượng, người tải. Font thiếu chữ tiếng Việt có chấm vàng
+     "Thiếu n chữ tiếng Việt". Font tải lên hiện ở mọi ô chọn font (nhóm "Uploaded"), ở
+     font nhận diện của kênh, ở kiểu chữ của mẫu thiết kế, và trong danh sách font của
+     agent. Ô chọn font trong Properties có nút tải font ngay cạnh.
+   - Ai trong tổ chức cũng tải font được. Chỉ chủ tổ chức (org owner) bỏ được font khỏi
+     danh sách. Lý do: một font dùng chung cho mọi kênh, mọi thiết kế và mọi agent của tổ
+     chức; một thành viên bỏ font sẽ đổi lựa chọn của cả nhóm. Bỏ font không xoá tệp:
+     thiết kế đã dùng font đó vẫn vẽ và vẫn sửa được, chỉ không chọn mới được nữa.
    - Kênh nhớ chủ đề (topic standard) đã dùng. Dự án mới bắt đầu ở kênh của dự án gần nhất
      và ở chủ đề kênh đó dùng lần trước; đổi dự án chưa có chủ đề sang kênh khác thì nhận
      chủ đề của kênh đó. Cả hai đều ghi vào lịch sử.
@@ -65,6 +102,18 @@ Bốn thẻ, xếp lưới 2 × 2, cột phải là đội agent của bước n
      kể cả sau chuyển hướng), tối đa 25 MB, và nội dung phải thật là JPG, PNG hoặc WebP.
      Link tới một trang web (không phải ảnh) được báo kèm cách lấy link ảnh. Link cần đăng
      nhập hoặc đã hết hạn thì tải ảnh về máy rồi thêm từ máy.
+   - **From this channel**: chọn một ảnh trong Channel assets để đưa vào dự án. Ảnh trỏ tới
+     đúng file đã lưu (không tải lên lại), nguồn gốc là ảnh của người dùng, vào vùng theo
+     loại (Person → Character, Prop → Props, Logo và Graphic → Graphics); lịch sử ghi "from
+     channel assets". Có cùng nút này trong bảng Add image của màn Design. Agent đọc danh
+     sách ảnh của kênh trong ngữ cảnh nhưng vẫn chỉ đề xuất.
+   - **From a video file** (docs/12 #2): chọn một file mp4, mov hoặc webm trong máy. Video
+     phát ngay trong trình duyệt, không tải lên. Có thanh kéo, nút lùi và tiến một khung,
+     và thời điểm đang xem. "Use this frame" (bấm được nhiều lần) vẽ khung hình đúng cỡ gốc
+     của video rồi lưu thành ảnh gốc PNG vào vùng đã chọn, kèm ghi chú như "frame 01:23.4 of
+     interview.mp4" trong lịch sử và hồ sơ. Video trình duyệt không mở được thì báo bằng
+     tiếng Việt và gợi ý xuất một ảnh tĩnh từ phần mềm dựng phim. Có cùng nút này trong bảng
+     Add image của màn Design.
    - Ảnh thả nhầm vùng thì chuyển sang vùng khác bằng nút mũi tên trên ảnh. Chỉ nhãn vùng
      đổi; file gốc, sha256 và thời điểm tải giữ nguyên, và việc chuyển được ghi lịch sử.
    - Ảnh nhỏ hơn mức nên dùng có nhãn "Low resolution" (chấm vàng kèm chữ): ảnh nền dưới
@@ -226,7 +275,8 @@ Anh Henry duyệt thêm trang này ngoài phạm vi bốn màn của `CLAUDE.md`
 - Thẻ **How it runs**: Mode (Auto theo `.env` của máy chủ, Real, Simulated); ô Language
   model (trống là model mặc định của máy chủ; khi máy chủ hỏi Claude qua cầu nối MCP thì
   phiên Claude tự chọn model và ô này ghi rõ điều đó); Image agent có ô Drawing model,
-  Cutout agent có ô Background removal model (model trên fal.ai).
+  Cutout agent có ô Background removal model (model trên fal.ai). Critic có thêm ô Draft score
+  model (trống là dùng Language model): model rẻ hơn cho điểm nháp (`docs/12` #13).
 - Thẻ **Training**: Instructions (tối đa 4000 ký tự) và tối đa 8 Examples (tình huống và
   câu trả lời mong muốn). Cả hai được nối sau khung lệnh cố định của agent, áp dụng cho mọi
   kênh và chủ đề; yêu cầu của người dùng trong từng thumbnail và định dạng câu trả lời vẫn
@@ -281,6 +331,8 @@ Bố cục từ trái sang phải:
     chọn chỉ còn phần trong đường vẽ), "Erase inside" (xoá phần trong đường vẽ), hoặc "Make a
     shape" (tạo một layer hình có viền đúng đường vừa vẽ, tô màu đang chọn). Cắt được layer
     ảnh, chữ, hình và Drawing.
+    Với layer ảnh còn nút "Remove with AI": AI vẽ lại vùng khoanh để xoá vật ở đó (xem mục
+    "Sửa ảnh bằng AI" bên dưới).
   - **Pen:** bấm từng điểm để vẽ đoạn thẳng; bấm rồi kéo để kéo ra tay nắm, đường đi cong
     mượt qua điểm đó (tay nắm hiện hai phía, màu nhấn). Bấm lại điểm đầu, bấm đúp vào điểm
     cuối hoặc nhấn Enter để khép; Backspace bỏ điểm cuối; Esc bỏ cả đường. Khép xong có ba
@@ -297,6 +349,21 @@ Bố cục từ trái sang phải:
     - Layer chữ và hình: phần mềm không tự gộp, vì gộp xong thì không sửa chữ hay hình được
       nữa. Phần mềm báo, và bạn bấm "Merge into picture" ở cột Properties nếu muốn xoá tiếp.
     - Gộp là một bước lịch sử. Bấm Undo last change ngay sau khi gộp để quay về các nét cũ.
+  - **Sửa ảnh bằng AI (thêm 12/2026, docs/12 #1 và #11):** chọn một layer ảnh, mục "AI edits"
+    ở cột Properties và menu chuột phải của layer có "Expand to fill the frame with AI" (chỉ
+    hiện khi ảnh chưa phủ kín khung và chưa tách nền), "Sharpen with AI" (ảnh tới 2048 px) và
+    "Edit face" (chỉ với ảnh người bạn tải lên ở ô Character). "Edit face" mở ô chọn biểu cảm (More surprised,
+    Happier, Angrier, Scared, Sad, Confident), ô gõ thêm, nút "Change expression" và nút
+    "Relight to match the background". Xoá vật thì dùng "Remove with AI" của Lasso hoặc Pen.
+    - Mỗi nút ghi giá credit. Bấm thì Image agent làm việc, tiến độ và đề xuất hiện ở cột AI
+      team. Keep thì có layer mới ngay trên ảnh và layer đó được chọn, ảnh cũ ẩn ngay dưới
+      (bật lại được); Discard thì không đổi gì. Ảnh gốc không bao giờ bị sửa. Lỗi thì "Try
+      again" chạy lại đúng việc sửa đó.
+    - Có khoá fal.ai (của tổ chức hoặc máy chủ) thì luôn sửa thật. Không có khoá: Image agent
+      giả lập thì kết quả là ảnh mẫu có chữ "Simulated"; Image agent thật thì các nút tắt và
+      ghi lý do một câu.
+    - Layer sửa mặt ghi "AI edited face"; tuyên bố sở hữu khi xuất có cảnh báo khuôn mặt đã
+      bị AI sửa.
   - **Effects (lớp con của một layer, thêm 12/2026, chi tiết ở `docs/10-layer-effects.md`):**
     layer ảnh, chữ, hình và Drawing có mục "Effects" ở cột Properties. "Add effect" thêm
     Outline (viền ngoài), Drop shadow, Outer glow, Rim light (sáng viền trong) hoặc Light and
@@ -343,10 +410,38 @@ Bố cục từ trái sang phải:
     Brightness, Contrast, Saturation, Hue ở cột Layers. Layer này nằm trên cùng nên đổi mọi
     thứ đang thấy trong vùng; kéo nó xuống dưới một layer để layer đó không bị đổi. Khi đang
     chọn một layer chỉnh vùng, "Move adjustment here" dời nó sang vùng vừa khoanh.
+    - **Magnify this area (thêm 12/2026, `docs/12` #9):** chọn layer ảnh ở cột Layers, khoanh
+      vùng trên ảnh đó rồi bấm nút. Phần mềm thêm một nhóm "Magnify · <ảnh>" gồm: vòng tròn
+      có viền (White ring hoặc Red ring, chọn ở ô bên cạnh) và bóng mềm, đặt bên phía còn
+      trống; bản sao của ảnh to gấp đôi, kẹp trong vòng tròn; vòng mảnh quanh vùng đã khoanh;
+      mũi tên từ vùng tới vòng tròn. Ảnh gốc không đổi; bản sao giữ nguồn gốc của ảnh. Đều là
+      layer thường, sửa được, PSD giữ đủ layer.
+    - **Before / after split (thêm 12/2026):** hai ảnh đặt cạnh nhau, mỗi ảnh phủ kín một nửa
+      khung và kẹp trong nửa đó, vạch trắng ở giữa, nhãn ở góc dưới mỗi nửa. Dùng hai ảnh đang
+      chọn ở cột Layers (giữ Shift); không chọn thì dùng hai ảnh thêm sau cùng, ảnh cũ hơn bên
+      trái. Nhãn là "Trước / Sau" khi tên hay mô tả video có dấu tiếng Việt, không thì
+      "Before / After"; viết hoa nếu nhận diện kênh chọn chữ in hoa. Cả cụm thành nhóm
+      "Before / after", nằm ở chỗ của ảnh cao hơn trong hai ảnh, nên chữ phía trên vẫn ở trên.
+      Ảnh đang khoá thì phần mềm báo để bạn mở khoá trước.
   - **Shape:** chọn Arrow, Frame, Circle hoặc Box và một màu, rồi kéo trên ảnh để vẽ. Mũi tên
     chạy từ điểm bắt đầu kéo tới điểm thả. Giữ Shift để vẽ hình vuông, tròn đều, hoặc mũi
     tên theo bước 45°. Hình là một layer của người dùng: di chuyển, xoay, kéo tay nắm để đổi
     cỡ (viền giữ nguyên độ dày), đổi màu nền, màu và độ dày viền ở cột Layers.
+    - **Curved arrow (thêm 12/2026, `docs/12` #14):** kéo từ đầu mũi tên tới đích; mũi tên
+      cong sẵn về một phía. Khi chọn bằng Move, mũi tên có một nút tròn ở giữa: kéo nút đó để
+      uốn, hai đầu đứng yên. "Hand-drawn" làm nét không đều như vẽ bằng bút dạ. Cột Properties
+      có Thickness (độ dày nét) và Hand-drawn.
+    - **Elements (thêm 12/2026, `docs/12` #7):** nút "Elements" mở khung có ba thẻ:
+      - Icons: khoảng 40 biểu tượng nét (Lucide, giấy phép ISC). Thêm vào giữa ảnh với màu
+        đang chọn; đổi Line color, Line width, Fill, cỡ và hiệu ứng như mọi hình.
+      - Emoji: khoảng 50 emoji Twemoji (giấy phép CC-BY 4.0), giữ màu gốc; đổi cỡ và thêm
+        hiệu ứng được. Thiết kế có emoji thì hồ sơ quyền sở hữu khi xuất ghi nguồn Twemoji.
+      - Labels: NEW, FREE, LIVE, thẻ giá 99K, TOP 1, SALE. Mỗi nhãn là một nhóm hai layer
+        thường (hộp và chữ) tên "Label · NEW"; sửa chữ, màu hay tách nhóm như mọi layer.
+      - Ô tìm kiếm nhận tiếng Anh và tiếng Việt, có dấu hay không dấu ("lửa", "lua", "fire").
+        Mục dùng gần đây đứng đầu (nhớ trong trình duyệt).
+      - Biểu tượng, emoji và mũi tên cong được vẽ bằng nét vector, giống nhau ở trình duyệt,
+        máy chủ và PSD (trong PSD là layer ảnh đã vẽ sẵn).
   - **Text:** "Add text" thêm một layer chữ của người dùng (font Anton, vàng viền đen) ở
     giữa ảnh; sửa nội dung, cỡ, màu, viền, bóng ở cột Layers như mọi layer chữ.
   - **Add image:** khung thêm ảnh ngay ở màn Design, không cần quay lại Resources.
@@ -362,6 +457,12 @@ Bố cục từ trái sang phải:
       trong 45% chiều rộng và 60% chiều cao khung, không phóng to quá cỡ gốc (docs/08 #14).
     Layer trỏ tới ảnh gốc đã lưu, không sao chép hay sửa ảnh gốc; nguồn gốc ghi "Your
     photo". Máy chủ chỉ nhận ảnh gốc của dự án và không nhận mask gửi kèm.
+    - **Place with AI · <giá> (thêm 12/2026, `docs/12` #15):** ngay khi một ảnh được đặt thành
+      layer mới (chọn, tải lên, và cả dán hoặc kéo thả khi có), một dòng mời hiện dưới thanh trên:
+      "Place with AI" và "Dismiss". Không có gì tự chạy. Bấm thì Layout agent đề xuất chỗ đặt và
+      cỡ cho riêng layer đó (có thể thêm mờ dần hoặc kẹp cho chính nó), thành một đề xuất thường
+      để bạn giữ hoặc bỏ ở cột AI team; các layer khác không đổi. Giá là giá Layout agent. Dòng
+      mời mất khi bạn bấm, bỏ qua, xoá layer đó hoặc đổi phương án.
   - **Mở file PSD:** trình duyệt đọc file (bằng `ag-psd`, trong Web Worker), tối đa 300 MB
     và 200 layer. Nhóm được mở ra (nhóm ẩn thì layer bên trong ẩn); layer mask áp vào độ
     trong suốt của layer. Mỗi layer ảnh thành một PNG và được lưu làm ảnh gốc: layer dưới
@@ -411,22 +512,48 @@ Bố cục từ trái sang phải:
     dòng lịch sử); `[` và `]` đổi thứ tự; Esc bỏ chọn; phím chọn công cụ V (Move), M (Select
     area), L (Lasso), C (Crop), B (Brush), E (Eraser), R (Retouch), N (Pen), U (Shape),
     T (Text), P (Add image), I (Color picker), Z (Zoom).
-  - Layer chữ: chọn font (Anton, Inter, JetBrains Mono) và nút đổi nhanh chữ in hoa, chữ
+  - Layer chữ: chọn font và nút đổi nhanh chữ in hoa, chữ
     thường; căn dòng trái, giữa, phải; nút "Italic" (chữ nghiêng); "Letter spacing" (khoảng
     cách chữ) và "Line height" (khoảng cách dòng). Căn dòng chỉ thấy khác khi chữ có từ hai
     dòng. Font không có bản nghiêng riêng, nên chữ nghiêng là chữ thường nghiêng 12° quanh
     đường chân chữ, giống nhau trên trình duyệt, ảnh máy chủ vẽ và PSD (Faux Italic).
+  - Font có sẵn (12/2026, docs/12 #3): Anton, Inter, JetBrains Mono và mười font tiêu đề đậm
+    đủ dấu tiếng Việt, đều theo giấy phép SIL OFL: Be Vietnam Pro Black, Montserrat Black,
+    Oswald Bold, Roboto Condensed Bold, Bangers, Barlow Condensed ExtraBold, Saira Condensed
+    Black, Kanit Black, Paytone One, Bungee. Tệp giấy phép nằm cạnh font, trong
+    `apps/web/public/fonts/licences` và `apps/api/assets/fonts/render/licences`. Sau đó là
+    nhóm "Uploaded": font tổ chức đã tải lên. Trình duyệt và máy chủ vẽ cùng font, nên ảnh
+    agent nhìn khớp với canvas (sai lệch trung bình dưới 1,3/255). Thiết kế cũ vẫn mở được: font cũ giữ nguyên.
+  - **Channel text styles (docs/12 #8):** cuối Properties của layer chữ có danh sách kiểu chữ
+    của kênh. "Save this style" lưu font, màu hoặc gradient, viền, bóng, hiệu ứng, khoảng
+    cách chữ, chữ nghiêng và kiểu chữ hoa của layer thành một kiểu có tên. Bấm một kiểu để
+    áp cho layer đang chọn: một dòng lịch sử, ghi là sửa của bạn, nguồn gốc layer không
+    đổi. Kiểu đang khớp với layer có chấm "In use". Nút X xoá kiểu khỏi kênh; chữ đã dùng
+    kiểu đó giữ nguyên. Tên kiểu không trùng trong một kênh, tối đa 40 kiểu.
   - Dấu tiếng Việt chạm dòng trên: chữ hoa mang hai dấu chồng (Ấ, Ồ, Ẫ) cần khoảng cách
     dòng lớn hơn, nhất là khi dòng trên có dấu nặng hay chữ có đuôi (g, y, p) và khi chữ có
     viền. Khi có thể chạm, dưới "Line height" hiện thẻ "Accents may touch" (chấm vàng kèm
     chữ) nói dòng nào và mức nên dùng, cùng nút "Set line height to 1.25" đặt luôn mức đó.
-    Đây là quy tắc ước lượng theo font có sẵn: chỉ cảnh báo, không chặn.
+    Mức này tính theo số đo của chính font đang dùng: độ cao dấu chồng, độ sâu dấu nặng,
+    ascent và descent (docs/12 #3). Font tải lên được đo lúc tải. Font không rõ số đo thì
+    dùng quy tắc ước lượng cũ. Chỉ cảnh báo, không chặn.
   - Nút đồng hồ cạnh thanh zoom bật nhãn thời lượng "12:34" ở góc dưới phải, đúng chỗ YouTube
     đè lên thumbnail, để bạn tránh đặt chữ vào đó. Nhãn chỉ hiện trong lúc sửa, không nằm
     trong thiết kế, ảnh xuất hay PSD.
 - **Vùng làm việc (nền xám #222222):** canvas 1280 × 720, thu nhỏ vừa khung. Layer đang
   chọn có khung và 4 tay nắm (layer hình có 8 tay nắm để đổi riêng chiều rộng, chiều cao). Bên dưới là dải "AI options" gồm ba phương án A, B, C để
   chuyển qua lại, và một ô xem trước cỡ điện thoại cập nhật trực tiếp.
+  - **More like this · <giá> (thêm 12/2026, `docs/12` #10):** nút ở đầu dải. Idea agent làm hai
+    biến thể của phương án đang mở, mỗi biến thể đổi một thứ khác nhau (chữ, bố cục lật trái
+    phải, hoặc màu chữ), và thêm thành phương án mới với nhãn kế tiếp. Phương án bạn đang làm
+    giữ nguyên và vẫn được chọn. Giá là giá Idea agent. Dự án đã đủ 24 phương án (A đến X) thì
+    nút tắt và ghi lý do; còn một nhãn thì chỉ thêm một biến thể.
+  - **Draft score · <giá> (thêm 12/2026, `docs/12` #13):** nút cạnh More like this. Critic chấm
+    nhanh phương án đang mở trên ảnh nhỏ (640 px và cỡ điện thoại, không kèm ảnh tham chiếu),
+    mức suy nghĩ thấp, bằng model nháp nếu trang Agents có đặt. Giá riêng "Draft score", rẻ hơn
+    Score. Cạnh nút là điểm hiện tại có chấm và nhãn: "68/100 · Draft score" hoặc
+    "80/100 · Full score". Điểm nháp không bao giờ dùng để duyệt. Bản đã có điểm đầy đủ được
+    giữ thì nút tắt.
 - **Cột Layers (300 px; 264 px khi cửa sổ hẹp hơn 1440 px):** danh sách layer, layer trên cùng ở đầu. Mỗi dòng có ảnh thu nhỏ
   của riêng layer đó (vẽ bằng cùng bộ vẽ với canvas, nền ô cờ là chỗ trong suốt, góc ảnh có
   biểu tượng loại layer), nút mắt để ẩn hiện, nút khoá, tên và nguồn gốc (You, AI cut-out,
@@ -472,6 +599,17 @@ agent sửa đúng chỗ mà người dùng không phải tả lại. Bản th�
 màu, viền, bóng); ẩn hiện, đổi thứ tự, khoá layer; cắt khung giữ 16:9; hoàn tác và làm lại
 không giới hạn trong phiên. Brush, Eraser, Retouch, Pen và Lasso đã có từ 12/2026 (mô tả
 ở trên).
+
+**Dán, thả và chép layer** (docs/12 #6):
+- Ctrl/Cmd+V một ảnh đã copy: ảnh được lưu thành ảnh gốc (cùng cách dán ở Resources, vào
+  vùng Graphics, đầy thì sang vùng còn chỗ) và đặt lên thiết kế thành layer mới. Kéo file
+  ảnh thả lên canvas cũng vậy, layer nằm đúng chỗ thả.
+- Ctrl/Cmd+C các layer đang chọn rồi Ctrl/Cmd+V: dán được trong cùng phương án (bản dán
+  lệch xuống một chút), sang phương án A/B/C khác, hoặc sang dự án khác của cùng tổ chức.
+  Trình duyệt chỉ nhớ dự án, phương án và mã layer (localStorage); máy chủ đọc layer từ
+  thiết kế đã lưu, gắn ảnh gốc như khi làm thumbnail mới từ thiết kế cũ, và từ chối dự án
+  của tổ chức khác. Layer dán giữ nguyên nguồn gốc; lịch sử ghi "Pasted … from …".
+- Ctrl/Cmd+J (hoặc Ctrl/Cmd+D) nhân bản layer đang chọn.
 
 **Trạng thái phải có:** đang tải thiết kế (khung xương), agent đang chạy (khoá các nút Run
 khác, hiện tên agent đang làm), agent lỗi (thẻ đề xuất hiện lý do và nút thử lại), mất kết
@@ -585,6 +723,19 @@ tiêu chí khác (mục 3a):
 | 8 | Technical (kích thước, dung lượng, vùng an toàn) | 5 | |
 
 Ngưỡng duyệt: **75/100**. Dưới ngưỡng thì nút chính bị khoá, hiện "Approve · needs 75".
+
+**Điểm nháp (thêm 12/2026, `docs/12` #13):**
+- Điểm nháp hiện với nhãn "Draft score" (cột trái, nút chọn phương án ghi "Draft", bảng so
+  sánh ghi "· Draft score") và một dòng nhắc ở bảng tiêu chí. Nút chính hiện "Approve · needs a
+  full score"; API từ chối duyệt bằng `SCORE_DRAFT` dù điểm nháp từ 75 trở lên. Nút "Score
+  again" đổi thành "Full score".
+- Màn hiện điểm đầy đủ mới nhất khi nó còn hiệu lực, để một điểm nháp chấm sau không che nó;
+  không có thì hiện điểm mới nhất, nháp hay đầy đủ.
+- Tự chấm khi mở Evaluate: khi chấm không tốn credit (một người dùng, hoặc Critic giả lập),
+  phương án đang mở chưa có điểm đầy đủ cho bản hiện tại thì Critic chấm đầy đủ một lần. Điểm
+  nháp không tính là đã có điểm. Khi chấm tốn credit thì không tự chấm: bạn bấm Score, nút ghi giá.
+- Sau khi bạn giữ một lần sửa ("Fix with AI"), Critic chấm lại. Nếu Critic có model nháp ở trang
+  Agents thì lần chấm lại này là điểm nháp; bạn bấm Full score trước khi duyệt.
 
 **Điểm ổn định và gắn với brief (docs/08 #9 đến #12):**
 - Mỗi lần chấm ghi phiên bản thiết kế, phiên bản bộ tiêu chí và mã băm nội dung brief. Điểm

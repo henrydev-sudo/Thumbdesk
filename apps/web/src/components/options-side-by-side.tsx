@@ -17,7 +17,8 @@ const PHONE_WIDTH = 168;
 function ScoreLine({ evaluation, isCurrent, isScoring }: { evaluation: Evaluation | null; isCurrent: boolean; isScoring: boolean }) {
   if (isScoring) return <StatusDot tone="accent" label="Scoring…" isPulsing />;
   if (!evaluation || !isCurrent) return <StatusDot tone="muted" label={evaluation ? 'Score out of date' : 'Not scored yet'} />;
-  if (evaluation.isSimulated) return <StatusDot tone="warning" label={`${evaluation.total}/100 · simulated`} />;
+  if (evaluation.isSimulated) return <StatusDot tone="warning" label={`${evaluation.total}/100 · ${evaluation.isDraft ? 'draft, ' : ''}simulated`} />;
+  if (evaluation.isDraft) return <StatusDot tone="warning" label={`${evaluation.total}/100 · Draft score`} />;
   const isPass = evaluation.total >= APPROVAL_THRESHOLD;
   return <StatusDot tone={isPass ? 'success' : 'danger'} label={`${evaluation.total}/100 · ${isPass ? 'Pass' : `Below ${APPROVAL_THRESHOLD}`}`} />;
 }

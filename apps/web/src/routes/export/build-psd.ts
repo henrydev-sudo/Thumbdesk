@@ -1,12 +1,16 @@
 import {
   applyFades,
+  BUILT_IN_FONTS,
   blendModeOf,
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
+  CURVE_CHANNELS,
   DEFAULT_TEXT_LINE_HEIGHT,
   fadesOf,
   findLayer,
+  isBuiltInFont,
   isClippedLayer,
+  hasWordSizes,
   PSD_BLEND_NAMES,
   regionPixels,
   styledLines,
@@ -16,6 +20,7 @@ import {
   type Layer,
   type LayerEffect,
   type OptionLabel,
+  type OrgFontInfo,
   type PsdPlanEntry,
   type Region,
   type SourceImage,
@@ -23,7 +28,7 @@ import {
 } from '@thumbdesk/shared';
 import type { BlendMode, Layer as PsdLayer, LayerEffectsInfo, Psd } from 'ag-psd';
 import type { Assets } from '@/canvas/assets';
-import { bitmapPixels, cutsMaskPixels, layerBox, maskPixels, renderDocument, renderLayerPixels, textAscent, textLayout, type LayerPixels } from '@/canvas/render';
+import { bitmapPixels, cutsMaskPixels, layerBox, maskPixels, renderDocument, renderExtrudePixels, renderLayerPixels, textBaselines, textLayout, type LayerPixels } from '@/canvas/render';
 import type { PsdWorkerRequest, PsdWorkerResponse } from './psd.worker';
 
 type Rgb = { r: number; g: number; b: number };
@@ -44,7 +49,14 @@ export function parseColor(value: string): { rgb: Rgb; alpha: number } {
 }
 
 /** PostScript names for the fonts ThumbDesk uses. */
-const POSTSCRIPT: Record<string, string> = { Anton: 'Anton-Regular', Inter: 'Inter-Regular' };
+/**
+ * The name Photoshop looks a font up by: the bundled fonts' PostScript names, an uploaded
+ * font's own name from its file (docs/12 #3; it has to be installed where the PSD is opened).
+ */
+function psdFontName(fontFamily: string, orgFonts: readonly Pick<OrgFontInfo, 'ref' | 'postscriptName'>[]): string {
+  if (isBuiltInFont(fontFamily)) return BUILT_IN_FONTS[fontFamily].postscriptName;
+  return orgFonts.find((f) => f.ref === fontFamily)?.postscriptName ?? fontFamily;
+}
 
 function textEffects(layer: TextLayer): LayerEffectsInfo | undefined {
   const scale = Math.abs(layer.transform.scaleY);
@@ -130,7 +142,7 @@ function pixelLayer(px: LayerPixels | null): Pick<PsdLayer, 'left' | 'top' | 'im
   return { left: px.left, top: px.top, imageData: { width: px.width, height: px.height, data: px.data } };
 }
 
-function textData(layer: TextLayer): NonNullable<PsdLayer['text']> {
+function textData(layer: TextLayer, orgFonts: PsdSources['orgFonts']): NonNullable<PsdLayer['text']> {
   const t = layer.transform;
   const rad = (t.rotation * Math.PI) / 180;
   const cos = Math.cos(rad);
@@ -141,14 +153,14 @@ function textData(layer: TextLayer): NonNullable<PsdLayer['text']> {
   const { inner } = textLayout(layer);
   const stroke = layer.strokeColor && layer.strokeWidth ? layer.strokeWidth : 0;
   const lx = (stroke + inner * (align === 'center' ? 0.5 : align === 'right' ? 1 : 0)) * t.scaleX;
-  const ly = textAscent(layer) * t.scaleY;
+  const ly = (textBaselines(layer)[0] ?? 0) * t.scaleY;
   const x = t.x + lx * cos - ly * sin;
   const y = t.y + lx * sin + ly * cos;
   return {
     text: layer.text,
     transform: [cos * t.scaleX, sin * t.scaleX, -sin * t.scaleY, cos * t.scaleY, x, y],
     style: {
-      font: { name: POSTSCRIPT[layer.fontFamily] ?? layer.fontFamily },
+      font: { name: psdFontName(layer.fontFamily, orgFonts ?? []) },
       fontSize: layer.fontSize,
       fillColor: parseColor(layer.fill).rgb,
       leading: layer.fontSize * (layer.lineHeight ?? DEFAULT_TEXT_LINE_HEIGHT),
@@ -162,16 +174,26 @@ function textData(layer: TextLayer): NonNullable<PsdLayer['text']> {
   };
 }
 
-/** The coloured words as Photoshop style runs: every letter (line breaks too) in a run, in order. */
+/**
+ * The coloured and sized words as Photoshop style runs: every letter (line breaks too) in a
+ * run, in order. With word sizes (docs/11) each run has its own font size, and every run of a
+ * line has the distance from the baseline above as its leading: Photoshop moves a line down
+ * by the largest leading on it, so its baselines land where ThumbDesk draws them.
+ */
 function styleRuns(layer: TextLayer): NonNullable<NonNullable<PsdLayer['text']>['styleRuns']> {
   const lines = styledLines(layer);
+  const sized = hasWordSizes(layer);
+  const baselines = sized ? textBaselines(layer) : [];
+  const ownLeading = layer.fontSize * (layer.lineHeight ?? DEFAULT_TEXT_LINE_HEIGHT);
   return lines.flatMap(({ runs }, i) => {
-    const out = runs.map((r) => ({ length: r.text.length, style: { fillColor: parseColor(r.fill ?? layer.fill).rgb } }));
+    const leading = i === 0 ? ownLeading * Math.max(1, ...runs.map((r) => r.size)) : (baselines[i] ?? 0) - (baselines[i - 1] ?? 0);
+    const sizeOf = (size: number) => (sized ? { fontSize: layer.fontSize * size, leading } : {});
+    const out = runs.map((r) => ({ length: r.text.length, style: { fillColor: parseColor(r.fill ?? layer.fill).rgb, ...sizeOf(r.size) } }));
     // The line break belongs to the run before it.
     if (i < lines.length - 1) {
       const last = out[out.length - 1];
       if (last) last.length += 1;
-      else out.push({ length: 1, style: { fillColor: parseColor(layer.fill).rgb } });
+      else out.push({ length: 1, style: { fillColor: parseColor(layer.fill).rgb, ...sizeOf(1) } });
     }
     return out;
   });
@@ -244,8 +266,13 @@ function bakedAdjustment(doc: DesignDocument, layer: AdjustmentLayer, assets: As
   return { ...area, data };
 }
 
-function adjustmentData(layer: Pick<AdjustmentLayer, 'brightness' | 'contrast' | 'saturation' | 'hue'>, which: 'brightness/contrast' | 'hue/saturation'): NonNullable<PsdLayer['adjustment']> {
+function adjustmentData(
+  layer: Pick<AdjustmentLayer, 'brightness' | 'contrast' | 'saturation' | 'hue'> & Partial<Pick<AdjustmentLayer, 'curves'>>,
+  which: 'brightness/contrast' | 'hue/saturation' | 'curves',
+): NonNullable<PsdLayer['adjustment']> {
   if (which === 'brightness/contrast') return { type: 'brightness/contrast', brightness: layer.brightness, contrast: layer.contrast, useLegacy: false };
+  // Photoshop's channels in order: the master (RGB), then red, green and blue; an empty channel is left out.
+  if (which === 'curves') return { type: 'curves', channels: CURVE_CHANNELS.map((c) => (layer.curves?.[c] ?? []).map((p) => ({ input: p.x, output: p.y }))) };
   return { type: 'hue/saturation', master: { hue: layer.hue, saturation: layer.saturation, lightness: 0 } };
 }
 
@@ -264,6 +291,8 @@ export type PsdSources = {
   assets: Assets;
   sourceImages: SourceImage[];
   optionDocuments: Partial<Record<OptionLabel, { document: DesignDocument; assets: Assets }>>;
+  /** The organisation's uploaded fonts, for their PostScript names. */
+  orgFonts?: readonly Pick<OrgFontInfo, 'ref' | 'postscriptName'>[];
 };
 
 function flatOption(doc: DesignDocument, assets: Assets): LayerPixels {
@@ -296,6 +325,10 @@ function toPsdLayer(entry: PsdPlanEntry, src: PsdSources): PsdLayer {
   if (r.type === 'adjustment' && layer.kind === 'adjustment') {
     return { ...base, opacity, adjustment: adjustmentData(layer, r.adjustment), ...(layer.region ? { mask: regionMask(layer.region) } : {}) };
   }
+  if (r.type === 'extrudeBaked') {
+    // The 3D depth (docs/12 #8): a picture under the layer, at the layer's opacity, as the canvas draws it.
+    return { ...base, opacity, ...pixelLayer(renderExtrudePixels(layer, r.effectId, src.assets)) };
+  }
   if (r.type === 'clippedAdjustment') {
     const light = 'effects' in layer ? layer.effects?.find((e) => e.id === r.effectId) : undefined;
     return light?.kind === 'light' ? { ...base, clipping: true, adjustment: adjustmentData(light, r.adjustment) } : base;
@@ -313,7 +346,7 @@ function layerEntry(base: PsdLayer, layer: Layer, r: Extract<PsdPlanEntry['rende
       const effects = textEffects(layer);
       // Photoshop draws editable text itself, so the hand-cut parts go into a layer mask.
       const cuts = cutsMaskPixels(layer);
-      const out: PsdLayer = { ...base, opacity, ...pixelLayer(renderLayerPixels({ ...layer, cuts: undefined }, src.assets, { applyMask: false, textEffects: false })), text: textData(layer), ...(effects ? { effects } : {}) };
+      const out: PsdLayer = { ...base, opacity, ...pixelLayer(renderLayerPixels({ ...layer, cuts: undefined }, src.assets, { applyMask: false, textEffects: false })), text: textData(layer, src.orgFonts), ...(effects ? { effects } : {}) };
       if (cuts) out.mask = { left: 0, top: 0, right: cuts.width, bottom: cuts.height, defaultColor: 255, imageData: { width: cuts.width, height: cuts.height, data: cuts.data } };
       return out;
     }

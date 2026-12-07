@@ -11,6 +11,7 @@ import {
   gradientLine,
   needsSheet,
   styledLines,
+  textLineBoxes,
   type Gradient,
   type PixelSheet,
   type TextRun,
@@ -21,20 +22,24 @@ import {
   hasPhotoEdits,
   DEFAULT_TEXT_LINE_HEIGHT,
   ITALIC_SLANT,
+  isOrgFontRef,
   pointsPath,
+  renderFontFamily,
   shapeGeometry,
   SMOOTH_PASSES,
   visibleEffects,
   type AdjustmentLayer,
   type Cut,
   type DesignDocument,
+  type GroupLayer,
   type ImageLayer,
   type Layer,
   type PaintLayer,
   type ShapeLayer,
   type TextLayer,
 } from '@thumbdesk/shared';
-import { configureFonts, textAscent } from './fonts.js';
+import { rasterize } from './font-host.js';
+import { configureFonts, prepareOrgFonts, textAscent } from './fonts.js';
 
 /**
  * Server-side twin of apps/web/src/canvas/render.ts, for agents that need to look at a
@@ -102,6 +107,28 @@ function flatten(layers: Layer[], alpha: number, out: DrawItem[]): DrawItem[] {
     if (!item.isHidden) out.push(item);
   }
   return out;
+}
+
+/** The fonts of every text layer, groups included. */
+function textFonts(layers: readonly Layer[]): string[] {
+  return layers.flatMap((l) => (l.kind === 'text' ? [l.fontFamily] : l.kind === 'group' ? textFonts(l.children) : []));
+}
+
+/**
+ * The text layer in the fallback font, Anton, when its uploaded font may not be used by this
+ * render (prepareOrgFonts): the renderer's copy of a font is shared by the process, so a
+ * design never draws with another organisation's font.
+ */
+function usableFont(layer: TextLayer, usable: ReadonlySet<string>): TextLayer {
+  return isOrgFontRef(layer.fontFamily) && !usable.has(layer.fontFamily) ? { ...layer, fontFamily: 'Anton' } : layer;
+}
+
+function withUsableFonts(layers: readonly Layer[], usable: ReadonlySet<string>): Layer[] {
+  return layers.map((l): Layer => {
+    if (l.kind === 'text') return usableFont(l, usable);
+    if (l.kind === 'group') return { ...l, children: withUsableFonts(l.children, usable) } satisfies GroupLayer;
+    return l;
+  });
 }
 
 type EmbeddedImage = { href: string; width: number; height: number };
@@ -232,8 +259,8 @@ function imageSvg(layer: ImageLayer, alpha: number, image: EmbeddedImage): strin
   return `<g opacity="${num(alpha * layer.opacity)}"><image href="${image.href}" xlink:href="${image.href}" x="0" y="0" width="${image.width}" height="${image.height}" preserveAspectRatio="none" transform="${transformAttr(layer)}"/></g>`;
 }
 
-function fontAttrs(fontFamily: string, fontSize: number): string {
-  return `font-family="'${escapeXml(fontFamily)}', Impact, sans-serif" font-size="${num(fontSize)}" xml:space="preserve"`;
+export function fontAttrs(fontFamily: string, fontSize: number): string {
+  return `font-family="'${escapeXml(renderFontFamily(fontFamily))}', Impact, sans-serif" font-size="${num(fontSize)}" xml:space="preserve"`;
 }
 
 /** Advance widths already read, per font: text → width at a font size of 1. */
@@ -252,13 +279,17 @@ function inkEdges(data: Buffer, width: number, height: number, channels: number)
   return { left: first + 1 - (column[first] ?? 0) / 255, right: last + (column[last] ?? 0) / 255 };
 }
 
-/** The outer edges of "|text|" drawn at `size`, read through a thin strip across the bars. */
+/**
+ * The outer edges of "|H text H|" drawn at `size`, read through a thin strip across the bars.
+ * The flat-sided H keeps the bars from touching the text or each other: some fonts draw "||"
+ * narrower (JetBrains Mono joins it into one sign), which made every advance too wide.
+ */
 async function barSpan(fontFamily: string, text: string, size: number): Promise<number> {
   const strip = Math.ceil(size * 0.5);
-  const width = Math.ceil(([...text].length + 4) * size * 1.1);
+  const width = Math.ceil(([...text].length + 6) * size * 1.1);
   // The baseline sits just below the strip, so it crosses the bars above the baseline only.
-  const svg = svgSheet(width, strip, `<text x="${size}" y="${num(strip + size * 0.05)}" ${fontAttrs(fontFamily, size)} fill="#fff">|${escapeXml(text)}|</text>`);
-  const { data, info } = await sharp(svg).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const svg = svgSheet(width, strip, `<text x="${size}" y="${num(strip + size * 0.05)}" ${fontAttrs(fontFamily, size)} fill="#fff">|H${escapeXml(text)}H|</text>`);
+  const { data, info } = await rasterize(svg.toString(), [fontFamily]);
   const edges = inkEdges(data, info.width, info.height, info.channels);
   return edges ? edges.right - edges.left : 0;
 }
@@ -269,7 +300,7 @@ async function barSpan(fontFamily: string, text: string, size: number): Promise<
  * straight bars at a large size and the distance between the bars' outer edges is read,
  * less the same distance with nothing between them.
  */
-async function advances(fontFamily: string, texts: readonly string[]): Promise<number[]> {
+export async function advances(fontFamily: string, texts: readonly string[]): Promise<number[]> {
   const key = (text: string) => `${fontFamily}\n${text}`;
   const missing = [...new Set(texts.filter((t) => t !== '' && !advanceCache.has(key(t))))];
   await Promise.all(
@@ -291,37 +322,74 @@ type LineLayout = { start: number; runs: PlacedRun[] };
 /** The laid-out lines, and the widest line's width (the box without the outline). */
 type TextLayout = { lines: LineLayout[]; inner: number };
 
+/** Neighbouring runs of one size, measured as one piece (a line without word sizes is one piece). */
+type SizeSegment = { from: number; text: string; size: number };
+
+function sizeSegments(runs: readonly TextRun[]): SizeSegment[] {
+  const out: SizeSegment[] = [];
+  for (const r of runs) {
+    const last = out[out.length - 1];
+    if (last && last.size === r.size) last.text += r.text;
+    else out.push({ from: r.from, text: r.text, size: r.size });
+  }
+  return out;
+}
+
+/** The index of the piece a run belongs to. */
+function segmentIndex(segments: readonly SizeSegment[], run: TextRun): number {
+  return Math.max(0, segments.findIndex((s) => run.from >= s.from && run.from < s.from + s.text.length));
+}
+
 /**
  * Lines placed like the web renderer's textLayout: widths are advance widths, a line with
  * letter spacing is measured and drawn letter by letter, and shorter lines move right by
  * part of what they lack (none, half or all of it for left, centre and right). Each run
- * starts after the width of the letters before it, as the browser measures them.
+ * starts after the width of the letters before it, as the browser measures them; words in
+ * their own size (docs/11) are measured at that size, the letters after them follow on.
  */
 async function layoutLines(layer: TextLayer): Promise<TextLayout> {
   const styled = styledLines(layer);
   const spacing = layer.letterSpacing ?? 0;
   const share = { left: 0, center: 0.5, right: 1 }[layer.align ?? 'left'];
   if (!spacing) {
-    const prefixes = styled.flatMap(({ line, runs }) => runs.map((r) => line.slice(0, r.from)));
-    const [lineWidths, prefixWidths] = await Promise.all([advances(layer.fontFamily, styled.map((l) => l.line)), advances(layer.fontFamily, prefixes)]);
-    const widths = lineWidths.map((a) => a * layer.fontSize);
-    const inner = Math.max(1, ...widths);
+    const segments = styled.map(({ runs }) => sizeSegments(runs));
+    const prefixes = styled.flatMap(({ line, runs }, i) => {
+      const segs = segments[i] ?? [];
+      return runs.map((r) => line.slice(segs[segmentIndex(segs, r)]?.from ?? 0, r.from));
+    });
+    const [pieceWidths, prefixWidths] = await Promise.all([advances(layer.fontFamily, segments.flat().map((s) => s.text)), advances(layer.fontFamily, prefixes)]);
+    let piece = 0;
     let n = 0;
-    const lines = styled.map(({ runs }, i) => ({
-      start: (inner - (widths[i] ?? 0)) * share,
-      runs: runs.map((r) => ({ ...r, x: (prefixWidths[n++] ?? 0) * layer.fontSize, letters: null })),
-    }));
-    return { lines, inner };
+    const placed = styled.map(({ runs }, i) => {
+      const segs = segments[i] ?? [];
+      const starts: number[] = [];
+      let width = 0;
+      for (const seg of segs) {
+        starts.push(width);
+        width += (pieceWidths[piece++] ?? 0) * layer.fontSize * seg.size;
+      }
+      return {
+        width,
+        runs: runs.map((r) => {
+          const k = segmentIndex(segs, r);
+          return { ...r, x: (starts[k] ?? 0) + (prefixWidths[n++] ?? 0) * layer.fontSize * (segs[k]?.size ?? 1), letters: null };
+        }),
+      };
+    });
+    const inner = Math.max(1, ...placed.map((p) => p.width));
+    return { lines: placed.map((p) => ({ start: (inner - p.width) * share, runs: p.runs })), inner };
   }
   const distinct = [...new Set(styled.flatMap(({ line }) => [...line]))];
   const sizes = await advances(layer.fontFamily, distinct);
   const advance = new Map(distinct.map((letter, i) => [letter, (sizes[i] ?? 0) * layer.fontSize]));
   const placed = styled.map(({ line, runs }) => {
+    const scaleAt = new Array<number>(line.length).fill(1);
+    for (const r of runs) scaleAt.fill(r.size, r.from, r.from + r.text.length);
     let at = 0;
     let unit = 0;
     const letters = [...line].map((letter) => {
       const out = { text: letter, x: at, unit };
-      at += (advance.get(letter) ?? 0) + spacing;
+      at += (advance.get(letter) ?? 0) * (scaleAt[unit] ?? 1) + spacing;
       unit += letter.length;
       return out;
     });
@@ -340,9 +408,10 @@ async function layoutLines(layer: TextLayer): Promise<TextLayout> {
 
 /** The text layer's own box (the web renderer's layerBox): widest line, outline on both sides, and the italic lean. */
 function textBox(layer: TextLayer, layout: TextLayout): { width: number; height: number } {
-  const lean = layer.italic ? ITALIC_SLANT * layer.fontSize * 0.9 : 0;
+  const boxes = textLineBoxes(layer);
+  const lean = layer.italic ? ITALIC_SLANT * layer.fontSize * boxes.maxScale * 0.9 : 0;
   const lineHeight = layer.fontSize * (layer.lineHeight ?? DEFAULT_TEXT_LINE_HEIGHT);
-  return { width: layout.inner + (layer.strokeWidth ?? 0) * 2 + lean, height: layout.lines.length * lineHeight };
+  return { width: layout.inner + (layer.strokeWidth ?? 0) * 2 + lean, height: boxes.height * lineHeight };
 }
 
 /** An SVG gradient across a layer's own box, like the browser's createLinearGradient. */
@@ -356,21 +425,24 @@ function textLinesSvg(layer: TextLayer, paint: (run: PlacedRun) => string, layou
   const lineHeight = layer.fontSize * (layer.lineHeight ?? DEFAULT_TEXT_LINE_HEIGHT);
   const ascent = textAscent(layer.fontFamily, layer.fontSize, layer.lineHeight);
   const stroke = layer.strokeColor && layer.strokeWidth ? layer.strokeWidth : 0;
-  const font = fontAttrs(layer.fontFamily, layer.fontSize);
+  // Each line as tall as the line height of its largest words (docs/11), as in the web renderer.
+  const boxes = textLineBoxes(layer).lines;
   return layout.lines
     .map((at, i) => {
       const x = stroke + at.start;
-      const baseline = i * lineHeight + ascent;
+      const box = boxes[i] ?? { top: i, scale: 1 };
+      const baseline = box.top * lineHeight + box.scale * ascent;
       const y = num(baseline);
       const drawn = at.runs
-        .map((run) =>
-          !run.letters
+        .map((run) => {
+          const font = fontAttrs(layer.fontFamily, layer.fontSize * run.size);
+          return !run.letters
             ? `<text x="${num(x + run.x)}" y="${y}" ${font} ${paint(run)}>${escapeXml(run.text)}</text>`
             : run.letters
                 .filter((l) => l.text.trim() !== '')
                 .map((l) => `<text x="${num(x + l.x)}" y="${y}" ${font} ${paint(run)}>${escapeXml(l.text)}</text>`)
-                .join(''),
-        )
+                .join('');
+        })
         .join('');
       // Italic: the same slant around the baseline as the web renderer.
       return layer.italic ? `<g transform="matrix(1 0 ${num(-ITALIC_SLANT)} 1 ${num(ITALIC_SLANT * baseline)} 0)">${drawn}</g>` : drawn;
@@ -416,11 +488,15 @@ function shapeSvg(layer: ShapeLayer, alpha: number, id: number): { defs: string;
     `fill="${fill}"` +
     (stroke > 0 ? ` stroke="${escapeXml(layer.strokeColor)}" stroke-width="${num(stroke)}" stroke-linejoin="${join}"` : '');
   const element =
-    outline.type === 'rect'
-      ? `<rect x="${num(outline.x)}" y="${num(outline.y)}" width="${num(outline.width)}" height="${num(outline.height)}" ${paint}/>`
-      : outline.type === 'ellipse'
-        ? `<ellipse cx="${num(outline.cx)}" cy="${num(outline.cy)}" rx="${num(outline.rx)}" ry="${num(outline.ry)}" ${paint}/>`
-        : `<polygon points="${outline.points.map(([x, y]) => `${num(x)},${num(y)}`).join(' ')}" ${paint}/>`;
+    outline.type === 'parts'
+      ? outline.parts.map((part) => `<path d="${part.d}" fill="${escapeXml(part.fill)}"${part.rule ? ` fill-rule="${part.rule}"` : ''}/>`).join('')
+      : outline.type === 'path'
+        ? `<path d="${outline.d}" fill="${fill}"${stroke > 0 ? ` stroke="${escapeXml(layer.strokeColor)}" stroke-width="${num(stroke)}" stroke-linejoin="round" stroke-linecap="round"` : ''}/>`
+        : outline.type === 'rect'
+          ? `<rect x="${num(outline.x)}" y="${num(outline.y)}" width="${num(outline.width)}" height="${num(outline.height)}" ${paint}/>`
+          : outline.type === 'ellipse'
+            ? `<ellipse cx="${num(outline.cx)}" cy="${num(outline.cy)}" rx="${num(outline.rx)}" ry="${num(outline.ry)}" ${paint}/>`
+            : `<polygon points="${outline.points.map(([x, y]) => `${num(x)},${num(y)}`).join(' ')}" ${paint}/>`;
   return { defs, body: `<g opacity="${num(alpha * layer.opacity)}"><g transform="${transformAttr(layer)}">${element}</g></g>` };
 }
 
@@ -464,9 +540,10 @@ export type LayerPicture = { png: Buffer; x: number; y: number; scale: number };
  * without the layer's own opacity (the picture layer keeps that). Null when nothing shows.
  * Parts further than a quarter of the canvas outside it are not kept.
  */
-export async function layerPicture(layer: TextLayer | ShapeLayer | PaintLayer): Promise<LayerPicture | null> {
+export async function layerPicture(layer: TextLayer | ShapeLayer | PaintLayer, load: LoadFile): Promise<LayerPicture | null> {
   configureFonts();
-  const solid = { ...layer, opacity: 1 };
+  const usable = layer.kind === 'text' ? usableFont(layer, await prepareOrgFonts([layer.fontFamily], load)) : layer;
+  const solid = { ...usable, opacity: 1 };
   const svg =
     solid.kind === 'text'
       ? textSvg(solid, 1, 0, await layoutLines(solid))
@@ -479,7 +556,7 @@ export async function layerPicture(layer: TextLayer | ShapeLayer | PaintLayer): 
   const width = viewWidth * PICTURE_SCALE;
   const height = viewHeight * PICTURE_SCALE;
   const doc = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${-PICTURE_MARGIN.x} ${-PICTURE_MARGIN.y} ${viewWidth} ${viewHeight}"><defs>${svg.defs}${cuts.defs}</defs>${cuts.wrap(svg.body)}</svg>`;
-  const { data, info } = await sharp(Buffer.from(doc)).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const { data, info } = await rasterize(doc, solid.kind === 'text' ? [solid.fontFamily] : []);
   let left = info.width;
   let top = info.height;
   let right = -1;
@@ -519,8 +596,11 @@ async function drawRun(canvas: Buffer, items: DrawItem[], load: LoadFile, cache:
     }
   }
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${CANVAS_WIDTH}" height="${CANVAS_HEIGHT}" viewBox="0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}"><defs>${defs.join('')}</defs>${body.join('')}</svg>`;
+  const uploaded = items.flatMap((item) => (item.layer.kind === 'text' && isOrgFontRef(item.layer.fontFamily) ? [item.layer.fontFamily] : []));
+  // Text in an uploaded font is drawn by the font host (font-host.ts), then laid on like the SVG.
+  const overlay = uploaded.length === 0 ? { input: Buffer.from(svg) } : await rasterize(svg, uploaded).then(({ data, info }) => ({ input: data, raw: { width: info.width, height: info.height, channels: 4 as const } }));
   return sharp(canvas, { raw: { width: CANVAS_WIDTH, height: CANVAS_HEIGHT, channels: 4 } })
-    .composite([{ input: Buffer.from(svg) }])
+    .composite([overlay])
     .raw()
     .toBuffer();
 }
@@ -576,7 +656,7 @@ async function drawAlone(canvas: Buffer, item: DrawItem, bases: Map<DrawItem, Pi
 /** The design as a 1280 × 720 PNG on black, like the browser's renderPng. */
 export async function renderDocumentPng(doc: DesignDocument, load: LoadFile): Promise<Buffer> {
   configureFonts();
-  const items = flatten(doc.layers, 1, []);
+  const items = flatten(withUsableFonts(doc.layers, await prepareOrgFonts(textFonts(doc.layers), load)), 1, []);
   let canvas: Buffer = Buffer.alloc(CANVAS_WIDTH * CANVAS_HEIGHT * 4);
   for (let i = 3; i < canvas.length; i += 4) canvas[i] = 255;
   const cache = new Map<string, Promise<EmbeddedImage>>();

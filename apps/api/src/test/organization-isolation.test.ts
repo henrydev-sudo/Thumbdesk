@@ -145,6 +145,18 @@ test("a member of another organisation reaches none of A's work, by id or in a l
     .values({ id: shared.uuidv7(), organizationId: DIGINOVATE_ORG_ID, projectId: pid, method: 'take_turns', optionAId: option.id, optionBId: bundle.options[1]?.id ?? option.id, durationDays: 7, status: 'archived', isSimulated: true, startedAt: new Date(), updatedBy: 'system' } )
     .returning({ id: schema.abTests.id });
   assert.ok(runId && teamRun && analysisRow && exportRow && abTest);
+  // A keeps a logo on the channel's asset shelf (docs/12 #5).
+  const asset = await call<{ id: string }>(cookieA, 'POST', `/channels/${channel.body.data.id}/assets?kind=logo&name=Logo&fileName=logo.jpg`, undefined, { type: 'image/jpeg', data: mechanic });
+  assert.equal(asset.status, 201, JSON.stringify(asset.body));
+  // B has a project of its own with options, to paste into and to attach to.
+  const projectB = (await call<{ id: string }>(cookieB, 'POST', '/projects', { fileName: 'B own' })).body.data;
+  assert.equal((await call(cookieB, 'PATCH', `/projects/${projectB.id}`, { description: 'Mặt người ngạc nhiên.', videoTitle: 'B video' })).status, 200);
+  assert.equal((await call(cookieB, 'POST', `/projects/${projectB.id}/source-images?layerKind=background&fileName=b.jpg`, undefined, { type: 'image/jpeg', data: mechanic })).status, 201);
+  const createdB = await call(cookieB, 'POST', `/projects/${projectB.id}/team-runs`, { team: 'create' });
+  assert.ok(createdB.status < 300, JSON.stringify(createdB.body));
+  await waitIdle(cookieB, projectB.id);
+  const optionB = (await call<ProjectBundle>(cookieB, 'GET', `/projects/${projectB.id}`)).body.data.options[0];
+  assert.ok(optionB, 'B has an option of its own');
 
   // Organisation B tries every route with A's ids.
   const layerId = option.document.layers[0]?.id ?? 'x';
@@ -213,6 +225,15 @@ test("a member of another organisation reaches none of A's work, by id or in a l
     ['A/B test', 'GET', `/ab-tests/${abTest.id}`],
     ['A/B test image', 'GET', `/ab-tests/${abTest.id}/images/${option.id}`],
     ['A/B test stop', 'POST', `/ab-tests/${abTest.id}/stop`, {}],
+    ['channel assets', 'GET', `/channels/${channel.body.data.id}/assets`],
+    ['add a channel asset', 'POST', `/channels/${channel.body.data.id}/assets?kind=logo&name=x&fileName=x.jpg`, { raw: true }],
+    ['channel asset rename', 'PATCH', `/channel-assets/${asset.body.data.id}`, { name: 'Taken' }],
+    ['channel asset remove', 'DELETE', `/channel-assets/${asset.body.data.id}`],
+    ["attach A's asset to B's project", 'POST', `/projects/${projectB.id}/source-images/from-channel-asset`, { assetId: asset.body.data.id }],
+    ["attach an asset to A's project", 'POST', `/projects/${pid}/source-images/from-channel-asset`, { assetId: asset.body.data.id }],
+    ['start a new thumbnail from the design', 'POST', `/projects/${pid}/copy`, {}],
+    ["paste A's layers into B's option", 'POST', `/design-options/${optionB.id}/paste-layers`, { baseVersion: optionB.documentVersion, fromOptionId: option.id, layerIds: [layerId] }],
+    ["paste into A's option", 'POST', `/design-options/${option.id}/paste-layers`, { baseVersion: option.documentVersion, fromOptionId: option.id, layerIds: [layerId] }],
     ['A/B test results', 'POST', `/ab-tests/${abTest.id}/results`, { results: [{ optionId: option.id, watchTimeShareBp: 5000 }, { optionId: bundle.options[1]?.id ?? option.id, watchTimeShareBp: 5000 }], winnerOptionId: null }],
   ];
   const leaks: string[] = [];
@@ -229,9 +250,12 @@ test("a member of another organisation reaches none of A's work, by id or in a l
 
   // B's lists hold nothing of A's.
   const projectsB = (await call<Array<{ id: string }>>(cookieB, 'GET', '/projects')).body.data;
-  assert.equal(projectsB.length, 0);
+  assert.deepEqual(projectsB.map((p) => p.id), [projectB.id]);
   const channelsB = (await call<Array<{ id: string }>>(cookieB, 'GET', '/channels')).body.data;
-  assert.equal(channelsB.length, 0);
+  assert.ok(!channelsB.some((c) => c.id === channel.body.data.id));
+  const bundleB = (await call<ProjectBundle>(cookieB, 'GET', `/projects/${projectB.id}`)).body.data;
+  assert.equal(bundleB.sourceImages.length, 1, "nothing of A's was attached to B's project");
+  assert.equal(bundleB.options[0]?.documentVersion, optionB.documentVersion, "nothing of A's was pasted into B's option");
   const standardsB = (await call<Array<{ id: string }>>(cookieB, 'GET', '/standards')).body.data;
   assert.ok(!standardsB.some((s) => s.id === topic.id));
   const agentsB = (await call<import('@thumbdesk/shared').AgentsOverview>(cookieB, 'GET', '/agents')).body.data;
@@ -239,8 +263,8 @@ test("a member of another organisation reaches none of A's work, by id or in a l
   assert.equal(textB?.settings.version, 0, "A's agent settings do not reach B");
   assert.equal(
     agentsB.agents.reduce((n, a) => n + a.stats.runs, 0),
-    0,
-    "A's runs are not counted on B's Agents page",
+    (await sqlClient`SELECT count(*)::int AS n FROM agent_runs WHERE project_id = ${projectB.id}`)[0]?.n,
+    "A's runs are not counted on B's Agents page, only B's own",
   );
   assert.equal((await call<unknown[]>(cookieB, 'GET', '/agents/critic/activity')).status, 200);
 
@@ -255,4 +279,5 @@ test("a member of another organisation reaches none of A's work, by id or in a l
   assert.equal((await call(cookieA, 'GET', `/projects/${pid}`)).status, 200);
   assert.equal((await call(cookieA, 'GET', `/files/${source.fileId}`)).status, 200);
   assert.equal((await call<Array<{ id: string }>>(cookieA, 'GET', '/projects')).body.data.length, 1);
+  assert.equal((await call<unknown[]>(cookieA, 'GET', `/channels/${channel.body.data.id}/assets`)).body.data.length, 1);
 });

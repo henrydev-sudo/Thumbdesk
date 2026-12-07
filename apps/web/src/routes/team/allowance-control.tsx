@@ -14,21 +14,24 @@ export function AllowanceControl({ member }: { member: TeamMember }) {
   const [isOpen, setIsOpen] = useState(false);
   const [hasLimit, setHasLimit] = useState(member.hasCreditLimit);
   const [credits, setCredits] = useState(member.allowanceMc === null ? '' : formatCredits(member.allowanceMc));
+  const [isMonthly, setIsMonthly] = useState(member.monthlyAllowanceMc !== null);
   const open = () => {
     set.reset();
     setHasLimit(member.hasCreditLimit);
-    setCredits(member.allowanceMc === null ? '' : formatCredits(member.allowanceMc));
+    setCredits(member.monthlyAllowanceMc !== null ? formatCredits(member.monthlyAllowanceMc) : member.allowanceMc === null ? '' : formatCredits(member.allowanceMc));
+    setIsMonthly(member.monthlyAllowanceMc !== null);
     setIsOpen(true);
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const balanceMc = Math.round(Number(credits) * MC_PER_CREDIT);
-    set.mutate({ id: member.id, limit: hasLimit ? { hasLimit: true, balanceMc } : { hasLimit: false } }, { onSuccess: () => setIsOpen(false) });
+    set.mutate({ id: member.id, limit: hasLimit ? { hasLimit: true, balanceMc, isMonthly } : { hasLimit: false } }, { onSuccess: () => setIsOpen(false) });
   };
   if (!isOpen) {
     return (
       <div className="flex flex-col items-start">
         <span className="num whitespace-nowrap text-xs text-text-2">{member.allowanceMc === null ? 'No limit' : `${formatCredits(member.allowanceMc)} credit left`}</span>
+        {member.monthlyAllowanceMc !== null && <span className="num text-xs text-text-3">Refills to {formatCredits(member.monthlyAllowanceMc)} each month</span>}
         <Button size="sm" variant="ghost" className="-ml-2.5" onClick={open}>
           Set allowance
         </Button>
@@ -44,9 +47,10 @@ export function AllowanceControl({ member }: { member: TeamMember }) {
           <Input type="number" min={0} step={0.001} required inputMode="decimal" value={credits} onChange={(e) => setCredits(e.target.value)} aria-label={`Credit left for ${member.name}`} />
         </label>
       )}
+      {hasLimit && <Checkbox checked={isMonthly} onChange={setIsMonthly} label="Refill each month" description="Ngày 1 mỗi tháng, hạn mức về lại số này." />}
       <div className="flex gap-1">
         <Button type="submit" size="sm" variant="outline" disabled={set.isPending}>
-          {set.isPending ? 'Saving…' : hasLimit ? `Set to ${credits || '0'} credit` : 'Remove the limit'}
+          {set.isPending ? 'Saving…' : hasLimit ? `Set to ${credits || '0'} credit${isMonthly ? ' a month' : ''}` : 'Remove the limit'}
         </Button>
         <Button size="sm" variant="ghost" onClick={() => setIsOpen(false)}>
           Cancel

@@ -1,5 +1,5 @@
-import { APPROVAL_THRESHOLD, DEFAULT_YOUTUBE_OPTIONS, OWNER_NAME, TEAMS, type ExportFileId, type ProjectBundle, type PsdOptions, type YoutubeImageOptions } from '@thumbdesk/shared';
-import { ArrowLeft, Download, Loader2, PackageCheck } from 'lucide-react';
+import { APPROVAL_THRESHOLD, DEFAULT_YOUTUBE_OPTIONS, OWNER_NAME, splitOriginals, TEAMS, type ExportFileId, type ProjectBundle, type PsdOptions, type YoutubeImageOptions } from '@thumbdesk/shared';
+import { ArrowLeft, CopyPlus, Download, GraduationCap, Loader2, PackageCheck } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { errorMessage } from '@/lib/api';
 import { formatBytes, formatDateTime } from '@/lib/format';
@@ -7,7 +7,9 @@ import { navigate, screenPath } from '@/lib/router';
 import { DocumentView } from '@/canvas/document-view';
 import { latestRun, useAgentState } from '@/data/use-agent-state';
 import { useEvaluations } from '@/data/use-evaluations';
+import { useProjectLessons } from '@/data/use-lessons';
 import { useProjectEvents } from '@/data/use-project-actions';
+import { copySourceNote, useCopyDesign } from '@/data/use-reuse';
 import { AgentCard, agentStatus } from '@/components/agent-card';
 import { LessonsPanel } from '@/components/lessons-panel';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -25,6 +27,7 @@ import { useCreateExport, useHumanWork, useLatestExport, usePreparedFiles, usePs
 
 const ALL_FILES: ExportFileId[] = ['youtube', 'png', 'psd', 'originals', 'history', 'ownership', 'reference'];
 const DEFAULT_PSD: PsdOptions = { embedOriginals: true, keepTextEditable: true, keepMasks: true };
+const LESSONS_ID = 'export-lessons';
 
 /** Manifest paths that make up each file choice, to show real sizes after export. */
 function manifestBytes(id: ExportFileId, files: Array<{ path: string; bytes: number }>): number | null {
@@ -78,6 +81,12 @@ export function ExportPage({ bundle }: { bundle: ProjectBundle }) {
     const f = prepared.files;
     const originalsBytes = bundle.sourceImages.reduce((s, i) => s + i.byteSize, 0);
     const n = bundle.sourceImages.length;
+    // docs/08 #19: the zip keeps the photos the design uses apart from the project's other photos.
+    // Both go in, so the count and the size cover every original either way.
+    const photos = option ? splitOriginals(option.document, bundle.sourceImages) : null;
+    const originalsDescription = photos
+      ? `${photos.used.length} ảnh gốc dùng trong thiết kế${photos.other.length > 0 ? `, ${photos.other.length} ảnh gốc khác của dự án để riêng một thư mục` : ''}. Chưa chỉnh sửa, kèm thời điểm tải lên`
+      : `${n} ảnh gốc chưa chỉnh sửa, kèm thời điểm tải lên`;
     const steps = events.data?.length ?? 0;
     const refs = bundle.ideaReferences.length;
     const pick = (id: ExportFileId, browser: number | null, isEstimate: boolean, note?: string) => {
@@ -96,7 +105,7 @@ export function ExportPage({ bundle }: { bundle: ProjectBundle }) {
       { id: 'youtube', label: 'Images for YouTube', description: `${youtubePaths.length} ảnh: ${youtubePaths.join(', ')}`, ...files('youtube'), ...pick('youtube', youtubeBytes, true, preparing) },
       { id: 'png', label: 'PNG, full quality', description: 'Bản lưu trữ không nén', ...files('png'), ...pick('png', f?.png.size ?? null, false, preparing) },
       { id: 'psd', label: 'Layered design file (PSD)', description: 'Mở bằng Photoshop. Giữ từng layer, tên layer, mask và chữ còn sửa được', ...files('psd'), ...pick('psd', f?.psd?.size ?? null, false, preparing) },
-      { id: 'originals', label: 'Original source photos', description: `${n} ảnh gốc chưa chỉnh sửa, kèm thời điểm tải lên`, ...files('originals'), ...pick('originals', originalsBytes, false) },
+      { id: 'originals', label: 'Original source photos', description: originalsDescription, ...files('originals'), ...pick('originals', originalsBytes, false) },
       { id: 'history', label: 'Edit history (PDF)', description: `${steps} bước: ai làm (bạn hay AI), làm gì, lúc nào. Kèm bản JSON có chuỗi hash`, ...files('history'), ...pick('history', historyBytes, true, 'Loading') },
       { id: 'ownership', label: 'Ownership statement (PDF)', description: `Chủ sở hữu ${OWNER_NAME}, người thiết kế, ngày tạo`, ...files('ownership'), ...pick('ownership', OWNERSHIP_ESTIMATE, true) },
       { id: 'reference', label: 'Reference note (PDF)', description: `Ghi rõ đã học ý tưởng gì từ ${refs} thumbnail mẫu, không sao chép hình ảnh`, ...files('reference'), ...pick('reference', referenceEstimate(refs), true) },
@@ -133,6 +142,14 @@ export function ExportPage({ bundle }: { bundle: ProjectBundle }) {
   const state = agentState.data;
   const exportTeam = state?.activeTeamRun?.team === 'export' ? state.activeTeamRun : null;
   const hasExport = exp?.status === 'active';
+  // Shares its cache with the lessons panel: no extra request.
+  const waitingLessons = useProjectLessons(projectId).data?.proposed.length ?? 0;
+  const copyDesign = useCopyDesign();
+  const reviewLessons = () => {
+    const panel = document.getElementById(LESSONS_ID);
+    panel?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    panel?.focus({ preventScroll: true });
+  };
   const primaryLabel = isExporting ? (step ?? 'Exporting…') : isExported ? `Export again · ${sizeLabel}` : `Export ${fileCount} files · ${sizeLabel}`;
   const exportedFiles = exp?.manifest ? exp.manifest.files.length + MANIFEST_FILES : 0;
   const exportedBytes = exp?.manifest ? exp.manifest.files.reduce((s, f) => s + f.bytes, 0) : 0;
@@ -149,6 +166,18 @@ export function ExportPage({ bundle }: { bundle: ProjectBundle }) {
             <ArrowLeft className="h-4 w-4" aria-hidden />
             Back to evaluate
           </Button>
+          {/* docs/12 #4: a finished project is the start of the next episode's thumbnail. */}
+          {hasExport && option && (
+            <Button
+              variant="outline"
+              onClick={() => copyDesign.mutate(projectId)}
+              disabled={copyDesign.isPending}
+              title={`${copySourceNote({ optionId: option.id, optionLabel: option.label, isApproved: Boolean(project.approvedAt) })} Bạn thay ảnh và chữ cho tập mới.`}
+            >
+              {copyDesign.isPending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <CopyPlus className="h-4 w-4" aria-hidden />}
+              Start a new thumbnail from this design
+            </Button>
+          )}
           <Button variant="primary" size="lg" onClick={startExport} disabled={!canExport}>
             {isExporting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <PackageCheck className="h-4 w-4" aria-hidden />}
             {primaryLabel}
@@ -177,6 +206,7 @@ export function ExportPage({ bundle }: { bundle: ProjectBundle }) {
         )}
         {prepared.error && <Banner tone="danger">Không dựng được file trong trình duyệt: {prepared.error}</Banner>}
         {create.error && <Banner tone="danger">{errorMessage(create.error)}</Banner>}
+        {copyDesign.error && <Banner tone="danger">Không tạo được thumbnail mới: {errorMessage(copyDesign.error)}</Banner>}
         {exp?.status === 'failed' && isExportCurrent && <Banner tone="danger">Lần xuất trước lỗi: {exp.errorMessage ?? 'không rõ lý do'}. Bạn bấm xuất lại.</Banner>}
         {isExported && exp && (
           <Banner
@@ -195,12 +225,27 @@ export function ExportPage({ bundle }: { bundle: ProjectBundle }) {
           </Banner>
         )}
         {exp?.status === 'active' && isExportCurrent && !isSameChoice && <Banner tone="info">Lựa chọn đã đổi sau lần xuất trước. Bạn bấm xuất lại để có bộ file mới.</Banner>}
+        {/* docs/08 #18: right after an export, ask for the coach's lessons to be reviewed. Not a modal: the files are ready either way. */}
+        {hasExport && waitingLessons > 0 && (
+          <Banner
+            tone="info"
+            action={
+              <Button size="sm" variant="outline" onClick={reviewLessons}>
+                <GraduationCap className="h-3.5 w-3.5" aria-hidden />
+                Review {waitingLessons === 1 ? '1 lesson' : `${waitingLessons} lessons`}
+              </Button>
+            }
+          >
+            {waitingLessons === 1 ? 'Coach agent đề xuất 1 bài học' : `Coach agent đề xuất ${waitingLessons} bài học`} cho thumbnail sau của kênh này. Đội AI chỉ dùng bài học bạn giữ; bạn giữ hoặc bỏ từng bài, hoặc nhiều bài một lần.
+          </Banner>
+        )}
       </div>
 
       {/* Once the files are out, the lessons are the next thing to look at; before that they wait at the bottom. */}
-      {hasExport && <LessonsPanel projectId={projectId} state={state} isBusy={isBusy} withCoach className="mx-6 mt-3" />}
+      {hasExport && <LessonsPanel id={LESSONS_ID} projectId={projectId} state={state} isBusy={isBusy} withCoach className="mx-6 mt-3" />}
 
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,340px)_minmax(0,1fr)_minmax(0,1fr)] gap-4 p-6">
+      {/* Sized by its content (no shrinking): a squeezed grid let its cards spill over the lessons panel (1280 × 860). */}
+      <div className="grid flex-none grid-cols-[minmax(0,340px)_minmax(0,1fr)_minmax(0,1fr)] gap-4 p-6">
         <div className="space-y-4">
           <Card>
             {option ? <DocumentView document={option.document} width={306} ariaLabel="Final thumbnail" /> : <Skeleton className="aspect-video w-full" />}

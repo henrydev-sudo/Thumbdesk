@@ -8,6 +8,7 @@ import {
   describeGuide,
   describeLayout,
   fadePresetOf,
+  textLineBoxes,
   type Benchmark,
   type DesignDocument,
   type Layer,
@@ -17,12 +18,14 @@ import {
 import { renderDocumentPng, resizePng } from '../../../lib/render/render-document.js';
 import { readFileBytes } from '../../files/files.service.js';
 import { findChannel } from '../../projects/projects.queries.js';
+import { orgFontInfos } from '../../org-fonts/org-fonts.service.js';
 import { lessonsForAgent } from '../../lessons/lessons.service.js';
 import { listIdeaReferences } from '../../projects/projects.service.js';
 import { findTemplate } from '../../standards/standards.queries.js';
 import type { AgentContext } from '../agent-types.js';
 import type { ProviderImage } from '../providers/index.js';
 import { imageSize, textWidth } from './design-helpers.js';
+import { describeChannelAssets } from '../../channel-assets/channel-assets.service.js';
 
 /**
  * What real agents tell the model: the request, the design as pictures, and the layers as
@@ -41,7 +44,8 @@ function bounds(layer: Layer, ctx: AgentContext): { left: number; top: number; w
     return { left: Math.round(t.scaleX < 0 ? t.x - width : t.x), top: Math.round(t.y), width: Math.round(width), height: Math.round(size.height * Math.abs(t.scaleY)) };
   }
   if (layer.kind === 'text') {
-    const lines = layer.text.split('\n').length;
+    // Each line as tall as its largest words (docs/11).
+    const lines = textLineBoxes(layer).height;
     return { left: Math.round(t.x), top: Math.round(t.y), width: Math.round(textWidth(layer)), height: Math.round(lines * layer.fontSize * (layer.lineHeight ?? DEFAULT_TEXT_LINE_HEIGHT) * Math.abs(t.scaleY)) };
   }
   if (layer.kind === 'shape' || layer.kind === 'paint') {
@@ -75,11 +79,11 @@ export function describeLayers(doc: DesignDocument, ctx: AgentContext): string {
     if (layer.kind === 'text') {
       return { ...base, text: layer.text, fontFamily: layer.fontFamily, fontSize: layer.fontSize, scale: layer.transform.scaleY, fill: layer.fill, strokeColor: layer.strokeColor, strokeWidth: layer.strokeWidth, align: layer.align ?? 'left', hasHandErasedParts: Boolean(layer.cuts?.length),
         ...(layer.fillGradient ? { fillGradient: layer.fillGradient } : {}),
-        ...(layer.styles?.length ? { colouredWords: layer.styles.map((st) => ({ words: layer.text.slice(st.start, st.end), ...(st.fill ? { fill: st.fill } : {}), ...(st.strokeColor ? { strokeColor: st.strokeColor } : {}) })) } : {}) };
+        ...(layer.styles?.length ? { colouredWords: layer.styles.map((st) => ({ words: layer.text.slice(st.start, st.end), ...(st.fill ? { fill: st.fill } : {}), ...(st.strokeColor ? { strokeColor: st.strokeColor } : {}), ...(st.size ? { size: st.size } : {}) })) } : {}) };
     }
     if (layer.kind === 'adjustment') {
       const extras = Object.fromEntries(ADJUSTMENT_EXTRA_KEYS.flatMap((k) => (layer[k] ? [[k, layer[k]]] : [])));
-      return { ...base, brightness: layer.brightness, contrast: layer.contrast, saturation: layer.saturation, hue: layer.hue, ...extras, onlyInBox: Boolean(layer.region) };
+      return { ...base, brightness: layer.brightness, contrast: layer.contrast, saturation: layer.saturation, hue: layer.hue, ...extras, ...(layer.curves ? { curves: layer.curves } : {}), onlyInBox: Boolean(layer.region) };
     }
     if (layer.kind === 'shape') {
       return { ...base, shape: layer.shape, fill: layer.isFilled ? layer.fill : null, strokeColor: layer.strokeWidth > 0 ? layer.strokeColor : null, strokeWidth: layer.strokeWidth, ...(layer.fillGradient ? { fillGradient: layer.fillGradient } : {}), hasHandErasedParts: Boolean(layer.cuts?.length) };
@@ -126,8 +130,10 @@ export async function describeProject(ctx: AgentContext, forAgent?: LessonAgentI
     `Channel: ${channel?.name ?? 'unknown'}`,
     // The saved identity is the channel's own look; the critic judges "channel_style" against it.
     channel?.identity
-      ? `Channel design identity, saved by the user (keep to it; "channel_style" is judged against it): ${describeChannelIdentity(channel.identity)}.`
+      ? `Channel design identity, saved by the user (keep to it; "channel_style" is judged against it): ${describeChannelIdentity(channel.identity, await orgFontInfos(ctx.tx))}.`
       : 'Channel design identity: none saved.',
+    // The shelf of logos, the host's photos and props (docs/12 #5): names and kinds only.
+    await describeChannelAssets(ctx.tx, ctx.project.channelId, ctx.sourceImages),
     `Video title: ${ctx.project.videoTitle || '(none yet)'}`,
     `The user's request (Vietnamese): ${ctx.project.description || '(empty)'}`,
     brief

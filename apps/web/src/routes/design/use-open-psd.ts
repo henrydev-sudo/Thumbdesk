@@ -2,6 +2,7 @@ import { LAYER_KINDS, type DocumentPatch, type LayerKind, type ProjectBundle, ty
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { keys } from '@/data/keys';
+import { useOrgFonts } from '@/data/use-org-fonts';
 import { uploadSourceImage } from '@/data/use-source-images';
 import { errorMessage } from '@/lib/api';
 import { formatBytes } from '@/lib/format';
@@ -38,6 +39,7 @@ export type PsdProgress = { fileName: string; step: 'reading' | 'uploading'; don
  */
 export function useOpenPsd({ bundle, edit, onOpened }: { bundle: ProjectBundle; edit: (patch: DocumentPatch, summary: string) => void; onOpened: (layerIds: string[]) => void }) {
   const queryClient = useQueryClient();
+  const orgFonts = useOrgFonts().data ?? [];
   const [progress, setProgress] = useState<PsdProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** What was opened and what could not come over, until the user dismisses it. */
@@ -81,11 +83,11 @@ export function useOpenPsd({ bundle, edit, onOpened }: { bundle: ProjectBundle; 
         }
       }
       await queryClient.invalidateQueries({ queryKey: keys.project(projectId) });
-      const { ops, layerIds } = psdPatch(layout, sources);
+      const { ops, layerIds } = psdPatch(layout, sources, orgFonts);
       const texts = result.pieces.length - pictures.length;
       edit(ops, `Opened ${file.name} as ${result.pieces.length} layers (${pictures.length} pictures, ${texts} text)`.slice(0, 200));
       onOpened(layerIds);
-      const lost = 'Hiệu ứng (trừ Stroke), chế độ hoà trộn và font riêng không giữ được; chữ dùng font gần nhất. Bạn so lại với file gốc.';
+      const lost = 'Hiệu ứng (trừ Stroke), chế độ hoà trộn và font ThumbDesk chưa có không giữ được; chữ dùng font gần nhất. Bạn so lại với file gốc.';
       const skipped = result.skipped;
       setReport(
         `Đã mở ${file.name}: ${pictures.length} layer ảnh, ${texts} layer chữ, đã chọn sẵn.${skipped.length > 0 ? ` Bỏ qua: ${skipped.slice(0, 6).join('; ')}${skipped.length > 6 ? `; và ${skipped.length - 6} phần khác` : ''}.` : ''} ${lost}`,

@@ -12,9 +12,13 @@ import { creditsRoutes } from './modules/credits/credits.routes.js';
 import { usageRoutes } from './modules/usage/usage.routes.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
 import { designRoutes } from './modules/design/design.routes.js';
+import { channelAssetsRoutes } from './modules/channel-assets/channel-assets.routes.js';
+import { copiesRoutes } from './modules/copies/copies.routes.js';
 import { evaluationsRoutes } from './modules/evaluations/evaluations.routes.js';
 import { exportsRoutes } from './modules/exports/exports.routes.js';
 import { filesRoutes } from './modules/files/files.routes.js';
+import { orgFontsRoutes } from './modules/org-fonts/org-fonts.routes.js';
+import { channelTextStylesRoutes } from './modules/channel-text-styles/channel-text-styles.routes.js';
 import { aiGatewayRoutes, mcpEndpoint } from './modules/ai-gateway/ai-gateway.routes.js';
 import { lessonsRoutes } from './modules/lessons/lessons.routes.js';
 import { projectsRoutes } from './modules/projects/projects.routes.js';
@@ -23,6 +27,7 @@ import { standardAnalysesRoutes } from './modules/standard-analyses/standard-ana
 import { hasRunningAnalyses } from './modules/standard-analyses/standard-analyses.queries.js';
 import { standardsRoutes } from './modules/standards/standards.routes.js';
 import { teamRoutes } from './modules/team/team.routes.js';
+import { aiKeysRoutes } from './modules/ai-keys/ai-keys.routes.js';
 import { registerCurrentUser } from './plugins/current-user.js';
 import { registerErrorHandler } from './plugins/error-handler.js';
 
@@ -53,18 +58,23 @@ export async function buildApp(options: { logger?: boolean } = {}): Promise<Fast
     async (api) => {
       await api.register(authRoutes);
       await api.register(teamRoutes);
+      await api.register(aiKeysRoutes);
       await api.register(adminRoutes);
       await api.register(creditsRoutes);
       await api.register(usageRoutes);
       await api.register(projectsRoutes);
       await api.register(resourcesRoutes);
       await api.register(filesRoutes);
+      await api.register(orgFontsRoutes);
+      await api.register(channelTextStylesRoutes);
       await api.register(standardsRoutes);
       await api.register(standardAnalysesRoutes);
       await api.register(agentsRoutes);
       await api.register(agentSettingsRoutes);
       await api.register(feedRoutes);
       await api.register(designRoutes);
+      await api.register(channelAssetsRoutes);
+      await api.register(copiesRoutes);
       await api.register(evaluationsRoutes);
       await api.register(abTestsRoutes);
       await api.register(exportsRoutes);

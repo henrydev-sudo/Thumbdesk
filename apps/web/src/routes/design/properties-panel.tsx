@@ -1,4 +1,4 @@
-import { DEFAULT_TEXT_LINE_HEIGHT, diacriticClashes, MAX_MARKS_PER_LAYER, shiftTextStyles, styleRange, TEXT_FONTS, type AdjustmentLayer, type DocumentPatch, type ImageLayer, type Layer, type LayerChanges, type PaintLayer, type ShapeLayer, type TextAlign, type TextLayer } from '@thumbdesk/shared';
+import { DEFAULT_TEXT_LINE_HEIGHT, diacriticClashes, MAX_MARKS_PER_LAYER, MAX_WORD_SIZE, MIN_WORD_SIZE, shiftTextStyles, sizeAt, styleRange, type AdjustmentLayer, type DocumentPatch, type ImageLayer, type Layer, type LayerChanges, type PaintLayer, type ShapeLayer, type TextAlign, type TextLayer } from '@thumbdesk/shared';
 import { AlignCenter, AlignLeft, AlignRight, Italic, type LucideIcon } from 'lucide-react';
 import { forwardRef, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -6,7 +6,11 @@ import { Checkbox, Label } from '@/components/ui/field';
 import { Dot } from '@/components/ui/status';
 import { cn } from '@/lib/cn';
 import { BlendSection, GradientFields } from './blend-section';
+import { CurvesSection } from './curves-section';
 import { EffectsSection } from './effects-section';
+import { TextStylesSection } from './text-styles-section';
+import { FontSelect } from '@/components/font-select';
+import { useFontFacts } from '@/data/use-org-fonts';
 import { textLayerName } from './new-layers';
 import { ColorField, NumberField, SliderField } from './property-fields';
 
@@ -23,6 +27,8 @@ type Props = {
   /** The effect opened in the Effects list, shared with the Layers panel's effect rows. */
   openEffectId: string | null;
   onOpenEffect: (id: string | null) => void;
+  /** The project's channel, whose text styles are listed for a text layer (docs/12 #8). */
+  channelId?: string;
 };
 
 const ADJUSTMENT_GROUPS = [
@@ -81,6 +87,7 @@ function AdjustmentFields({ layer, onEdit, onLive, isReadOnly }: { layer: Adjust
           ))}
         </div>
       ))}
+      <CurvesSection layer={layer} onEdit={onEdit} onLive={onLive} isReadOnly={isReadOnly} />
       {(layer.blur ?? 0) > 0 && <p className="text-xs text-text-2">Blur làm nhoè mọi thứ bên dưới, hợp để nền lùi ra sau nhân vật. Bạn đặt layer này ngay dưới nhân vật.</p>}
     </div>
   );
@@ -88,23 +95,45 @@ function AdjustmentFields({ layer, onEdit, onLive, isReadOnly }: { layer: Adjust
 
 function ShapeFields({ layer, onEdit, isReadOnly }: { layer: ShapeLayer } & Omit<Props, 'layer' | 'onLive' | 'onMerge' | 'isMerging' | 'openEffectId' | 'onOpenEffect'>) {
   const change = (changes: LayerChanges, summary: string) => onEdit([{ op: 'updateLayer', layerId: layer.id, changes }], summary);
+  const size = (
+    <>
+      <NumberField id="shape-width" label="Width" value={Math.round(layer.width)} min={1} max={4000} disabled={isReadOnly} onCommit={(v) => change({ width: v }, `Set ${layer.name} width to ${v}`)} />
+      <NumberField id="shape-height" label="Height" value={Math.round(layer.height)} min={1} max={4000} disabled={isReadOnly} onCommit={(v) => change({ height: v }, `Set ${layer.name} height to ${v}`)} />
+    </>
+  );
+  // An emoji keeps its own colours; its size and the layer effects still apply.
+  if (layer.shape === 'emoji') {
+    return (
+      <div className="space-y-2">
+        <div className="grid grid-cols-2 gap-2">{size}</div>
+        <p className="text-xs text-text-2">Emoji giữ màu gốc của Twemoji. Bạn thêm viền hay bóng ở phần Effects.</p>
+      </div>
+    );
+  }
+  // An icon is drawn with lines: the outline colour and width are its line colour and width.
+  const isIcon = layer.shape === 'icon';
   return (
     <div className="space-y-2">
       <div className="grid grid-cols-2 gap-2">
-        <NumberField id="shape-width" label="Width" value={Math.round(layer.width)} min={1} max={4000} disabled={isReadOnly} onCommit={(v) => change({ width: v }, `Set ${layer.name} width to ${v}`)} />
-        <NumberField id="shape-height" label="Height" value={Math.round(layer.height)} min={1} max={4000} disabled={isReadOnly} onCommit={(v) => change({ height: v }, `Set ${layer.name} height to ${v}`)} />
+        {size}
         <ColorField id="shape-fill" label="Fill" value={layer.fill} disabled={isReadOnly} onCommit={(v) => change({ fill: v, isFilled: true }, `Set ${layer.name} fill to ${v}`)} />
-        <ColorField id="shape-stroke-color" label="Outline" value={layer.strokeColor} disabled={isReadOnly} onCommit={(v) => change({ strokeColor: v, strokeWidth: layer.strokeWidth || 8 }, `Set ${layer.name} outline color to ${v}`)} />
+        <ColorField id="shape-stroke-color" label={isIcon ? 'Line color' : 'Outline'} value={layer.strokeColor} disabled={isReadOnly} onCommit={(v) => change({ strokeColor: v, strokeWidth: layer.strokeWidth || 8 }, `Set ${layer.name} ${isIcon ? 'line' : 'outline'} color to ${v}`)} />
+        {layer.shape === 'curvedArrow' && (
+          <NumberField id="shape-thickness" label="Thickness" value={layer.thickness ?? 16} min={2} max={200} disabled={isReadOnly} onCommit={(v) => change({ thickness: v }, `Set ${layer.name} thickness to ${v}`)} />
+        )}
         <NumberField
           id="shape-stroke-width"
-          label="Outline width"
+          label={isIcon ? 'Line width' : 'Outline width'}
           value={layer.strokeWidth}
           min={layer.isFilled ? 0 : 1}
           max={80}
           disabled={isReadOnly}
-          onCommit={(v) => change({ strokeWidth: v }, `Set ${layer.name} outline width to ${v}`)}
+          onCommit={(v) => change({ strokeWidth: v }, `Set ${layer.name} ${isIcon ? 'line' : 'outline'} width to ${v}`)}
         />
       </div>
+      {layer.shape === 'curvedArrow' && (
+        <Checkbox label="Hand-drawn" checked={layer.isHandDrawn ?? false} disabled={isReadOnly} onChange={(on) => change({ isHandDrawn: on }, on ? `Made ${layer.name} hand-drawn` : `Made ${layer.name} even`)} />
+      )}
       <Checkbox
         label="Filled"
         checked={layer.isFilled}
@@ -191,13 +220,14 @@ function CutFields({ layer, onEdit, onMerge, isMerging, isReadOnly }: { layer: T
   );
 }
 
-const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<Props, 'layer' | 'onLive' | 'onMerge' | 'isMerging' | 'openEffectId' | 'onOpenEffect'>>(function TextFields({ layer, onEdit, isReadOnly }, ref) {
+const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<Props, 'layer' | 'onLive' | 'onMerge' | 'isMerging' | 'openEffectId' | 'onOpenEffect' | 'channelId'>>(function TextFields({ layer, onEdit, isReadOnly }, ref) {
   const [text, setText] = useState(layer.text);
   useEffect(() => setText(layer.text), [layer.text]);
   // The letters picked in the Text box, for colouring some words only.
   const [picked, setPicked] = useState<{ start: number; end: number }>({ start: 0, end: 0 });
   const change = (changes: LayerChanges, summary: string) => onEdit([{ op: 'updateLayer', layerId: layer.id, changes }], summary);
-  const clashes = diacriticClashes(layer);
+  // Where this font draws its marks (docs/12 #3); an unknown font falls back to the rule of thumb.
+  const clashes = diacriticClashes(layer, useFontFacts(layer.fontFamily));
   const isUpper = layer.text === layer.text.toUpperCase() && layer.text !== layer.text.toLowerCase();
   const commitText = () => {
     const next = text.trim() === '' ? layer.text : text;
@@ -217,7 +247,8 @@ const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<P
     const strokeColor = s.find((x) => x.strokeColor && x.start <= picked.start && x.end > picked.start)?.strokeColor;
     return { fill: fill ?? layer.fill, strokeColor: strokeColor ?? layer.strokeColor ?? '#000000' };
   })();
-  const colourPicked = (look: { fill?: string | null; strokeColor?: string | null }, summary: string) => {
+  const pickedSize = Math.round(sizeAt(layer.text, layer.styles, hasPick ? picked.start : -1) * 100);
+  const colourPicked = (look: { fill?: string | null; strokeColor?: string | null; size?: number | null }, summary: string) => {
     if (!hasPick) return;
     change({ styles: styleRange(layer.text, layer.styles, picked.start, picked.end, look) }, summary);
   };
@@ -247,20 +278,8 @@ const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<P
       <div className="grid grid-cols-[1fr_auto] items-end gap-2">
         <div>
           <Label htmlFor="font-family">Font</Label>
-          <select
-            id="font-family"
-            className="h-7 w-full rounded border border-border-strong bg-surface-2 px-2 text-xs"
-            value={layer.fontFamily}
-            disabled={isReadOnly}
-            onChange={(e) => change({ fontFamily: e.target.value }, `Set font to ${e.target.value}`)}
-          >
-            {/* A font the app does not offer (older designs) stays listed, so opening the layer changes nothing. */}
-            {[...new Set([layer.fontFamily, ...TEXT_FONTS])].map((font) => (
-              <option key={font} value={font}>
-                {font}
-              </option>
-            ))}
-          </select>
+          {/* A font the app no longer offers (older designs, a removed upload) stays listed, so opening the layer changes nothing. */}
+          <FontSelect id="font-family" value={layer.fontFamily} disabled={isReadOnly} canUpload onChange={(font, label) => font !== layer.fontFamily && change({ fontFamily: font }, `Set font to ${label}`)} />
         </div>
         <button
           type="button"
@@ -364,19 +383,32 @@ const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<P
       <div className="space-y-1.5 rounded border border-border px-2 py-1.5">
         <p className="text-xs font-medium text-text-2">Selected words</p>
         <p className="text-xs text-text-2">
-          {hasPick ? `Đang chọn "${pickedText.replace(/\n/g, ' ')}". Bạn chọn màu để tô riêng phần này.` : 'Bạn bôi đen vài chữ trong ô Text rồi chọn màu để tô riêng các chữ đó, ví dụ một từ khoá màu vàng.'}
+          {hasPick
+            ? `Đang chọn "${pickedText.replace(/\n/g, ' ')}". Bạn chọn màu hoặc cỡ để làm riêng phần này.`
+            : 'Bạn bôi đen vài chữ trong ô Text rồi chọn màu hoặc cỡ cho riêng các chữ đó, ví dụ một từ khoá màu vàng, to gấp rưỡi.'}
         </p>
         <div className="grid grid-cols-2 gap-2">
           <ColorField id="words-fill" label="Words color" value={pickedLook.fill} disabled={isReadOnly || !hasPick} onCommit={(v) => colourPicked({ fill: v }, `Coloured "${pickedText.trim()}" ${v}`)} />
           <ColorField id="words-stroke" label="Words outline" value={pickedLook.strokeColor} disabled={isReadOnly || !hasPick} onCommit={(v) => colourPicked({ strokeColor: v }, `Gave "${pickedText.trim()}" a ${v} outline`)} />
+          <NumberField
+            id="words-size"
+            label="Words size"
+            suffix="%"
+            value={pickedSize}
+            min={MIN_WORD_SIZE * 100}
+            max={MAX_WORD_SIZE * 100}
+            step={5}
+            disabled={isReadOnly || !hasPick}
+            onCommit={(v) => colourPicked({ size: v / 100 }, `Set "${pickedText.trim()}" to ${Math.round(v)}% size`)}
+          />
         </div>
         {(layer.styles?.length ?? 0) > 0 && (
           <div className="flex flex-wrap gap-1.5">
-            <Button size="sm" variant="outline" disabled={isReadOnly || !hasPick} onClick={() => colourPicked({ fill: null, strokeColor: null }, `Gave "${pickedText.trim()}" the layer's colours again`)}>
+            <Button size="sm" variant="outline" disabled={isReadOnly || !hasPick} onClick={() => colourPicked({ fill: null, strokeColor: null, size: null }, `Gave "${pickedText.trim()}" the layer's colours and size again`)}>
               Reset selected words
             </Button>
-            <Button size="sm" variant="ghost" disabled={isReadOnly} onClick={() => change({ styles: [] }, `Removed the word colours of ${layer.name}`)}>
-              Reset all word colours
+            <Button size="sm" variant="ghost" disabled={isReadOnly} onClick={() => change({ styles: [] }, `Removed the word colours and sizes of ${layer.name}`)}>
+              Reset all words
             </Button>
           </div>
         )}
@@ -397,10 +429,10 @@ const TextFields = forwardRef<HTMLTextAreaElement, { layer: TextLayer } & Omit<P
 /**
  * Properties of the selected layer: opacity for all, position for all but adjustments;
  * content, font, alignment, spacing, size, colours, outline and shadow for text; size, fill
- * and outline for shapes; light and colour sliders for adjustments; the hand edits of a
+ * and outline for shapes; light and colour sliders and curves for adjustments; the hand edits of a
  * photo with a way to take them back; the layer's effects.
  */
-export const PropertiesPanel = forwardRef<HTMLTextAreaElement, Props>(function PropertiesPanel({ layer, onEdit, onLive, onMerge, isMerging, isReadOnly, openEffectId, onOpenEffect }, ref) {
+export const PropertiesPanel = forwardRef<HTMLTextAreaElement, Props>(function PropertiesPanel({ layer, onEdit, onLive, onMerge, isMerging, isReadOnly, openEffectId, onOpenEffect, channelId }, ref) {
   const t = layer.transform;
   const disabled = isReadOnly || layer.isLocked;
   const setTransform = (changes: Partial<typeof t>, summary: string) => onEdit([{ op: 'updateLayer', layerId: layer.id, changes: { transform: { ...t, ...changes } } }], summary);
@@ -408,6 +440,7 @@ export const PropertiesPanel = forwardRef<HTMLTextAreaElement, Props>(function P
     <div className="space-y-2">
       {layer.isLocked && <p className="text-xs text-text-2">Layer đang khoá. Bạn mở khoá ở danh sách trên để sửa.</p>}
       {layer.kind === 'text' && <TextFields ref={ref} layer={layer} onEdit={onEdit} isReadOnly={disabled} />}
+      {layer.kind === 'text' && channelId && <TextStylesSection layer={layer} channelId={channelId} onEdit={onEdit} isReadOnly={disabled} />}
       {layer.kind === 'shape' && <ShapeFields layer={layer} onEdit={onEdit} isReadOnly={disabled} />}
       {layer.kind === 'image' && <ImageFields layer={layer} onEdit={onEdit} onMerge={onMerge} isMerging={isMerging} isReadOnly={disabled} />}
       {layer.kind === 'paint' && <p className="text-xs text-text-2">Layer nét vẽ tay, {layer.strokes.length} nét. Bạn dùng Brush để vẽ thêm và Eraser để xoá bớt.</p>}

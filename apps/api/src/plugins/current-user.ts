@@ -32,7 +32,7 @@ function initials(name: string): string {
 
 /** Routes anyone may call: the health check, signing in, and the AI gateway (it checks its own token). */
 function isPublic(url: string): boolean {
-  return url === '/api/health' || url === '/api/auth/session' || url === '/api/auth/login' || url === '/api/auth/logout' || url.startsWith('/api/ai-gateway') || url.startsWith('/api/model-bridge') || url.startsWith('/mcp');
+  return url === '/api/health' || url === '/api/auth/session' || url === '/api/auth/login' || url === '/api/auth/logout' || url === '/api/auth/password-reset/request' || url === '/api/auth/password-reset/confirm' || url.startsWith('/api/ai-gateway') || url.startsWith('/api/model-bridge') || url.startsWith('/mcp');
   // The gateway routes check their own token and accept only this machine.
 }
 

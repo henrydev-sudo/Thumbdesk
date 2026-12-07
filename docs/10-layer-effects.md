@@ -25,8 +25,11 @@ Mỗi layer ảnh, chữ, hình và nét vẽ có danh sách `effects` (tối đ
 | `glow` | Outer glow | màu, độ đậm, cỡ 1–100 | Layer Style · Outer Glow |
 | `rimLight` | Rim light | màu, độ đậm, cỡ 1–100 | Layer Style · Inner Glow (edge) |
 | `light` | Light and colour | sáng, tương phản, bão hoà, tông màu (như layer Adjust) | Adjustment layer kẹp vào layer (clipping), tắt bật được |
+| `extrude` | 3D depth | màu gần, màu xa (không bắt buộc), góc -180–180 (45 là xuống bên phải), độ sâu 1–80 đơn vị, độ đậm | Layer ảnh riêng `<layer> · 3D depth` ngay dưới layer (docs/04) |
 
 Thứ tự vẽ, giống Photoshop: chỉnh sáng/màu áp vào điểm ảnh của layer trước; rồi đổ bóng và phát sáng nằm dưới layer; viền nằm ngoài mép layer; đánh sáng viền nằm trong mép layer. Độ mờ (opacity) của layer áp lên cả hiệu ứng.
+
+**3D depth (`extrude`, 07/12/2026, docs/12 #8):** khối chữ 3D cho chữ và hình. Mặt khối là hình của layer cộng viền Outline đang bật. Mặt đó được chồng từng lớp một điểm ảnh theo góc, dài bằng độ sâu. Lớp xa vẽ trước, lớp gần vẽ sau, vào một bộ đệm riêng, nên các lớp không lộ qua nhau. Có màu xa thì màu đổi dần từ màu gần (sát chữ) tới màu xa (cuối khối). Cả khối đặt dưới layer với độ đậm của nó. Thêm từ "Add effect" thì khối nằm dưới viền và phát sáng, màu là màu chữ tối hơn 45%. Ô sửa có nút "Darker shade of the fill" và "Add second shade". Text agent đề xuất được khối 3D, độ sâu bị kẹp 2–40 (docs/02).
 
 Trust rules: ảnh gốc không bị sửa (hiệu ứng vẽ lại mỗi lần render). Hiệu ứng do agent đề xuất đi qua Keep/Discard như mọi thay đổi; lịch sử ghi người thêm.
 
@@ -35,7 +38,7 @@ Ba nơi vẽ cho ra cùng một ảnh: trình duyệt, máy chủ (chấm điể
 ## 3. Màn hình
 
 - Layers: dưới mỗi layer có hiệu ứng là các dòng con thụt vào (biểu tượng fx), mỗi dòng có mắt và nút xoá. Bấm dòng con để sửa.
-- Properties: mục "Effects" với nút "Add effect" (Outline, Drop shadow, Outer glow, Rim light, Light and colour) và các ô thông số của dòng đang chọn.
+- Properties: mục "Effects" với nút "Add effect" (Outline, Drop shadow, Outer glow, Rim light, Light and colour, 3D depth) và các ô thông số của dòng đang chọn.
 - Có mẫu nhanh cho thumbnail: "Sticker outline" (viền trắng 12 + bóng) cho người đã tách nền.
 
 ## 4. Chưa làm ở v1
@@ -51,4 +54,11 @@ Bevel & Emboss, Satin, Pattern/Gradient Overlay, Inner Shadow, nhiều viền ch
 - Giao diện: dòng con ở Layers, mục Effects ở Properties, mẫu "Add sticker outline", lịch sử ghi từng thao tác.
 - Test: 8 test điểm ảnh và kế hoạch PSD (shared), 1 test vẽ máy chủ, 1 test API (lưu, từ chối giá trị sai, ẩn thì không vẽ, file ảnh gốc không đổi).
 
-Chưa làm: mở PSD có Layer Style vẫn bỏ qua hiệu ứng (trừ Stroke của chữ như trước); agent chưa đề xuất hiệu ứng.
+Chưa làm: mở PSD có Layer Style vẫn bỏ qua hiệu ứng (trừ Stroke của chữ như trước); agent chưa đề xuất hiệu ứng (trừ 3D depth của Text agent).
+
+## 6. 3D depth đã kiểm tra (07/12/2026)
+
+- Hàm điểm ảnh chung: khối đi đúng góc, đúng độ sâu, đổi màu tới màu xa, bắt đầu từ viền; bản vẽ riêng cho PSD (`extrudePixels`) trùng từng điểm ảnh với bản vẽ trực tiếp (3 test shared).
+- Máy chủ vẽ khối dưới hình và dưới chữ, khớp hàm chung (1 test).
+- So trình duyệt Chromium với máy chủ trên một thiết kế có hai chữ và một hình mang khối 3D (một khối có màu xa, một khối có viền và bóng): lệch trung bình 0,21/255.
+- PSD dựng trên trình duyệt, đọc lại bằng `ag-psd`: mỗi khối là một layer ngay dưới layer của nó.

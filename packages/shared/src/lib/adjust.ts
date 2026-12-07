@@ -1,4 +1,5 @@
 import type { AdjustmentLayer, Region } from '../schemas/design-document.js';
+import { curvesTables, hasCurves, lookupLevel } from './curves.js';
 
 function clamp(v: number): number {
   return v < 0 ? 0 : v > 255 ? 255 : v;
@@ -29,7 +30,7 @@ export function regionPixels(region: Region, scale: number, imageWidth: number, 
  */
 export function adjustPixels(
   data: RgbaPixels,
-  adj: Pick<AdjustmentLayer, 'brightness' | 'contrast' | 'saturation' | 'hue' | 'opacity'> & Partial<Pick<AdjustmentLayer, 'exposure' | 'vibrance' | 'temperature' | 'shadows' | 'highlights'>>,
+  adj: Pick<AdjustmentLayer, 'brightness' | 'contrast' | 'saturation' | 'hue' | 'opacity'> & Partial<Pick<AdjustmentLayer, 'exposure' | 'vibrance' | 'temperature' | 'shadows' | 'highlights' | 'curves'>>,
   area?: PixelRect & { imageWidth: number },
 ): void {
   // Exposure in stops (50 is one stop), warmth as a shift of red against blue.
@@ -51,6 +52,8 @@ export function adjustPixels(
     0.213 - cos * 0.213 + sin * 0.143, 0.715 + cos * 0.285 + sin * 0.14, 0.072 - cos * 0.072 - sin * 0.283,
     0.213 - cos * 0.213 - sin * 0.787, 0.715 - cos * 0.715 + sin * 0.715, 0.072 + cos * 0.928 + sin * 0.072,
   ] as const;
+  // Curves act last, on the levels the sliders made (docs/11).
+  const tables = curvesTables(adj.curves);
   const mix = adj.opacity;
   const rows = area ? area.height : 1;
   for (let row = 0; row < rows; row += 1) {
@@ -99,6 +102,11 @@ export function adjustPixels(
         g = ng;
         bl = nb;
       }
+      if (tables) {
+        r = lookupLevel(tables[0], r);
+        g = lookupLevel(tables[1], g);
+        bl = lookupLevel(tables[2], bl);
+      }
       // Rounded so the browser (clamped array) and Node (Buffer truncates) store the same bytes.
       data[i] = Math.round(clamp(r0 + (r - r0) * mix));
       data[i + 1] = Math.round(clamp(g0 + (g - g0) * mix));
@@ -107,9 +115,9 @@ export function adjustPixels(
   }
 }
 
-/** Whether an adjustment changes colours pixel by pixel (the classic four and the tone and colour extras). */
+/** Whether an adjustment changes colours pixel by pixel (the classic four, the tone and colour extras, the curves). */
 function hasColorWork(adj: AdjustmentLayer): boolean {
-  return [adj.brightness, adj.contrast, adj.saturation, adj.hue, adj.exposure, adj.vibrance, adj.temperature, adj.shadows, adj.highlights].some((v) => (v ?? 0) !== 0);
+  return [adj.brightness, adj.contrast, adj.saturation, adj.hue, adj.exposure, adj.vibrance, adj.temperature, adj.shadows, adj.highlights].some((v) => (v ?? 0) !== 0) || hasCurves(adj.curves);
 }
 
 /** Whether an adjustment looks at neighbouring pixels (blur, sharpen) or at the whole area (vignette). */
@@ -221,7 +229,7 @@ function writeArea(data: RgbaPixels, imageWidth: number, area: PixelRect, px: Fl
 /**
  * An adjustment layer on the pixels under it (w × h, drawn at `scale` pixels per design unit),
  * all of them or its region only, shared by both renderers (docs/11). Order: blur, sharpen,
- * tone and colour, vignette; then the layer's opacity mixes the result with what was there.
+ * tone and colour, curves, vignette; then the layer's opacity mixes the result with what was there.
  */
 export function applyAdjustment(data: RgbaPixels, w: number, h: number, adj: AdjustmentLayer, scale: number): void {
   const area = adj.region ? regionPixels(adj.region, scale, w, h) : { left: 0, top: 0, width: w, height: h };

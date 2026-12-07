@@ -7,6 +7,8 @@ export type CurrentAgentSettings = {
   mode: AgentMode;
   textModel: string | null;
   imageModel: string | null;
+  /** Critic only: the model of a draft score; null uses textModel. */
+  draftModel: string | null;
   instructions: string;
   examples: TrainingExample[];
   /** System prompts the team replaced, by prompt id (`system-prompts.ts`). */
@@ -20,6 +22,7 @@ export const BUILT_IN_SETTINGS: CurrentAgentSettings = {
   mode: 'auto',
   textModel: null,
   imageModel: null,
+  draftModel: null,
   instructions: '',
   examples: [],
   promptOverrides: {},

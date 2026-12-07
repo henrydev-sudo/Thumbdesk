@@ -18,11 +18,12 @@ import { db, type DbOrTx } from '../../db/client.js';
 import { env } from '../../env.js';
 import { AppError } from '../../lib/app-error.js';
 import { currentContext, currentOrganizationId, requireRole } from '../../lib/request-context.js';
-import { CODE_AGENT_IDS, resolveAgent } from '../agents/registry.js';
+import { CODE_AGENT_IDS, photoEditsAreReal, photoEditsUseOwnKey, resolveAgent, usesOwnKeys } from '../agents/registry.js';
 import type { RunUsage } from '../agents/usage-meter.js';
 import {
   balanceAfterLastTopUp,
   findCreditUser,
+  findAnalysisCreditMismatches,
   findRunCreditMismatches,
   findStuckHolds,
   findEntries,
@@ -34,9 +35,13 @@ import {
   insertEntry,
   insertPrices,
   lockLedger,
+  claimAllowanceMonth,
+  findMonthlyAllowancesDue,
   setCreditLimit,
+  setAnalysisCost,
   setRunCost,
   walletBalance,
+  type CostChanges,
   type CreditEntryRow,
 } from './credits.queries.js';
 
@@ -55,19 +60,46 @@ export function isBillingOn(): boolean {
 /** The price table in force: the latest saved version, else the built-in trial table (version 0). */
 export async function currentPrices(dbx: DbOrTx = db): Promise<CreditPrices> {
   const row = await findLatestPrices(dbx);
-  if (!row) return { version: 0, prices: { ...DEFAULT_PRICES_MC }, modelPrices: {}, updatedAt: null };
+  if (!row) return { version: 0, prices: { ...DEFAULT_PRICES_MC }, modelPrices: {}, ownKeyPercent: DEFAULT_OWN_KEY_PERCENT, updatedAt: null };
   return {
     version: row.version,
     prices: { ...DEFAULT_PRICES_MC, ...(row.prices as Partial<Record<PriceKey, number>>) },
     modelPrices: row.modelPrices as Record<string, ModelPrice>,
+    ownKeyPercent: row.ownKeyPercent,
     updatedAt: row.createdAt.toISOString(),
   };
 }
 
+/** Work done with an organisation's own AI keys costs this percent of the price until the admin sets another. */
+const DEFAULT_OWN_KEY_PERCENT = 20;
+
+function agentOf(key: PriceKey): AgentId {
+  if (key === 'standard_analysis') return 'research';
+  if (key === 'critic_draft') return 'critic';
+  // AI photo and face edits are work of the Image agent.
+  if (key === 'photo_edit' || key === 'face_edit') return 'image';
+  return key;
+}
+
 /** Whether this kind of work calls a real model now; simulated and code work is free. */
 function isChargeable(key: PriceKey): boolean {
-  const agentId: AgentId = key === 'standard_analysis' ? 'research' : key;
+  // AI photo edits are real (and charged) whenever a fal.ai key is there, whatever the Image agent's mode.
+  if (key === 'photo_edit' || key === 'face_edit') return photoEditsAreReal();
+  const agentId = agentOf(key);
   return isActiveAgentId(agentId) && !CODE_AGENT_IDS.includes(agentId) && resolveAgent(agentId).isReal;
+}
+
+/** Whether this kind of work runs on the organisation's own AI keys: only the software fee is charged. */
+export function isOwnKeyWork(key: PriceKey): boolean {
+  if (key === 'photo_edit' || key === 'face_edit') return photoEditsUseOwnKey();
+  const agentId = agentOf(key);
+  return isActiveAgentId(agentId) && usesOwnKeys(agentId);
+}
+
+/** The price after the own-key discount, rounded to whole millicredits. */
+function feeFor(key: PriceKey, prices: CreditPrices): number {
+  const full = prices.prices[key] ?? DEFAULT_PRICES_MC[key];
+  return isOwnKeyWork(key) ? Math.round((full * prices.ownKeyPercent) / 100) : full;
 }
 
 type NewEntry = {
@@ -204,7 +236,7 @@ async function requireBalance(tx: DbOrTx, organizationId: string, userId: string
 export async function priceOf(key: PriceKey | null, dbx: DbOrTx = db): Promise<{ priceMc: number; version: number }> {
   if (!key || !isBillingOn() || !isChargeable(key)) return { priceMc: 0, version: 0 };
   const prices = await currentPrices(dbx);
-  return { priceMc: prices.prices[key] ?? DEFAULT_PRICES_MC[key], version: prices.version };
+  return { priceMc: feeFor(key, prices), version: prices.version };
 }
 
 /**
@@ -289,23 +321,38 @@ export async function releaseOpenHolds(): Promise<number> {
   return holds.length;
 }
 
-/** What a run's tokens cost DIGINOVATE, in millionths of a USD, from the admin's model prices. */
-export function costOf(usage: RunUsage, modelPrices: Record<string, ModelPrice>): number | null {
-  if (!usage.model) return null;
-  const model = usage.model;
-  // "claude-x" also prices "claude-x-20261001": the longest matching name wins.
+/** The admin's price for a model: "claude-x" also prices "claude-x-20261001"; the longest matching name wins. */
+function modelPriceOf(model: string, modelPrices: Record<string, ModelPrice>): ModelPrice | undefined {
   const key = Object.keys(modelPrices)
     .filter((k) => model === k || model.startsWith(`${k}-`))
     .sort((a, b) => b.length - a.length)[0];
-  const price = key ? modelPrices[key] : undefined;
-  if (!price) return null;
-  // USD per million tokens is micro-USD per token.
-  return Math.round(usage.inputTokens * price.inputUsdPerMTok + usage.outputTokens * price.outputUsdPerMTok + usage.cacheReadTokens * price.cacheReadUsdPerMTok);
+  return key ? modelPrices[key] : undefined;
 }
 
-/** Writes the run's model, tokens, real cost and the credits charged. */
-export async function recordRunCost(tx: DbOrTx, runId: string, usage: RunUsage | null, creditMc: number | null): Promise<void> {
-  const changes: Parameters<typeof setRunCost>[2] = {};
+/**
+ * What a run's models cost DIGINOVATE, in millionths of a USD, from the admin's model prices:
+ * tokens for Claude, calls for models paid per request (fal.ai). Null when a model it used has no price.
+ */
+export function costOf(usage: RunUsage, modelPrices: Record<string, ModelPrice>): number | null {
+  const models = Object.entries(usage.byModel);
+  if (models.length === 0) return null;
+  let total = 0;
+  for (const [model, used] of models) {
+    const price = modelPriceOf(model, modelPrices);
+    if (!price) return null;
+    // USD per million tokens is micro-USD per token.
+    total += used.inputTokens * price.inputUsdPerMTok + used.outputTokens * price.outputUsdPerMTok + used.cacheReadTokens * price.cacheReadUsdPerMTok;
+    const hasTokens = used.inputTokens + used.outputTokens + used.cacheReadTokens > 0;
+    if (!hasTokens) {
+      if (price.usdPerCall === undefined) return null;
+      total += used.calls * price.usdPerCall * 1_000_000;
+    }
+  }
+  return Math.round(total);
+}
+
+async function costChanges(tx: DbOrTx, usage: RunUsage | null, creditMc: number | null, usesOwnKey: boolean): Promise<CostChanges> {
+  const changes: CostChanges = { usesOwnKey };
   if (creditMc !== null) changes.creditMc = creditMc;
   if (usage) {
     const prices = await currentPrices(tx);
@@ -317,7 +364,17 @@ export async function recordRunCost(tx: DbOrTx, runId: string, usage: RunUsage |
       costMicroUsd: costOf(usage, prices.modelPrices),
     });
   }
-  if (Object.keys(changes).length > 0) await setRunCost(tx, runId, changes);
+  return changes;
+}
+
+/** Writes the run's model, tokens, real cost, the credits charged and whether the organisation's own key did it. */
+export async function recordRunCost(tx: DbOrTx, runId: string, usage: RunUsage | null, creditMc: number | null, usesOwnKey = false): Promise<void> {
+  await setRunCost(tx, runId, await costChanges(tx, usage, creditMc, usesOwnKey));
+}
+
+/** The same for a topic analysis. */
+export async function recordAnalysisCost(tx: DbOrTx, analysisId: string, usage: RunUsage | null, creditMc: number | null, usesOwnKey = false): Promise<void> {
+  await setAnalysisCost(tx, analysisId, await costChanges(tx, usage, creditMc, usesOwnKey));
 }
 
 /** Under 10% of the balance after the last top-up; a wallet never topped up is low when empty. */
@@ -331,8 +388,10 @@ export async function creditSummary(): Promise<CreditSummary> {
   const prices = await currentPrices();
   const freeKeys = PRICE_KEYS.filter((k) => !isChargeable(k));
   if (!isBillingOn()) {
-    return { isBillingOn: false, organizationBalanceMc: 0, allowanceMc: null, spendableMc: 0, prices: prices.prices, priceVersion: prices.version, freeKeys: [...PRICE_KEYS], isLow: false };
+    return { isBillingOn: false, organizationBalanceMc: 0, allowanceMc: null, spendableMc: 0, prices: prices.prices, priceVersion: prices.version, freeKeys: [...PRICE_KEYS], ownKeyKeys: [], isLow: false };
   }
+  const ownKeyKeys = PRICE_KEYS.filter((k) => isOwnKeyWork(k));
+  const charged = Object.fromEntries(PRICE_KEYS.map((k) => [k, feeFor(k, prices)])) as Record<PriceKey, number>;
   const context = currentContext();
   const organizationId = currentOrganizationId();
   const organizationBalanceMc = await walletBalance(db, organizationId, null);
@@ -344,9 +403,10 @@ export async function creditSummary(): Promise<CreditSummary> {
     organizationBalanceMc,
     allowanceMc,
     spendableMc: Math.max(0, allowanceMc === null ? organizationBalanceMc : Math.min(organizationBalanceMc, allowanceMc)),
-    prices: prices.prices,
+    prices: charged,
     priceVersion: prices.version,
     freeKeys,
+    ownKeyKeys,
     isLow,
   };
 }
@@ -361,6 +421,8 @@ export async function reconcileLedger(organizationId: string, dbx: DbOrTx = db):
   if (chain.brokenAt) problems.push(`Chuỗi mã băm hỏng từ dòng ${chain.brokenAt}.`);
   const mismatched = await findRunCreditMismatches(dbx, organizationId);
   if (mismatched.length > 0) problems.push(`${mismatched.length} lần chạy có số credit khác sổ: ${mismatched.slice(0, 5).join(', ')}.`);
+  const analyses = await findAnalysisCreditMismatches(dbx, organizationId);
+  if (analyses.length > 0) problems.push(`${analyses.length} lần phân tích chủ đề có số credit khác sổ: ${analyses.slice(0, 5).join(', ')}.`);
   const stuck = await findStuckHolds(dbx, organizationId);
   if (stuck.length > 0) problems.push(`${stuck.length} khoản giữ chỗ chưa trả cho việc đã xong.`);
   return problems;
@@ -403,7 +465,16 @@ export async function grantCredits(organizationId: string, request: GrantCredits
  * difference (allocate or reclaim); removing the limit reclaims what was left. The allowance
  * is a cap on the member: the organisation's wallet pays for every run either way.
  */
-export async function setAllowance(memberUserId: string, limit: { hasLimit: false } | { hasLimit: true; balanceMc: number }): Promise<number | null> {
+/** The month an allowance refill belongs to: YYYY-MM in UTC. */
+export function allowanceMonth(at: Date): string {
+  return at.toISOString().slice(0, 7);
+}
+
+/**
+ * Owner: sets a member's allowance to a balance (the difference is booked), optionally refilled
+ * to that amount on the first day of each month; or removes the limit, reclaiming what was left.
+ */
+export async function setAllowance(memberUserId: string, limit: { hasLimit: false } | { hasLimit: true; balanceMc: number; isMonthly?: boolean }): Promise<number | null> {
   const { userId } = requireRole('org_owner');
   const organizationId = currentOrganizationId();
   return db.transaction(async (tx) => {
@@ -422,9 +493,52 @@ export async function setAllowance(memberUserId: string, limit: { hasLimit: fals
         idempotencyKey: `allowance:${uuidv7()}`,
       });
     }
-    await setCreditLimit(tx, memberUserId, limit.hasLimit, userId);
+    const isMonthly = limit.hasLimit && (limit.isMonthly ?? false);
+    await setCreditLimit(
+      tx,
+      memberUserId,
+      // Set by hand now: the first refill is next month.
+      { hasCreditLimit: limit.hasLimit, monthlyAllowanceMc: isMonthly ? target : null, allowanceRefreshedFor: isMonthly ? allowanceMonth(new Date()) : null },
+      userId,
+    );
     return limit.hasLimit ? target : null;
   });
+}
+
+/**
+ * Tops every monthly allowance back up to its amount, once per member per month (UTC). Runs at
+ * start-up and every hour; a refill that already happened this month is skipped, and the ledger's
+ * idempotency key makes a second booking impossible even if two refills raced.
+ */
+export async function refillMonthlyAllowances(now = new Date()): Promise<number> {
+  if (!isBillingOn()) return 0;
+  const month = allowanceMonth(now);
+  let refilled = 0;
+  for (const member of await findMonthlyAllowancesDue(db, month)) {
+    const organizationId = member.organizationId;
+    const amount = member.monthlyAllowanceMc;
+    if (!organizationId || amount === null) continue;
+    const didRefill = await db.transaction(async (tx) => {
+      await lockLedger(tx, organizationId);
+      if (!(await claimAllowanceMonth(tx, member.id, month))) return false;
+      const difference = amount - (await walletBalance(tx, organizationId, member.id));
+      if (difference !== 0) {
+        await appendEntry(tx, {
+          organizationId,
+          wallet: 'member',
+          memberUserId: member.id,
+          actorUserId: null,
+          kind: difference > 0 ? 'allocate' : 'reclaim',
+          amountMc: difference,
+          reason: `Hạn mức tháng ${month}`,
+          idempotencyKey: `allowance-month:${member.id}:${month}`,
+        });
+      }
+      return true;
+    });
+    if (didRefill) refilled++;
+  }
+  return refilled;
 }
 
 /** Platform admin: the price table in force, with the model prices behind the real cost. */
@@ -434,7 +548,7 @@ export async function readPrices(): Promise<CreditPrices> {
 }
 
 /** Platform admin: a new price version. The old ones stay, so every charge keeps its price. */
-export async function savePrices(input: { baseVersion: number; prices: Partial<Record<PriceKey, number>>; modelPrices: Record<string, ModelPrice> }): Promise<CreditPrices> {
+export async function savePrices(input: { baseVersion: number; prices: Partial<Record<PriceKey, number>>; modelPrices: Record<string, ModelPrice>; ownKeyPercent: number }): Promise<CreditPrices> {
   const { userId } = requireRole('platform_admin');
   return db.transaction(async (tx) => {
     // One lock for the price table, so two admins saving at once do not both win.
@@ -446,6 +560,7 @@ export async function savePrices(input: { baseVersion: number; prices: Partial<R
       version: current.version + 1,
       prices: { ...current.prices, ...input.prices },
       modelPrices: input.modelPrices,
+      ownKeyPercent: input.ownKeyPercent,
       updatedBy: userId,
     });
     return currentPrices(tx);

@@ -125,8 +125,26 @@ export const ACCEPTED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as
 export const CANVAS_WIDTH = 1280;
 export const CANVAS_HEIGHT = 720;
 
-/** Fonts bundled with the app (web and server renderer). A text layer made by hand uses one of these. */
-export const TEXT_FONTS = ['Anton', 'Inter', 'JetBrains Mono'] as const;
+/**
+ * Fonts bundled with the app (web and server renderer), all SIL Open Font License with full
+ * Vietnamese (docs/12 #3). A text layer uses one of these or a font its organisation uploaded
+ * (lib/fonts.ts). The first three came first; the display fonts follow.
+ */
+export const TEXT_FONTS = [
+  'Anton',
+  'Inter',
+  'JetBrains Mono',
+  'Be Vietnam Pro Black',
+  'Montserrat Black',
+  'Oswald Bold',
+  'Roboto Condensed Bold',
+  'Bangers',
+  'Barlow Condensed ExtraBold',
+  'Saira Condensed Black',
+  'Kanit Black',
+  'Paytone One',
+  'Bungee',
+] as const;
 
 /**
  * Design options are labelled in the order they were made. Each "Create with AI" adds
@@ -433,6 +451,7 @@ export const ERROR_CODES = [
   'DOCUMENT_VERSION_CONFLICT',
   'SCORE_BELOW_THRESHOLD',
   'SCORE_SIMULATED',
+  'SCORE_DRAFT',
   'EVALUATION_MISSING',
   'ALREADY_SCORED',
   'MUST_HAVE_MISSING',

@@ -23,6 +23,7 @@ function toMember(row: TeamUserRow, youId: string, allowances: Map<string, numbe
     isYou: row.id === youId,
     hasCreditLimit: row.hasCreditLimit,
     allowanceMc: row.hasCreditLimit ? (allowances.get(row.id) ?? 0) : null,
+    monthlyAllowanceMc: row.hasCreditLimit ? row.monthlyAllowanceMc : null,
   };
 }
 
@@ -75,7 +76,7 @@ export async function setMemberDisabled(id: string, isDisabled: boolean, client:
 }
 
 /** A member's credit allowance: no limit, or the balance the owner sets (docs/09 section 4.2). */
-export async function setMemberAllowance(id: string, limit: { hasLimit: false } | { hasLimit: true; balanceMc: number }): Promise<TeamMember> {
+export async function setMemberAllowance(id: string, limit: { hasLimit: false } | { hasLimit: true; balanceMc: number; isMonthly?: boolean }): Promise<TeamMember> {
   const { userId } = requireRole('org_owner');
   await staffMember(id, userId);
   await setAllowance(id, limit);

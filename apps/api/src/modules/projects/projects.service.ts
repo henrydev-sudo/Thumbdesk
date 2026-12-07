@@ -1,3 +1,4 @@
+import { assertUsableFonts } from '../org-fonts/org-fonts.service.js';
 import { briefStateOf } from '../../lib/brief-request.js';
 import {
   DEFAULT_PROJECT_NAME,
@@ -7,6 +8,7 @@ import {
   uuidv7,
   type Benchmark,
   type Channel,
+  type CopySource,
   type DesignOption,
   type IdeaReference,
   type Project,
@@ -32,6 +34,7 @@ import {
   findChannels,
   findFirstChannel,
   findIdeaReferences,
+  findOptionLabels,
   findOptions,
   findProject,
   findRecentProjects,
@@ -66,6 +69,8 @@ export function toProjectDto(row: ProjectRow): Project {
     approvedBy: row.approvedBy,
     approvedOptionId: row.approvedOptionId,
     approvedDocumentVersion: row.approvedDocumentVersion,
+    copiedFromProjectId: row.copiedFromProjectId,
+    copiedFromOptionId: row.copiedFromOptionId,
     createdAt: row.createdAt.toISOString(),
     createdBy: row.createdBy,
     updatedAt: row.updatedAt.toISOString(),
@@ -115,6 +120,7 @@ const CHANNEL_EXISTS = 'Đã có kênh tên này. Bạn chọn kênh đó trong 
 /** Adds a channel, with or without a saved design identity: the user chooses when adding. */
 export async function createChannel(userId: string, input: z.infer<typeof createChannelRequestSchema>): Promise<Channel> {
   if ((await findChannels(db)).some((c) => isSameChannelName(c.name, input.name))) throw new AppError('CONFLICT', CHANNEL_EXISTS);
+  if (input.identity) await assertUsableFonts(db, [input.identity.fontFamily]);
   return toChannelDto(await insertChannel(db, { id: uuidv7(), name: input.name, identity: input.identity, updatedBy: userId }));
 }
 
@@ -124,6 +130,8 @@ export async function updateChannel(channelId: string, userId: string, changes: 
   if (changes.name !== undefined && !isSameChannelName(changes.name, channel.name)) {
     if ((await findChannels(db)).some((c) => c.id !== channelId && isSameChannelName(c.name, changes.name ?? ''))) throw new AppError('CONFLICT', CHANNEL_EXISTS);
   }
+  // The channel's font: a bundled font or one in the organisation's list (docs/12 #3); a removed upload it already has stays allowed.
+  if (changes.identity) await assertUsableFonts(db, [changes.identity.fontFamily], channel.identity ? [channel.identity.fontFamily] : []);
   const row = await updateChannelRow(db, channelId, { ...changes, updatedBy: userId });
   return toChannelDto(row ?? channel);
 }
@@ -168,9 +176,22 @@ export async function createProject(userId: string, fileName: string | undefined
   return toProjectDto(row);
 }
 
+/**
+ * The design a new thumbnail would start from (docs/12 #4): the approved one, else the option
+ * being worked on. Null when the project has no design yet.
+ */
+export function copySourceOf(project: Pick<ProjectRow, 'approvedOptionId' | 'selectedOptionId'>, labels: ReadonlyMap<string, string>): CopySource | null {
+  const approved = project.approvedOptionId ? labels.get(project.approvedOptionId) : undefined;
+  if (project.approvedOptionId && approved) return { optionId: project.approvedOptionId, optionLabel: approved, isApproved: true };
+  const selected = project.selectedOptionId ? labels.get(project.selectedOptionId) : undefined;
+  return project.selectedOptionId && selected ? { optionId: project.selectedOptionId, optionLabel: selected, isApproved: false } : null;
+}
+
 export async function listRecentProjects(): Promise<ProjectSummary[]> {
   const rows = await findRecentProjects(db, 12);
-  return rows.map((r) => ({ id: r.id, fileName: r.fileName, updatedAt: r.updatedAt.toISOString() }));
+  const optionIds = rows.flatMap((r) => [r.approvedOptionId, r.selectedOptionId].filter((x): x is string => x !== null));
+  const labels = new Map((await findOptionLabels(db, optionIds)).map((o) => [o.id, o.label]));
+  return rows.map((r) => ({ id: r.id, fileName: r.fileName, updatedAt: r.updatedAt.toISOString(), copySource: copySourceOf(r, labels) }));
 }
 
 export async function updateProject(
@@ -279,6 +300,9 @@ export async function listSourceImages(dbx: DbOrTx, projectId: string): Promise<
     maskFileId: image.maskFileId,
     cutoutMethod: image.cutoutMethod,
     uploadedAt: image.createdAt.toISOString(),
+    originNote: image.originNote,
+    copiedFromProjectId: image.copiedFromProjectId,
+    channelAssetId: image.channelAssetId,
   }));
 }
 

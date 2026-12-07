@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { createIdeaReferenceRequestSchema, layerKindSchema, sourceImageFromLinkRequestSchema, updateSourceImageRequestSchema } from '@thumbdesk/shared';
+import { createIdeaReferenceRequestSchema, layerKindSchema, VIDEO_FRAME_NOTE_MAX, sourceImageFromLinkRequestSchema, updateSourceImageRequestSchema } from '@thumbdesk/shared';
 import { db } from '../../db/client.js';
 import { env } from '../../env.js';
 import { AppError } from '../../lib/app-error.js';
@@ -17,11 +17,12 @@ export async function resourcesRoutes(app: FastifyInstance): Promise<void> {
    */
   app.post('/projects/:id/source-images', { bodyLimit: env.MAX_IMAGE_BYTES + 1024 }, async (request, reply) => {
     const { id } = parse(idParams, request.params);
-    const query = parse(z.object({ layerKind: layerKindSchema, fileName: z.string().trim().min(1).max(200) }), request.query);
+    // `note`: where the picture came from, e.g. "frame 01:23.4 of interview.mp4" for a frame the browser took from a video.
+    const query = parse(z.object({ layerKind: layerKindSchema, fileName: z.string().trim().min(1).max(200), note: z.string().trim().min(1).max(VIDEO_FRAME_NOTE_MAX).optional() }), request.query);
     if (!Buffer.isBuffer(request.body) || request.body.byteLength === 0) {
       throw new AppError('VALIDATION_FAILED', 'Không nhận được dữ liệu ảnh');
     }
-    const image = await addSourceImage({ projectId: id, userId: request.userId, layerKind: query.layerKind, fileName: query.fileName, data: request.body });
+    const image = await addSourceImage({ projectId: id, userId: request.userId, layerKind: query.layerKind, fileName: query.fileName, data: request.body, originNote: query.note });
     return reply.status(201).send(ok(image));
   });
 

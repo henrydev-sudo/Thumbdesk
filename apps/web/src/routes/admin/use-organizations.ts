@@ -53,7 +53,7 @@ export function useCreditPrices() {
 export function useSaveCreditPrices() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: { baseVersion: number; prices: Record<string, number>; modelPrices: Record<string, ModelPrice> }) => api.put<CreditPrices>('/admin/credit-prices', input),
+    mutationFn: (input: { baseVersion: number; prices: Record<string, number>; modelPrices: Record<string, ModelPrice>; ownKeyPercent: number }) => api.put<CreditPrices>('/admin/credit-prices', input),
     onSuccess: (saved) => queryClient.setQueryData(pricesKey, saved),
   });
 }

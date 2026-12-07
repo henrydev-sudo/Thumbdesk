@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { AgentId } from '../constants.js';
+import { isFaceEdit, photoEditOf } from '../lib/photo-edits.js';
 
 /**
  * Credits (docs/09 section 4). 1 credit = 1 USD, kept as whole millicredits (1 credit = 1,000 mc)
@@ -7,8 +8,12 @@ import type { AgentId } from '../constants.js';
  */
 export const MC_PER_CREDIT = 1000;
 
-/** What a price is for: an AI agent's run, or a topic analysis on the Standards page. */
-export const PRICE_KEYS = ['brief', 'cutout', 'research', 'idea', 'layout', 'text', 'retouch', 'color', 'critic', 'image', 'coach', 'standard_analysis'] as const;
+/**
+ * What a price is for: an AI agent's run, a draft score (critic_draft), a topic analysis on the
+ * Standards page, or an AI edit of a photo by the Image agent (photo_edit: expand, remove,
+ * sharpen; face_edit: expression, light).
+ */
+export const PRICE_KEYS = ['brief', 'cutout', 'research', 'idea', 'layout', 'text', 'retouch', 'color', 'critic', 'critic_draft', 'image', 'coach', 'standard_analysis', 'photo_edit', 'face_edit'] as const;
 export type PriceKey = (typeof PRICE_KEYS)[number];
 export const priceKeySchema = z.enum(PRICE_KEYS);
 
@@ -23,9 +28,12 @@ export const DEFAULT_PRICES_MC: Record<PriceKey, number> = {
   retouch: 10,
   color: 10,
   critic: 20,
+  critic_draft: 10,
   image: 50,
   coach: 10,
   standard_analysis: 30,
+  photo_edit: 60,
+  face_edit: 80,
 };
 
 export const PRICE_LABELS: Record<PriceKey, string> = {
@@ -38,14 +46,28 @@ export const PRICE_LABELS: Record<PriceKey, string> = {
   retouch: 'Retouch',
   color: 'Color',
   critic: 'Score',
+  critic_draft: 'Draft score',
   image: 'Draw a new picture',
   coach: 'Coach',
   standard_analysis: 'Topic analysis',
+  photo_edit: 'AI photo edit (expand, remove, sharpen)',
+  face_edit: 'AI face edit (expression, light)',
 };
 
 /** The price of an agent's run; agents that work in code (export, copyright, test) are free. */
 export function priceKeyOf(agentId: AgentId): PriceKey | null {
   return (PRICE_KEYS as readonly string[]).includes(agentId) ? (agentId as PriceKey) : null;
+}
+
+/**
+ * The price of one run with its input: an Image agent run with a photo edit is priced as that
+ * edit, a draft score (docs/12 #13) has its own, lower price; every other run costs its agent's price.
+ */
+export function priceKeyOfRun(agentId: AgentId, input?: unknown): PriceKey | null {
+  const edit = agentId === 'image' ? photoEditOf(input) : null;
+  if (edit) return isFaceEdit(edit.kind) ? 'face_edit' : 'photo_edit';
+  if (agentId === 'critic' && typeof input === 'object' && input !== null && (input as { isDraft?: unknown }).isDraft === true) return 'critic_draft';
+  return priceKeyOf(agentId);
 }
 
 /** "0.02", "12.80", "0.005": two decimals, three when a millicredit would be lost. */
@@ -57,7 +79,13 @@ export function formatCredits(mc: number): string {
 const mc = z.number().int().min(0).max(1_000_000_000);
 const usdPerMTok = z.number().min(0).max(10_000);
 
-export const modelPriceSchema = z.object({ inputUsdPerMTok: usdPerMTok, outputUsdPerMTok: usdPerMTok, cacheReadUsdPerMTok: usdPerMTok });
+export const modelPriceSchema = z.object({
+  inputUsdPerMTok: usdPerMTok,
+  outputUsdPerMTok: usdPerMTok,
+  cacheReadUsdPerMTok: usdPerMTok,
+  /** For models paid per request rather than per token (fal.ai pictures and cut-outs). */
+  usdPerCall: z.number().min(0).max(100).optional(),
+});
 export type ModelPrice = z.infer<typeof modelPriceSchema>;
 
 export const creditPricesSchema = z.object({
@@ -66,6 +94,8 @@ export const creditPricesSchema = z.object({
   prices: z.record(priceKeySchema, mc),
   /** What a model costs DIGINOVATE, entered by the platform admin, for the real cost of each run. */
   modelPrices: z.record(z.string(), modelPriceSchema),
+  /** Work done with an organisation's own AI keys costs this percent of the price (the software fee). */
+  ownKeyPercent: z.number().int().min(0).max(100),
   updatedAt: z.string().nullable(),
 });
 export type CreditPrices = z.infer<typeof creditPricesSchema>;
@@ -73,7 +103,8 @@ export type CreditPrices = z.infer<typeof creditPricesSchema>;
 export const updateCreditPricesRequestSchema = z.object({
   baseVersion: z.number().int().min(0),
   prices: z.record(priceKeySchema, mc),
-  modelPrices: z.record(z.string().trim().min(1).max(80).regex(/^[\w.:-]+$/), modelPriceSchema).default({}),
+  modelPrices: z.record(z.string().trim().min(1).max(80).regex(/^[\w.:/-]+$/), modelPriceSchema).default({}),
+  ownKeyPercent: z.number().int().min(0).max(100).default(20),
 });
 
 /** What the signed-in person may spend, for the top bar and the prices on AI buttons. */
@@ -89,6 +120,8 @@ export const creditSummarySchema = z.object({
   priceVersion: z.number().int(),
   /** Runs of agents that are simulated here cost nothing; their buttons show no price. */
   freeKeys: z.array(priceKeySchema),
+  /** Work done with the organisation's own AI keys: its price above is already the software fee. */
+  ownKeyKeys: z.array(priceKeySchema),
   /** Under 10% of the balance after the last top-up: the top bar warns (docs/09 section 4.5). */
   isLow: z.boolean(),
 });
@@ -117,7 +150,8 @@ export type GrantCreditsRequest = z.infer<typeof grantCreditsRequestSchema>;
 /** Owner: a member's allowance. No limit, or a balance the owner sets (the difference is booked). */
 export const setAllowanceRequestSchema = z.discriminatedUnion('hasLimit', [
   z.object({ hasLimit: z.literal(false) }),
-  z.object({ hasLimit: z.literal(true), balanceMc: mc }),
+  /** isMonthly: the balance is also topped back up to this amount on the first day of each month. */
+  z.object({ hasLimit: z.literal(true), balanceMc: mc, isMonthly: z.boolean().default(false) }),
 ]);
 export type SetAllowanceRequest = z.infer<typeof setAllowanceRequestSchema>;
 

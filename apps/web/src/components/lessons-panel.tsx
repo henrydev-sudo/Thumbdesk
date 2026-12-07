@@ -1,10 +1,10 @@
 import { AGENT_META, LESSON_AGENT_IDS, MAX_LESSONS_IN_PROMPT, type AgentState, type Lesson, type LessonAgentId, type LessonScope } from '@thumbdesk/shared';
-import { GraduationCap, Plus, Trash2 } from 'lucide-react';
+import { Check, CheckCheck, GraduationCap, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { errorMessage } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { latestRun, useRunAgent } from '@/data/use-agent-state';
-import { useAddLesson, useDecideLesson, useProjectLessons, useRetireLesson } from '@/data/use-lessons';
+import { useAddLesson, useDecideLesson, useDecideLessons, useProjectLessons, useRetireLesson } from '@/data/use-lessons';
 import { agentStatus } from './agent-card';
 import { Button } from './ui/button';
 import { Banner, ErrorState, SkeletonRows } from './ui/feedback';
@@ -82,14 +82,115 @@ function AddLesson({ projectId, scopes }: { projectId: string; scopes: Array<{ s
 }
 
 /**
+ * The coach's proposals, waiting for the user. Each one can be kept or discarded on its own, or
+ * several at once: the ones ticked, or all of them. Either way the API logs one decision per
+ * lesson. Cards are neutral with an accent marker, so they never read as primary buttons.
+ */
+function WaitingLessons({ projectId, proposed, emptyText }: { projectId: string; proposed: Lesson[]; emptyText: string }) {
+  const decide = useDecideLesson(projectId);
+  const decideMany = useDecideLessons(projectId);
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set());
+  // Lessons decided elsewhere (another tab, another project) drop out of the selection.
+  const selected = proposed.filter((l) => ticked.has(l.id)).map((l) => l.id);
+  const isPending = decide.isPending || decideMany.isPending;
+  const error = decideMany.error ?? decide.error;
+  const isAllTicked = proposed.length > 0 && selected.length === proposed.length;
+
+  const toggle = (id: string) =>
+    setTicked((s) => {
+      const next = new Set(s);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const decideIds = (ids: string[], decision: 'kept' | 'discarded') => decideMany.mutate({ ids, decision }, { onSuccess: () => setTicked(new Set()) });
+
+  return (
+    <div className="min-w-0 space-y-2">
+      <div className="flex min-h-7 flex-wrap items-center gap-2">
+        {proposed.length > 1 && (
+          <input
+            type="checkbox"
+            className="h-4 w-4 shrink-0 accent-[#E040C8]"
+            aria-label={isAllTicked ? 'Clear the selection' : `Select all ${proposed.length} lessons`}
+            checked={isAllTicked}
+            ref={(el) => {
+              if (el) el.indeterminate = selected.length > 0 && !isAllTicked;
+            }}
+            disabled={isPending}
+            onChange={() => setTicked(isAllTicked ? new Set() : new Set(proposed.map((l) => l.id)))}
+          />
+        )}
+        <h3 className="text-xs font-medium text-text-2">
+          Waiting for you <span className="num font-normal text-text-3">{proposed.length}</span>
+          {selected.length > 0 && <span className="font-normal text-text-3"> · {selected.length} selected</span>}
+        </h3>
+        <span className="flex-1" />
+        {selected.length > 0 ? (
+          <>
+            <Button size="sm" variant="ghost" onClick={() => decideIds(selected, 'discarded')} disabled={isPending}>
+              Discard {selected.length} selected
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => decideIds(selected, 'kept')} disabled={isPending}>
+              <Check className="h-3.5 w-3.5" aria-hidden />
+              Keep {selected.length} selected
+            </Button>
+          </>
+        ) : (
+          proposed.length > 1 && (
+            <Button size="sm" variant="outline" onClick={() => decideIds(proposed.map((l) => l.id), 'kept')} disabled={isPending} title="Giữ mọi bài học đang chờ. Mỗi bài vẫn được ghi riêng vào lịch sử.">
+              <CheckCheck className="h-3.5 w-3.5" aria-hidden />
+              Keep all {proposed.length}
+            </Button>
+          )
+        )}
+      </div>
+      {error && (
+        <Banner tone="danger" action={<Button size="sm" variant="outline" onClick={() => { decide.reset(); decideMany.reset(); }}>Dismiss</Button>}>
+          {errorMessage(error)}
+        </Banner>
+      )}
+      {proposed.length === 0 ? (
+        <p className="rounded border border-dashed border-border px-3 py-2.5 text-xs text-text-2">{emptyText}</p>
+      ) : (
+        <ul className="space-y-2" aria-label="Lessons waiting for your decision">
+          {proposed.map((l) => {
+            const isTicked = ticked.has(l.id);
+            return (
+              <li key={l.id} className={cn('flex gap-2.5 rounded border border-l-2 p-2.5', isTicked ? 'border-border-strong bg-surface-2' : 'border-border bg-surface-2/40', 'border-l-accent')}>
+                <input type="checkbox" className="mt-1 h-4 w-4 shrink-0 accent-[#E040C8]" aria-label={`Select lesson: ${l.text}`} checked={isTicked} disabled={isPending} onChange={() => toggle(l.id)} />
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm">{l.text}</p>
+                  {l.evidence && <p className="mt-1 text-xs text-text-2">Vì: {l.evidence}</p>}
+                  <LessonTags lesson={l} />
+                  <div className="mt-2 flex items-center gap-2">
+                    <LessonBy lesson={l} />
+                    <span className="flex-1" />
+                    <Button size="sm" variant="ghost" onClick={() => decide.mutate({ id: l.id, decision: 'discarded' })} disabled={isPending}>
+                      Discard
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => decide.mutate({ id: l.id, decision: 'kept' })} disabled={isPending}>
+                      Keep lesson
+                    </Button>
+                  </div>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/**
  * The learning loop, in one panel: what the coach proposes after a thumbnail, the user's
  * Keep or Discard, the lessons in use for this channel and topic, and a field to write one.
  * `withCoach` adds the coach's status and its Run button (the Export screen).
  */
-export function LessonsPanel({ projectId, state, isBusy, withCoach, className }: { projectId: string; state: AgentState | undefined; isBusy: boolean; withCoach?: boolean; className?: string }) {
+export function LessonsPanel({ projectId, state, isBusy, withCoach, id, className }: { projectId: string; state: AgentState | undefined; isBusy: boolean; withCoach?: boolean; id?: string; className?: string }) {
   const coachPrice = usePriceSuffix(['coach']);
   const lessons = useProjectLessons(projectId);
-  const decide = useDecideLesson(projectId);
   const retire = useRetireLesson(projectId);
   const runAgent = useRunAgent(projectId);
   const coach = latestRun(state, 'coach');
@@ -99,7 +200,7 @@ export function LessonsPanel({ projectId, state, isBusy, withCoach, className }:
   const statusLabel = status === 'working' ? 'Coach agent is reading this thumbnail' : status === 'failed' ? 'Coach agent failed' : status === 'done' ? 'Coach agent done' : 'Coach agent ready';
 
   return (
-    <section className={cn('rounded-card border border-border bg-surface p-4', className)} aria-label="Lessons for next time">
+    <section id={id} tabIndex={id ? -1 : undefined} className={cn('scroll-mt-4 rounded-card border border-border bg-surface p-4 outline-none', className)} aria-label="Lessons for next time">
       <header className="mb-3 flex items-start gap-3">
         <div className="min-w-0 flex-1">
           <h2 className="flex items-center gap-2 text-lg font-semibold">
@@ -131,9 +232,9 @@ export function LessonsPanel({ projectId, state, isBusy, withCoach, className }:
           {errorMessage(runAgent.error)}
         </Banner>
       )}
-      {(decide.isError || retire.isError) && (
+      {retire.isError && (
         <Banner tone="danger" className="mb-3">
-          {errorMessage(decide.error ?? retire.error)}
+          {errorMessage(retire.error)}
         </Banner>
       )}
 
@@ -143,36 +244,15 @@ export function LessonsPanel({ projectId, state, isBusy, withCoach, className }:
         <ErrorState message={errorMessage(lessons.error)} onRetry={() => void lessons.refetch()} />
       ) : data ? (
         <div className={cn('grid gap-4', withCoach && 'grid-cols-2')}>
-          <div className="min-w-0 space-y-2">
-            <h3 className="text-xs font-medium text-text-2">
-              Waiting for you <span className="num font-normal text-text-3">{data.proposed.length}</span>
-            </h3>
-            {data.proposed.length === 0 ? (
-              <p className="rounded border border-dashed border-border px-3 py-2.5 text-xs text-text-2">
-                {withCoach ? 'Chưa có bài học nào chờ duyệt. Coach agent tự chạy sau khi bạn xuất file; bạn cũng bấm Learn from this thumbnail được.' : 'Chưa có bài học nào chờ duyệt. Coach agent đề xuất bài học sau khi bạn xuất file ở bước Export.'}
-              </p>
-            ) : (
-              <ul className="space-y-2">
-                {data.proposed.map((l) => (
-                  <li key={l.id} className="rounded border border-accent/40 bg-accent-soft/40 p-2.5">
-                    <p className="text-sm">{l.text}</p>
-                    {l.evidence && <p className="mt-1 text-xs text-text-2">Vì: {l.evidence}</p>}
-                    <LessonTags lesson={l} />
-                    <div className="mt-2 flex items-center gap-2">
-                      <LessonBy lesson={l} />
-                      <span className="flex-1" />
-                      <Button size="sm" variant="ghost" onClick={() => decide.mutate({ id: l.id, decision: 'discarded' })} disabled={decide.isPending}>
-                        Discard
-                      </Button>
-                      <Button size="sm" variant="outline" onClick={() => decide.mutate({ id: l.id, decision: 'kept' })} disabled={decide.isPending}>
-                        Keep lesson
-                      </Button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+          <WaitingLessons
+            projectId={projectId}
+            proposed={data.proposed}
+            emptyText={
+              withCoach
+                ? 'Chưa có bài học nào chờ duyệt. Coach agent tự chạy sau khi bạn xuất file; bạn cũng bấm Learn from this thumbnail được.'
+                : 'Chưa có bài học nào chờ duyệt. Coach agent đề xuất bài học sau khi bạn xuất file ở bước Export.'
+            }
+          />
 
           <div className="min-w-0 space-y-2">
             <h3 className="text-xs font-medium text-text-2">

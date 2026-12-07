@@ -1,4 +1,4 @@
-import type { DesignDocument, Layer } from '@thumbdesk/shared';
+import { isOrgFontRef, orgFontFileId, renderFontFamily, type DesignDocument, type Layer } from '@thumbdesk/shared';
 import { fileUrl } from '@/lib/api';
 
 /** Decoded images by file id. Files are content-addressed and immutable, so caching forever is safe. */
@@ -65,13 +65,26 @@ const fontCache = new Map<string, Promise<unknown>>();
  */
 const FONT_PARTS_SAMPLE = 'Aa Āā ổịđ';
 
+/**
+ * An organisation's uploaded font (docs/12 #3), fetched with the session like any file and
+ * added under the name both renderers draw it by (renderFontFamily). A font that cannot be
+ * fetched is left out; its text is drawn in the fallback font.
+ */
+async function loadOrgFont(fontFamily: string): Promise<void> {
+  if (!isOrgFontRef(fontFamily)) return;
+  const response = await fetch(fileUrl(orgFontFileId(fontFamily)));
+  if (!response.ok) throw new Error(`Không tải được font (${response.status}).`);
+  const face = new FontFace(renderFontFamily(fontFamily), await response.arrayBuffer());
+  document.fonts.add(await face.load());
+}
+
 /** Text is drawn on a canvas, so its web font must be loaded before the first draw. */
 export function loadFonts(families: string[]): Promise<unknown> {
   return Promise.all(
     families.map((family) => {
       let pending = fontCache.get(family);
       if (!pending) {
-        pending = document.fonts.load(`64px "${family}"`, FONT_PARTS_SAMPLE).catch(() => undefined);
+        pending = (isOrgFontRef(family) ? loadOrgFont(family) : document.fonts.load(`64px "${family}"`, FONT_PARTS_SAMPLE)).catch(() => undefined);
         fontCache.set(family, pending);
       }
       return pending;

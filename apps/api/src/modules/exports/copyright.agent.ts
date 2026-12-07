@@ -2,11 +2,18 @@ import { ZipArchive } from 'archiver';
 import { z } from 'zod';
 import {
   AGENT_META,
+  isPhotoEditLayer,
+  ORIGINALS_OTHER_FOLDER,
+  photoEditCounts,
+  ORIGINALS_USED_FOLDER,
   OWNER_NAME,
   slugify,
+  splitOriginals,
   youtubeWatchUrl,
   type AgentId,
+  type Layer,
   type Manifest,
+  type ManifestOriginal,
 } from '@thumbdesk/shared';
 import { sha256 } from '../../lib/hash.js';
 import { AgentFailure, defineAgent } from '../agents/agent-types.js';
@@ -15,9 +22,10 @@ import { readFileBytes, saveFile } from '../files/files.service.js';
 import { countHumanWork, listProjectEvents, verifyChain, type EventRow } from '../history/history.service.js';
 import { findChannel, findIdeaReferences } from '../projects/projects.queries.js';
 import { listUsers } from '../projects/projects.service.js';
-import { findLatestEvaluationForVersion, isSimulatedEvaluation } from '../evaluations/evaluations.queries.js';
+import { findLatestFullEvaluationForVersion, isSimulatedEvaluation } from '../evaluations/evaluations.queries.js';
 import { findOption } from '../design/design.queries.js';
 import { findExport, updateExport } from './exports.queries.js';
+import { artworkNotices } from './artwork-notices.js';
 import { renderPdf } from './pdf.js';
 
 const fmt = (d: Date) => d.toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
@@ -48,6 +56,17 @@ async function zip(folder: string, entries: Array<{ path: string; data: Buffer }
  * note), the manifest with a sha256 for every file, and the zip. All numbers come from
  * stored rows. Nothing made by an agent is labelled as made by a person.
  */
+/**
+ * What AI made in the approved design, for the ownership statement: pictures the Image agent
+ * drew, pictures an AI edit changed (docs/12 #1, #11) and, of those, the ones whose face it
+ * changed. Hidden layers count: they are in the PSD.
+ */
+export function aiWorkCounts(layers: readonly Layer[]): { aiPictures: number; aiEdited: number; aiFaces: number } {
+  const aiPictures = layers.filter((l) => l.kind === 'image' && l.provenance.agentId === 'image' && l.provenance.origin === 'agent' && !isPhotoEditLayer(l)).length;
+  const { edited, faces } = photoEditCounts(layers);
+  return { aiPictures, aiEdited: edited, aiFaces: faces };
+}
+
 export const copyrightAgent = defineAgent({
   id: 'copyright',
   needsOption: false,
@@ -59,7 +78,7 @@ export const copyrightAgent = defineAgent({
     const project = ctx.project;
     const option = await findOption(ctx.tx, exportRow.optionId);
     if (!option || project.approvedDocumentVersion === null) throw new AgentFailure('Thiết kế chưa được duyệt.');
-    const evaluation = await findLatestEvaluationForVersion(ctx.tx, option.id, project.approvedDocumentVersion);
+    const evaluation = await findLatestFullEvaluationForVersion(ctx.tx, option.id, project.approvedDocumentVersion);
     if (!evaluation) throw new AgentFailure('Thiếu điểm của bản đã duyệt.');
     // The ownership statement and the manifest print this score as a fact about the design.
     if (await isSimulatedEvaluation(ctx.tx, evaluation.id)) throw new AgentFailure('Điểm của bản đã duyệt là điểm giả lập nên không ghi vào hồ sơ. Bạn chấm lại bằng Critic agent thật rồi duyệt lại.');
@@ -82,7 +101,15 @@ export const copyrightAgent = defineAgent({
     const agentsUsed = [...new Set(events.filter((e) => e.actorType === 'agent').map((e) => e.agentId as AgentId))];
     // Pictures the Image agent drew are not the owner's photos; the statement says so.
     const approvedDocument = [...events].reverse().find((e) => e.optionId === option.id && e.documentVersion === project.approvedDocumentVersion)?.documentAfter ?? option.document;
-    const aiPictures = approvedDocument.layers.filter((l) => l.kind === 'image' && l.provenance.agentId === 'image' && l.provenance.origin === 'agent').length;
+    const { aiPictures, aiEdited, aiFaces } = aiWorkCounts(approvedDocument.layers);
+    // docs/08 #19: the photos the approved design is built from, and the project's other photos.
+    const photos = splitOriginals(approvedDocument, ctx.sourceImages);
+    const photoByFile = new Map(ctx.sourceImages.map((s) => [s.fileId, s]));
+    const originalsIn = (folder: string): ManifestOriginal[] =>
+      exportRow.contents.flatMap((c) => {
+        const photo = c.path.startsWith(`${folder}/`) ? photoByFile.get(c.fileId) : undefined;
+        return photo ? [{ path: c.path, originalFileName: photo.originalFileName, sha256: photo.sha256, uploadedAt: photo.uploadedAt, ...(photo.originNote ? { origin: photo.originNote } : {}) }] : [];
+      });
 
     const entries: Array<{ path: string; data: Buffer }> = [];
     for (const item of exportRow.contents) {
@@ -155,10 +182,33 @@ export const copyrightAgent = defineAgent({
           ['Score', `${evaluation.total} of 100 (${scoredOn})`],
         ]);
         w.heading('Tuyên bố');
-        w.paragraph(`${OWNER_NAME} là chủ sở hữu thumbnail này. Thumbnail được dựng từ ${human.originalPhotos} ảnh gốc do người của ${OWNER_NAME} tải lên, qua ${human.manualEdits} thao tác tay và ${human.decisions} quyết định của người, cùng ${human.agentSteps} bước do AI agent làm theo yêu cầu và được người duyệt.`);
+        w.paragraph(`${OWNER_NAME} là chủ sở hữu thumbnail này. Thumbnail được dựng từ ${photos.used.length} ảnh gốc do người của ${OWNER_NAME} tải lên, qua ${human.manualEdits} thao tác tay và ${human.decisions} quyết định của người, cùng ${human.agentSteps} bước do AI agent làm theo yêu cầu và được người duyệt.`);
+        // Where each original came from (docs/12): this project, an earlier project (same file), the channel's assets, a video frame.
+        const photoRows = (list: typeof photos.used) => list.map((s) => [s.originalFileName, s.originNote ?? 'Tải lên dự án này', fmt(new Date(s.uploadedAt)), `${s.sha256.slice(0, 16)}…`]);
+        if (photos.used.length > 0) {
+          w.heading('Ảnh gốc dùng trong thiết kế');
+          w.table(['Ảnh', 'Nguồn', 'Vào dự án lúc', 'sha256'], photoRows(photos.used), [130, 159, 100, 110]);
+        }
+        const fromEarlier = photos.used.filter((s) => s.copiedFromProjectId !== null).length;
+        if (fromEarlier > 0) {
+          w.paragraph(`${fromEarlier} ảnh gốc ở trên đến từ dự án trước của kênh: dự án này dùng lại đúng file đã lưu (cùng sha256), không tải lên lại.`);
+        }
+        if (photos.other.length > 0) {
+          w.heading('Ảnh gốc khác của dự án');
+          w.paragraph(`${photos.other.length} ảnh dưới đây được tải lên cho dự án nhưng không có trong bản đã duyệt.${selected.has('originals') ? ` Trong file zip, chúng nằm riêng ở ${ORIGINALS_OTHER_FOLDER}.` : ''}`);
+          w.table(['Ảnh', 'Nguồn', 'Vào dự án lúc', 'sha256'], photoRows(photos.other), [130, 159, 100, 110]);
+        }
         if (aiPictures > 0) {
           w.paragraph(`Thumbnail có ${aiPictures} ảnh do Image agent vẽ bằng mô hình tạo ảnh AI theo mô tả của người, được người duyệt. Các ảnh này không phải ảnh gốc do người tải lên; layer của chúng ghi "AI picture" và tên Image agent.`);
         }
+        if (aiEdited > 0) {
+          w.paragraph(`Thumbnail có ${aiEdited} ảnh được Image agent sửa bằng AI (mở rộng ảnh, xoá vật, làm nét hoặc sửa mặt người) theo yêu cầu của người, được người duyệt. Ảnh đã sửa là file mới; ảnh gốc vẫn giữ nguyên, có sha256 ở trên. Layer của chúng ghi "AI edit" hoặc "AI edited face" và tên Image agent.`);
+        }
+        if (aiFaces > 0) {
+          w.heading('Cảnh báo: khuôn mặt đã bị AI sửa');
+          w.paragraph(`${aiFaces} ảnh trong thumbnail có khuôn mặt người đã bị AI sửa (đổi biểu cảm hoặc ánh sáng). Khuôn mặt trong thumbnail không còn đúng như ảnh chụp gốc. Người duyệt đã đồng ý với thay đổi này.`);
+        }
+        for (const notice of artworkNotices(approvedDocument)) w.paragraph(notice);
         w.paragraph('Mỗi layer trong design.psd ghi nguồn gốc trong tên layer: ảnh gốc của người dùng, phần người làm, hoặc phần AI làm kèm người duyệt. Phần AI làm không bị ghi thành người làm.');
         w.heading('AI agents đã tham gia');
         w.paragraph(agentsUsed.map((a) => AGENT_META[a].label).join(', ') || '—');
@@ -201,6 +251,7 @@ export const copyrightAgent = defineAgent({
       score: evaluation.total,
       files: entries.map((e) => ({ path: e.path, sha256: sha256(e.data), bytes: e.data.byteLength })),
       historyHeadHash: headHash,
+      ...(selected.has('originals') ? { originals: { usedInDesign: originalsIn(ORIGINALS_USED_FOLDER), otherProjectPhotos: originalsIn(ORIGINALS_OTHER_FOLDER) } } : {}),
       humanWork: human,
     };
     entries.push({ path: 'manifest.json', data: Buffer.from(JSON.stringify(manifest, null, 2)) });

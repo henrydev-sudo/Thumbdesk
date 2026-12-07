@@ -1,10 +1,10 @@
-import { CANVAS_HEIGHT, CANVAS_WIDTH, CLASSIC_LAYOUT, TEXT_FONTS, type DesignDocument, type ImageLayer, type LayerKind, type TemplateLayout } from '@thumbdesk/shared';
+import { BUILT_IN_FONTS, CANVAS_HEIGHT, CANVAS_WIDTH, CLASSIC_LAYOUT, fontFamilySchema, isBuiltInFont, type DesignDocument, type ImageLayer, type LayerKind, type TemplateLayout } from '@thumbdesk/shared';
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 
-/** Rough average glyph width per font, as a share of the font size (the same estimate the idea agent lays text out with). */
-const GLYPH_WIDTH: Record<string, number> = { Anton: 0.46, Inter: 0.56, 'JetBrains Mono': 0.6 };
+/** Rough average glyph width, as a share of the font size (the same estimate the idea agent lays text out with). */
+const glyphWidth = (fontFamily: string) => (isBuiltInFont(fontFamily) ? BUILT_IN_FONTS[fontFamily].glyphWidth : 0.5);
 
 type Photo = { fileId: string; layerKind: LayerKind; width: number; height: number };
 
@@ -36,7 +36,7 @@ export function layoutFromDocument(doc: DesignDocument, photos: Photo[]): Templa
   if (text && text.kind === 'text') {
     const size = text.fontSize * Math.abs(text.transform.scaleY);
     const longest = Math.max(1, ...text.text.split('\n').map((line) => line.length));
-    const drawn = longest * (GLYPH_WIDTH[text.fontFamily] ?? 0.5) * text.fontSize * Math.abs(text.transform.scaleX);
+    const drawn = longest * glyphWidth(text.fontFamily) * text.fontSize * Math.abs(text.transform.scaleX);
     const x = clamp(text.transform.x, 0, CANVAS_WIDTH - 120);
     const centre = x + drawn / 2;
     // Text that sits in the middle or on the right keeps that side when the words change.
@@ -50,9 +50,10 @@ export function layoutFromDocument(doc: DesignDocument, photos: Photo[]): Templa
       align,
       fontSize: Math.round(clamp(size, 48, 240)),
     };
-    const fontFamily = TEXT_FONTS.find((f) => f === text.fontFamily);
-    if (fontFamily && HEX.test(text.fill)) {
-      textStyle = { fontFamily, fill: text.fill.toUpperCase(), strokeColor: text.strokeColor && HEX.test(text.strokeColor) ? text.strokeColor.toUpperCase() : '#000000' };
+    // A bundled font or the organisation's uploaded font (the design's fonts were checked when they were set).
+    const font = fontFamilySchema.safeParse(text.fontFamily);
+    if (font.success && HEX.test(text.fill)) {
+      textStyle = { fontFamily: font.data, fill: text.fill.toUpperCase(), strokeColor: text.strokeColor && HEX.test(text.strokeColor) ? text.strokeColor.toUpperCase() : '#000000' };
     }
   }
 

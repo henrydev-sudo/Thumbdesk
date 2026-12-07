@@ -7,6 +7,7 @@ import { AppBar, Logo } from '@/components/app-bar';
 import { Button } from '@/components/ui/button';
 import { ErrorState, Skeleton } from '@/components/ui/feedback';
 import { UpdateNotice } from '@/components/update-notice';
+import { KeyboardShortcutsDialog } from '@/components/keyboard-shortcuts';
 import { ResourcesPage } from '@/routes/resources/ResourcesPage';
 import { AuthGate } from '@/routes/account/auth-gate';
 import { useAccount, useIsAccountsMode } from '@/data/use-session';
@@ -147,6 +148,7 @@ export function App() {
         <Screens />
       </AuthGate>
       <UpdateNotice />
+      <KeyboardShortcutsDialog />
     </>
   );
 }

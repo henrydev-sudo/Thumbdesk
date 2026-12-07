@@ -5,11 +5,14 @@ import { env } from '../../env.js';
 import { AppError } from '../../lib/app-error.js';
 import { hashPassword, temporaryPassword, verifyPassword } from '../../lib/passwords.js';
 import { qrSvg } from '../../lib/qr-code.js';
+import { parseSmtpUrl, sendMail } from '../../lib/smtp.js';
 import { openSecret, sealSecret } from '../../lib/secret-box.js';
 import { base32Encode, matchTotp, newTotpSecret, otpauthUri } from '../../lib/totp.js';
 import {
   accountEventsSince,
   appendAccountEvent,
+  claimResetToken,
+  insertResetToken,
   claimTotpStep,
   clearAttempts,
   countRecoveryCodesLeft,
@@ -198,7 +201,7 @@ export async function signOut(session: ActiveSession, client: ClientInfo): Promi
   await appendAccountEvent(db, { organizationId: session.user.organizationId, userId: session.user.id, actorUserId: session.user.id, kind: 'logout', ip: client.ip });
 }
 
-const NOTICE_KINDS = ['password_reset', 'totp_reset', 'recovery_code_used', 'login_failed'] as const;
+const NOTICE_KINDS = ['password_reset', 'password_reset_by_email', 'totp_reset', 'recovery_code_used', 'login_failed'] as const;
 
 export async function sessionInfo(found: UserWithOrg, since: Date | null): Promise<SessionInfo> {
   const events = await accountEventsSince(db, found.user.id, NOTICE_KINDS, since);
@@ -206,13 +209,14 @@ export async function sessionInfo(found: UserWithOrg, since: Date | null): Promi
   for (const e of events) {
     const at = e.createdAt.toISOString();
     if (e.kind === 'password_reset') notices.push({ kind: 'password_reset', at, text: 'Mật khẩu của bạn đã được đặt lại bởi người quản lý.' });
+    if (e.kind === 'password_reset_by_email') notices.push({ kind: 'password_reset_by_email', at, text: 'Mật khẩu của bạn đã được đặt lại bằng đường dẫn gửi qua email.' });
     if (e.kind === 'totp_reset') notices.push({ kind: 'totp_reset', at, text: 'Xác thực 2 bước của bạn đã được gỡ bởi người quản lý.' });
     if (e.kind === 'recovery_code_used') notices.push({ kind: 'recovery_code_used', at, text: 'Một mã dự phòng đã được dùng để đăng nhập.' });
   }
   const failed = events.filter((e) => e.kind === 'login_failed');
   const lastFailed = failed[0];
   if (lastFailed) notices.push({ kind: 'failed_sign_ins', at: lastFailed.createdAt.toISOString(), text: `Có ${failed.length} lần đăng nhập sai vào tài khoản này từ lần bạn đăng nhập trước.` });
-  return { mode: env.AUTH_MODE, account: await toAccount(found), notices };
+  return { mode: env.AUTH_MODE, account: await toAccount(found), notices, canResetByEmail: canResetByEmail() };
 }
 
 export type Rotated = { account: Account; token: string };
@@ -380,4 +384,84 @@ export async function issueTemporaryPassword(userId: string, actorUserId: string
   }
   await appendAccountEvent(db, { organizationId: found.user.organizationId, userId, actorUserId, kind: 'password_reset', ip: client.ip });
   return password;
+}
+
+/** A reset link works for 30 minutes. */
+const RESET_TTL_MS = 30 * 60 * 1000;
+/** Three reset emails an hour for one address, then a wait; more for one network address. */
+const RESET_EMAIL_LIMIT: AttemptLimit = { threshold: 3, baseLockMs: 15 * 60_000, maxLockMs: 24 * HOUR, windowMs: HOUR };
+const RESET_IP_LIMIT: AttemptLimit = { threshold: 10, baseLockMs: 15 * 60_000, maxLockMs: 24 * HOUR, windowMs: HOUR };
+
+/** The server can send mail: the sign-in page then offers "Forgot password?". */
+export function canResetByEmail(): boolean {
+  return env.AUTH_MODE === 'accounts' && Boolean(env.SMTP_URL && env.MAIL_FROM && env.APP_URL);
+}
+
+function resetEmailText(name: string, link: string): string {
+  return [
+    `Chào ${name},`,
+    '',
+    'Có yêu cầu đặt lại mật khẩu ThumbDesk cho email này. Bạn mở đường dẫn dưới đây trong 30 phút để đặt mật khẩu mới:',
+    '',
+    link,
+    '',
+    'Đường dẫn chỉ dùng được một lần. Nếu bạn không yêu cầu, bạn bỏ qua thư này: mật khẩu cũ vẫn dùng được.',
+    '',
+    'ThumbDesk',
+  ].join('\n');
+}
+
+/**
+ * "Forgot password?" (docs/09 section 3). Answers the same way whether the email has an account
+ * or not, and sends nothing past the limits, so it cannot be used to find accounts. The link
+ * carries the token after "#": browsers do not send that part to servers or write it in logs.
+ */
+export async function requestPasswordReset(email: string, client: ClientInfo): Promise<void> {
+  requireAccounts();
+  if (!canResetByEmail() || !env.SMTP_URL || !env.MAIL_FROM || !env.APP_URL) {
+    throw new AppError('FORBIDDEN', 'Máy chủ chưa gửi được email. Bạn nhờ chủ tổ chức đặt lại mật khẩu.');
+  }
+  const now = new Date();
+  if (!(await reserveAttempt(db, `reset-email:${email}`, RESET_EMAIL_LIMIT, now))) return;
+  if (client.ip && !(await reserveAttempt(db, `reset-ip:${client.ip}`, RESET_IP_LIMIT, now))) return;
+  const found = await findUserByEmail(db, email);
+  if (!found || found.user.isDisabled || !found.user.passwordHash || !found.user.email) return;
+  if (found.organization && found.organization.status !== 'active') return;
+  const token = randomBytes(32).toString('base64url');
+  await insertResetToken(db, { userId: found.user.id, tokenHash: hashToken(token), expiresAt: new Date(now.getTime() + RESET_TTL_MS), ip: client.ip }, now);
+  await appendAccountEvent(db, { organizationId: found.user.organizationId, userId: found.user.id, actorUserId: null, kind: 'password_reset_requested', ip: client.ip });
+  const link = `${env.APP_URL.replace(/\/+$/, '')}/reset-password#token=${token}`;
+  const settings = parseSmtpUrl(env.SMTP_URL);
+  // Not awaited: a slow mail server must not make known emails answer slower than unknown ones.
+  void sendMail(settings, { from: env.MAIL_FROM, to: found.user.email, subject: 'Đặt lại mật khẩu ThumbDesk', text: resetEmailText(found.user.name, link) }).catch((error: unknown) =>
+    console.error('password reset email failed', error instanceof Error ? error.message : error),
+  );
+}
+
+/**
+ * Sets a new password from a reset link. The link works once; every session of the account
+ * ends; two-step sign-in stays on, so the person still needs their code to sign in.
+ */
+export async function confirmPasswordReset(token: string, newPassword: string, client: ClientInfo): Promise<void> {
+  requireAccounts();
+  const now = new Date();
+  if (client.ip && !(await reserveAttempt(db, `reset-ip:${client.ip}`, RESET_IP_LIMIT, now))) throw await tooMany(`reset-ip:${client.ip}`);
+  const tokenHash = hashToken(token);
+  const passwordHash = await hashPassword(newPassword);
+  const userId = await db.transaction(async (tx) => {
+    const claimed = await claimResetToken(tx, tokenHash, now);
+    if (!claimed) return null;
+    const found = await findUserById(tx, claimed);
+    if (!found || found.user.isDisabled) return null;
+    if (found.user.email && newPassword.toLowerCase().includes(found.user.email.split('@')[0] ?? found.user.email)) {
+      throw new AppError('VALIDATION_FAILED', 'Mật khẩu không nên chứa tên email của bạn.');
+    }
+    await updateUser(tx, found.user.id, { passwordHash, passwordChangedAt: now, mustChangePassword: false, tempPasswordExpiresAt: null }, found.user.id);
+    await revokeUserSessions(tx, found.user.id, found.user.id);
+    await appendAccountEvent(tx, { organizationId: found.user.organizationId, userId: found.user.id, actorUserId: found.user.id, kind: 'password_reset_by_email', ip: client.ip });
+    if (found.user.email) await clearAttempts(tx, `email:${found.user.email}`);
+    return found.user.id;
+  });
+  if (!userId) throw new AppError('VALIDATION_FAILED', 'Đường dẫn đặt lại mật khẩu đã hết hạn hoặc đã dùng. Bạn yêu cầu đường dẫn mới.');
+  if (client.ip) await returnAttempt(db, `reset-ip:${client.ip}`);
 }

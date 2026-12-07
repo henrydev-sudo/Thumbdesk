@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ACTIVE_AGENT_IDS, AGENT_IDS, CANVAS_HEIGHT, CANVAS_WIDTH, type AgentId } from '../constants.js';
+import { isEmojiId, isIconId } from '../lib/elements.js';
 
 export const agentIdSchema = z.enum(AGENT_IDS);
 export const activeAgentIdSchema = z.enum(ACTIVE_AGENT_IDS);
@@ -109,15 +110,21 @@ export type Gradient = z.infer<typeof gradientSchema>;
 /** Most coloured runs one text layer may carry. */
 export const MAX_TEXT_STYLES = 40;
 
+/** Smallest and largest size of some words, as a multiple of the layer's font size. */
+export const MIN_WORD_SIZE = 0.5;
+export const MAX_WORD_SIZE = 2;
+
 /**
- * Some letters of a text layer in other colours (docs/11), e.g. one key word in red.
- * `start` and `end` count UTF-16 units of `text` (end not included), line breaks included.
+ * Some letters of a text layer in other colours or another size (docs/11), e.g. one key
+ * word in red and twice as big. `start` and `end` count UTF-16 units of `text` (end not
+ * included), line breaks included. `size` is a multiple of the layer's font size.
  */
 export const textStyleSchema = z.object({
   start: z.number().int().min(0).max(200),
   end: z.number().int().min(1).max(200),
   fill: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
   strokeColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  size: z.number().min(MIN_WORD_SIZE).max(MAX_WORD_SIZE).optional(),
 });
 export type TextStyle = z.infer<typeof textStyleSchema>;
 const textStylesSchema = z.array(textStyleSchema).max(MAX_TEXT_STYLES);
@@ -181,7 +188,9 @@ export type Clone = z.infer<typeof cloneSchema>;
 
 /** Most effects one layer may carry. */
 export const MAX_EFFECTS_PER_LAYER = 8;
-export const EFFECT_KINDS = ['stroke', 'shadow', 'glow', 'rimLight', 'light'] as const;
+export const EFFECT_KINDS = ['stroke', 'shadow', 'glow', 'rimLight', 'light', 'extrude'] as const;
+/** Deepest 3D depth, in design units. */
+export const MAX_EXTRUDE_DEPTH = 80;
 export type EffectKind = (typeof EFFECT_KINDS)[number];
 
 const effectBase = { id: z.string().min(1).max(60), isVisible: z.boolean() };
@@ -209,6 +218,20 @@ export const layerEffectSchema = z.discriminatedUnion('kind', [
     contrast: z.number().min(-100).max(100),
     saturation: z.number().min(-100).max(100),
     hue: z.number().min(-180).max(180),
+  }),
+  /**
+   * 3D block letters (docs/12 #8): the layer's shape stacked towards `angle` (90 is straight
+   * down) for `depth` units, under the layer, shading from `color` next to the letters to
+   * `farColor` at the far end when set.
+   */
+  z.object({
+    ...effectBase,
+    kind: z.literal('extrude'),
+    color: hexColor,
+    farColor: hexColor.optional(),
+    angle: z.number().min(-180).max(180),
+    depth: z.number().min(1).max(MAX_EXTRUDE_DEPTH),
+    opacity: strength,
   }),
 ]);
 export type LayerEffect = z.infer<typeof layerEffectSchema>;
@@ -267,13 +290,13 @@ export const textLayerSchema = z.object({
   /** Slanted letters, drawn as a 12° skew of the font (every renderer and the PSD use the same slant). Absent: upright. */
   italic: z.boolean().optional(),
   effects: effectsSchema.optional(),
-  /** Letters in other colours than the layer's own. Absent: all letters alike. */
+  /** Letters in other colours or sizes than the layer's own. Absent: all letters alike. */
   styles: textStylesSchema.optional(),
   /** Letters filled with a gradient instead of `fill`. Coloured runs keep their own colour. */
   fillGradient: gradientSchema.optional(),
 });
 
-export const SHAPE_KINDS = ['rectangle', 'ellipse', 'arrow', 'polygon'] as const;
+export const SHAPE_KINDS = ['rectangle', 'ellipse', 'arrow', 'polygon', 'icon', 'emoji', 'curvedArrow'] as const;
 export type ShapeKind = (typeof SHAPE_KINDS)[number];
 
 /**
@@ -301,6 +324,16 @@ export const shapeLayerSchema = z.object({
   effects: effectsSchema.optional(),
   /** Filled with a gradient instead of `fill`. */
   fillGradient: gradientSchema.optional(),
+  /** The icon or emoji drawn (an id of lib/elements), for the icon and emoji shapes only. */
+  glyphId: z.string().min(1).max(40).optional(),
+  /** Width of a curved arrow's line in local units. Its points are start, middle and end. */
+  thickness: z.number().min(2).max(200).optional(),
+  /** A curved arrow drawn as an uneven marker line. */
+  isHandDrawn: z.boolean().optional(),
+}).superRefine((layer, ctx) => {
+  if (layer.shape === 'icon' && !(layer.glyphId && isIconId(layer.glyphId))) ctx.addIssue({ code: 'custom', path: ['glyphId'], message: 'an icon needs a known icon id' });
+  if (layer.shape === 'emoji' && !(layer.glyphId && isEmojiId(layer.glyphId))) ctx.addIssue({ code: 'custom', path: ['glyphId'], message: 'an emoji needs a known emoji id' });
+  if (layer.shape === 'curvedArrow' && (layer.points?.length !== 6 || layer.thickness === undefined)) ctx.addIssue({ code: 'custom', path: ['points'], message: 'a curved arrow needs a start, middle and end point and a thickness' });
 });
 
 /** One brush line. An eraser line removes what earlier lines of the same layer painted. */
@@ -370,6 +403,32 @@ const adjustmentExtraShape = {
 export const ADJUSTMENT_EXTRA_KEYS = ['exposure', 'vibrance', 'temperature', 'shadows', 'highlights', 'vignette', 'blur', 'sharpen'] as const;
 export type AdjustmentExtraKey = (typeof ADJUSTMENT_EXTRA_KEYS)[number];
 
+/** Most points one tone curve may have, its two ends included (five inside). */
+export const MAX_CURVE_POINTS = 7;
+
+/** One point of a tone curve: input level `x` becomes output level `y`, both 0 to 255. */
+export const curvePointSchema = z.object({ x: z.number().int().min(0).max(255), y: z.number().int().min(0).max(255) });
+export type CurvePoint = z.infer<typeof curvePointSchema>;
+
+/** A tone curve: its points left to right, one per input level. Levels before the first point and after the last stay flat. */
+export const curvePointsSchema = z
+  .array(curvePointSchema)
+  .min(2)
+  .max(MAX_CURVE_POINTS)
+  .refine((points) => points.every((p, i) => i === 0 || p.x > (points[i - 1]?.x ?? 255)), 'curve points go left to right, one per input level');
+
+export const CURVE_CHANNELS = ['rgb', 'red', 'green', 'blue'] as const;
+export type CurveChannel = (typeof CURVE_CHANNELS)[number];
+
+/**
+ * Curves (docs/11): a master curve for all three colours and, optionally, one per colour.
+ * A colour's own curve acts first, then the master curve. Absent channels are unchanged.
+ */
+export const curvesSchema = z
+  .object({ rgb: curvePointsSchema.optional(), red: curvePointsSchema.optional(), green: curvePointsSchema.optional(), blue: curvePointsSchema.optional() })
+  .strict();
+export type Curves = z.infer<typeof curvesSchema>;
+
 export const adjustmentLayerSchema = z.object({
   ...layerBaseShape,
   kind: z.literal('adjustment'),
@@ -384,6 +443,8 @@ export const adjustmentLayerSchema = z.object({
   /** -180..180 degrees */
   hue: z.number().min(-180).max(180),
   ...adjustmentExtraShape,
+  /** Tone curves, applied after the sliders' tone and colour. Absent: none. */
+  curves: curvesSchema.optional(),
 });
 
 export type ImageLayer = z.infer<typeof imageLayerSchema>;
@@ -470,12 +531,16 @@ export const layerChangesSchema = z
     vignette: z.number().min(0).max(100),
     blur: z.number().min(0).max(40),
     sharpen: z.number().min(0).max(100),
+    /** Null removes the curves. */
+    curves: curvesSchema.nullable(),
+    thickness: z.number().min(2).max(200),
+    isHandDrawn: z.boolean(),
   })
   .partial()
   .strict();
 
 /** Changes whose null value removes the field. */
-const NULLABLE_KEYS = ['groupId', 'fillGradient'] as const;
+const NULLABLE_KEYS = ['groupId', 'fillGradient', 'curves'] as const;
 
 export type LayerChanges = z.infer<typeof layerChangesSchema>;
 
@@ -569,8 +634,8 @@ const PIXEL_KEYS = ['groupId', 'blendMode', 'isClipped', 'fades'];
 const OPTIONAL_KEYS: Record<Layer['kind'], string[]> = {
   image: ['maskFileId', 'editedFileId', 'cuts', 'smooths', 'clones', 'effects', ...PIXEL_KEYS],
   text: ['strokeColor', 'strokeWidth', 'shadow', 'align', 'letterSpacing', 'lineHeight', 'italic', 'cuts', 'effects', 'styles', 'fillGradient', ...PIXEL_KEYS],
-  shape: ['points', 'cuts', 'effects', 'fillGradient', ...PIXEL_KEYS],
-  adjustment: ['region', 'groupId', ...ADJUSTMENT_EXTRA_KEYS],
+  shape: ['points', 'cuts', 'effects', 'fillGradient', 'thickness', 'isHandDrawn', ...PIXEL_KEYS],
+  adjustment: ['region', 'groupId', 'curves', ...ADJUSTMENT_EXTRA_KEYS],
   paint: ['cuts', 'effects', ...PIXEL_KEYS],
   group: ['groupId'],
 };
@@ -747,10 +812,12 @@ export function stampProvenance(
     const incoming = layer.provenance;
     if (actor.type === 'user') {
       // A checked copy keeps the record of who made the layer it copies: an agent's layer
-      // stays an agent's layer, and the copying is noted as the user's edit.
-      const copyOf = touched.find((op) => op.op === 'addLayer')?.copyOf;
+      // stays an agent's layer, and the copying is noted as the user's edit. The copy is
+      // checked as added, so changes made to it later in the same patch are the user's edits.
+      const added = touched.find((op) => op.op === 'addLayer');
+      const copyOf = added?.op === 'addLayer' ? added.copyOf : undefined;
       const source = copyOf ? before.layers.find((l) => l.id === copyOf) : undefined;
-      if (source && isLayerCopy(layer, source)) return { ...layer, provenance: { ...withEditor(source.provenance, 'user'), copyOf: source.id } };
+      if (source && added?.op === 'addLayer' && isLayerCopy(added.layer, source)) return { ...layer, provenance: { ...withEditor(source.provenance, 'user'), copyOf: source.id } };
       // Client-sent provenance is ignored. Undo/redo restore stored layers and are not stamped.
       return { ...layer, provenance: sourceImageId ? { origin: 'user_photo' as const, sourceImageId } : { origin: 'user' as const } };
     }

@@ -148,6 +148,34 @@
       "when": 1796641128392,
       "tag": "0020_credits",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796646533864,
+      "tag": "0021_own_keys_reset_monthly",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796656665731,
+      "tag": "0022_reuse",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796660190561,
+      "tag": "0023_speed",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796660743263,
+      "tag": "0024_fonts",
+      "breakpoints": true
     }
   ]
 }

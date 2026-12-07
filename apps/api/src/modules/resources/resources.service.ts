@@ -35,6 +35,8 @@ export async function addSourceImage(input: {
   data: Buffer;
   /** The link the picture was downloaded from, kept in the history. */
   sourceUrl?: string;
+  /** Where the picture came from, kept on the record and in the history (a frame of a video file). */
+  originNote?: string;
 }): Promise<SourceImage> {
   if (input.data.byteLength > env.MAX_IMAGE_BYTES) {
     throw new AppError('FILE_TOO_LARGE', `Ảnh quá lớn. Tối đa ${Math.round(env.MAX_IMAGE_BYTES / 1024 / 1024)} MB mỗi ảnh`);
@@ -54,6 +56,7 @@ export async function addSourceImage(input: {
       fileId: file.id,
       layerKind: input.layerKind,
       originalFileName: input.fileName,
+      originNote: input.originNote ?? null,
       updatedBy: input.userId,
     });
     await appendEvent(tx, {
@@ -61,7 +64,7 @@ export async function addSourceImage(input: {
       actorType: 'user',
       actorUserId: input.userId,
       action: 'source_image_added',
-      summary: `Added photo ${input.fileName} (${ZONE_LABEL[input.layerKind]})${input.sourceUrl ? ` from ${input.sourceUrl.slice(0, 300)}` : ''} · sha256 ${file.sha256.slice(0, 12)}`,
+      summary: `Added photo ${input.fileName} (${ZONE_LABEL[input.layerKind]})${input.sourceUrl ? ` from ${input.sourceUrl.slice(0, 300)}` : ''}${input.originNote ? `, ${input.originNote}` : ''} · sha256 ${file.sha256.slice(0, 12)}`,
     });
     return row.id;
   });

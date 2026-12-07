@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { initializeCanvas, readPsd, writePsd, type Psd } from 'ag-psd';
-import { designDocumentSchema, type ImageLayer, type SourceImage, type TextLayer } from '@thumbdesk/shared';
+import { designDocumentSchema, orgFontRef, type ImageLayer, type SourceImage, type TextLayer } from '@thumbdesk/shared';
 import { nearestFont, piecesFromPsd, psdColor, psdPatch, zonesForPictures } from './psd-import';
 
 // Node has no canvas; reading with useImageData only needs pixel buffers.
@@ -125,4 +125,45 @@ test('colours and fonts', () => {
   assert.equal(nearestFont('BebasNeue-Bold'), 'Anton');
   assert.equal(nearestFont('Courier New'), 'JetBrains Mono');
   assert.equal(nearestFont('SVN-Gilroy'), 'Inter');
+  // The same font when ThumbDesk has it: bundled by PostScript or family name, or uploaded.
+  assert.equal(nearestFont('Montserrat-Black'), 'Montserrat Black');
+  assert.equal(nearestFont('Kanit Black'), 'Kanit Black');
+  const uploaded = { ref: orgFontRef('0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b'), family: 'SVN Gilroy', postscriptName: 'SVN-Gilroy' };
+  assert.equal(nearestFont('SVN-Gilroy', [uploaded]), uploaded.ref);
+});
+
+test('style runs come in as word colours and sizes around the look most letters have', () => {
+  const white = { r: 255, g: 255, b: 255 };
+  const psd: Psd = {
+    width: 1280,
+    height: 720,
+    children: [
+      {
+        name: 'Title',
+        left: 0,
+        top: 0,
+        right: 600,
+        bottom: 300,
+        imageData: solid(600, 300, [0, 0, 0, 0]),
+        text: {
+          text: 'AB CD\rEFGH',
+          transform: [1, 0, 0, 1, 10, 120],
+          style: { font: { name: 'Anton-Regular' }, fontSize: 60, fillColor: white },
+          styleRuns: [
+            { length: 3, style: { fontSize: 60, fillColor: white } },
+            { length: 3, style: { fontSize: 120, fillColor: { r: 255, g: 0, b: 0 } } },
+            { length: 4, style: { fontSize: 60, fillColor: white } },
+          ],
+        },
+      },
+    ],
+  };
+  const contents = piecesFromPsd(readPsd(writePsd(psd, { noBackground: true }), { useImageData: true, skipThumbnail: true }));
+  const title = contents.pieces[0];
+  assert.ok(title?.kind === 'text');
+  assert.equal(title.fontSize, 60, 'the size most letters have');
+  assert.equal(title.fill, '#FFFFFF');
+  assert.deepEqual(title.styles, [{ start: 3, end: 5, fill: '#FF0000', size: 2 }]);
+  const layer = psdPatch(contents, []).ops.map((o) => (o.op === 'addLayer' ? o.layer : null))[0] as TextLayer;
+  assert.deepEqual(layer.styles, [{ start: 3, end: 5, fill: '#FF0000', size: 2 }]);
 });

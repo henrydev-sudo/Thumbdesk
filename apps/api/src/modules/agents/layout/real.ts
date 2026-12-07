@@ -1,12 +1,13 @@
 import { z } from 'zod';
 import * as z4 from 'zod/v4';
 import { applyPatch, FADE_PRESETS, fadePreset, groupPatch, isPixelLayer, uuidv7, type DesignDocument, type DocumentPatch, type FadePreset, type Layer, type SourceImage } from '@thumbdesk/shared';
-import { AgentFailure, defineAgent } from '../agent-types.js';
+import { AgentFailure, defineAgent, type AgentContext } from '../agent-types.js';
 import { getTextProvider } from '../providers/index.js';
 import { agentLabel, criticNotes, describeLayers, describeProject, designImages, userRequest } from '../shared/agent-inputs.js';
 import { clamp, clampX, clampY } from '../shared/patch-guards.js';
 import { T, imageSize, photoLayer } from '../shared/design-helpers.js';
 import { systemPrompt } from '../system-prompts.js';
+import { focusLayerIdOf, onlyFocus, requireFocusLayer } from './focus.js';
 
 const answerSchema = z4.object({
   label: z4.string(),
@@ -30,6 +31,22 @@ function fileIdsIn(layers: Layer[]): string[] {
 }
 
 type Prepared = { label: string; note: string; patch: DocumentPatch | null };
+
+/** The moves of the answer as ops, for the layers that may move; the scale stays within 0.5 to 2 (4 when placing one photo). */
+function moveOps(moves: z4.infer<typeof answerSchema>['moves'], movable: Layer[], ctx: Pick<AgentContext, 'sourceImages' | 'pictureSizes'>, maxFactor = 2): DocumentPatch {
+  const patch: DocumentPatch = [];
+  for (const move of moves) {
+    const layer = movable.find((l) => l.id === move.layerId);
+    if (!layer) continue;
+    const f = clamp(move.scaleFactor || 1, 1 / maxFactor, maxFactor);
+    const t = layer.transform;
+    // The model answers with the new left edge; a mirrored photo is anchored at its right edge.
+    const mirroredWidth = layer.kind === 'image' && t.scaleX < 0 ? imageSize(layer, ctx.sourceImages, ctx.pictureSizes).width * Math.abs(t.scaleX) * f : 0;
+    const transform = { ...t, x: clampX(move.x) + mirroredWidth, y: clampY(move.y), scaleX: t.scaleX * f, scaleY: t.scaleY * f };
+    if (transform.x !== t.x || transform.y !== t.y || f !== 1) patch.push({ op: 'updateLayer', layerId: layer.id, changes: { transform } });
+  }
+  return patch;
+}
 
 /** Fades, groups and clipping from the answer, checked against the design after the moves. */
 function addLookOps(doc: DesignDocument, patch: DocumentPatch, answer: Pick<z4.infer<typeof answerSchema>, 'fades' | 'groups' | 'clips'>): void {
@@ -63,7 +80,8 @@ function addLookOps(doc: DesignDocument, patch: DocumentPatch, answer: Pick<z4.i
 /**
  * Real layout agent: moves and resizes unlocked image and text layers, and places the user's
  * own photos that the design does not use yet (docs/08 #6: a photo the user has comes before
- * a drawn one).
+ * a drawn one). With `{ focusLayerId }` ("Place with AI", docs/12 #15) it places only that
+ * photo, just added by the user: its position and size, and a fade or clipping for it.
  */
 export const layoutAgent = defineAgent<Record<string, unknown>, Record<string, never>, Prepared>({
   id: 'layout',
@@ -73,6 +91,8 @@ export const layoutAgent = defineAgent<Record<string, unknown>, Record<string, n
   async prepare(input, ctx) {
     const doc = ctx.document;
     if (!doc) throw new AgentFailure('Chưa có thiết kế để sắp bố cục.');
+    const focusLayerId = focusLayerIdOf(input);
+    if (focusLayerId) return placeOne(doc, requireFocusLayer(doc, focusLayerId).id, input, ctx);
     const movable = doc.layers.filter((l) => !l.isLocked && (l.kind === 'image' || l.kind === 'text'));
     const used = new Set(fileIdsIn(doc.layers));
     // Backgrounds are the idea agent's to swap; the other zones can be added.
@@ -95,17 +115,7 @@ Further tools, each optional (empty list when not needed):
       schema: answerSchema,
       effort: 'medium',
     });
-    const patch: DocumentPatch = [];
-    for (const move of answer.moves) {
-      const layer = movable.find((l) => l.id === move.layerId);
-      if (!layer) continue;
-      const f = clamp(move.scaleFactor || 1, 0.5, 2);
-      const t = layer.transform;
-      // The model answers with the new left edge; a mirrored photo is anchored at its right edge.
-      const mirroredWidth = layer.kind === 'image' && t.scaleX < 0 ? imageSize(layer, ctx.sourceImages, ctx.pictureSizes).width * Math.abs(t.scaleX) * f : 0;
-      const transform = { ...t, x: clampX(move.x) + mirroredWidth, y: clampY(move.y), scaleX: t.scaleX * f, scaleY: t.scaleY * f };
-      if (transform.x !== t.x || transform.y !== t.y || f !== 1) patch.push({ op: 'updateLayer', layerId: layer.id, changes: { transform } });
-    }
+    const patch = moveOps(answer.moves, movable, ctx);
     // New photos go under the texts, shapes and drawings at the top, above the other pictures.
     let index = doc.layers.findIndex((l) => l.kind === 'image' || l.kind === 'group' || l.kind === 'adjustment');
     if (index < 0) index = doc.layers.length;
@@ -127,3 +137,27 @@ Further tools, each optional (empty list when not needed):
     };
   },
 });
+
+/**
+ * "Place with AI": the model sees the design and places the one photo the user just added.
+ * Whatever it answers, only ops on that layer reach the proposal.
+ */
+async function placeOne(doc: DesignDocument, layerId: string, input: Record<string, unknown>, ctx: AgentContext): Promise<Prepared> {
+  const layer = doc.layers.find((l) => l.id === layerId);
+  if (!layer || layer.kind !== 'image') throw new AgentFailure('Place with AI chỉ đặt layer ảnh.');
+  const size = imageSize(layer, ctx.sourceImages, ctx.pictureSizes);
+  const { images } = await designImages(doc, ctx);
+  const answer = await getTextProvider().generate({
+    purpose: 'layout.place',
+    system: systemPrompt('layout'),
+    images,
+    prompt: `${await describeProject(ctx, 'layout')}\n\nLayers:\n${describeLayers(doc, ctx)}\n\nThe user just added the photo layer ${layer.id} ("${layer.name}", ${Math.round(size.width * Math.abs(layer.transform.scaleX))}×${Math.round(size.height * Math.abs(layer.transform.scaleY))} on the canvas now). Place only this layer so it works with the rest of the design: give one entry in "moves" for it with its new top-left x and y and a scaleFactor (0.25 to 4; 1 keeps the size). Keep the face big and clear of the text, nothing important in the bottom-right corner (YouTube puts the duration label there). Do not move or change any other layer.
+Optional, for this layer only (empty lists otherwise): fades (side one of ${FADE_PRESETS.join(', ')} or none, size 0.1 to 0.8) when its hard edge should melt into the background; clips (isClipped true) only when the layer right under it should frame it. Leave addPhotos and groups empty. label: 2 to 5 English words. note: one sentence in Vietnamese.${userRequest(input)}`,
+    schema: answerSchema,
+    effort: 'medium',
+  });
+  const patch = moveOps(answer.moves.filter((m) => m.layerId === layerId), [layer], ctx, 4);
+  addLookOps(doc, patch, { fades: answer.fades.filter((f) => f.layerId === layerId), clips: answer.clips.filter((c) => c.layerId === layerId), groups: [] });
+  const kept = onlyFocus(patch, layerId);
+  return { label: agentLabel('layout', `placed ${layer.name}`.slice(0, 60)), note: answer.note.trim(), patch: kept.length > 0 ? kept : null };
+}

@@ -70,7 +70,7 @@ export type Account = z.infer<typeof accountSchema>;
 
 /** Things that happened to the account since the last sign-in, told once on the next one. */
 export const accountNoticeSchema = z.object({
-  kind: z.enum(['password_reset', 'totp_reset', 'recovery_code_used', 'failed_sign_ins']),
+  kind: z.enum(['password_reset', 'password_reset_by_email', 'totp_reset', 'recovery_code_used', 'failed_sign_ins']),
   at: z.string(),
   text: z.string(),
 });
@@ -81,6 +81,8 @@ export const sessionInfoSchema = z.object({
   /** Null when nobody is signed in (accounts mode only). */
   account: accountSchema.nullable(),
   notices: z.array(accountNoticeSchema),
+  /** The server can send email: the sign-in page offers "Forgot password?". */
+  canResetByEmail: z.boolean(),
 });
 export type SessionInfo = z.infer<typeof sessionInfoSchema>;
 
@@ -132,6 +134,8 @@ export const teamMemberSchema = z.object({
   hasCreditLimit: z.boolean(),
   /** What is left of the allowance, in millicredits; null without a limit. */
   allowanceMc: z.number().int().nullable(),
+  /** The allowance is topped back up to this on the first day of each month; null: set by hand only. */
+  monthlyAllowanceMc: z.number().int().nullable(),
 });
 export type TeamMember = z.infer<typeof teamMemberSchema>;
 
@@ -183,3 +187,39 @@ export const createOrganizationResultSchema = z.object({ organization: organizat
 export type CreateOrganizationResult = z.infer<typeof createOrganizationResultSchema>;
 
 export const updateOrganizationRequestSchema = z.object({ name: organizationName, status: organizationStatusSchema }).partial();
+
+/** "Forgot password?": always answered the same way, whether the email has an account or not. */
+export const passwordResetRequestSchema = z.object({ email: emailSchema });
+export type PasswordResetRequest = z.infer<typeof passwordResetRequestSchema>;
+
+/** The token comes from the link in the email (its #fragment, never sent in a URL to the server). */
+export const passwordResetConfirmSchema = z.object({
+  token: z.string().trim().regex(/^[\w-]{43}$/, 'Đường dẫn đặt lại mật khẩu không đúng. Bạn mở lại đường dẫn trong thư.'),
+  newPassword: newPasswordSchema,
+});
+export type PasswordResetConfirm = z.infer<typeof passwordResetConfirmSchema>;
+
+/** An organisation's own AI keys (docs/09 section 8, question 4). The key itself never leaves the server. */
+export const AI_KEY_PROVIDERS = ['anthropic', 'fal'] as const;
+export const aiKeyProviderSchema = z.enum(AI_KEY_PROVIDERS);
+export type AiKeyProvider = z.infer<typeof aiKeyProviderSchema>;
+export const AI_KEY_LABELS: Record<AiKeyProvider, string> = { anthropic: 'Claude (Anthropic)', fal: 'fal.ai' };
+
+export const aiKeysSchema = z.object({
+  /** The last four characters of each key that is set, or null. */
+  anthropic: z.string().nullable(),
+  fal: z.string().nullable(),
+  /** Percent of the normal price charged for work done with the organisation's own keys. */
+  ownKeyPercent: z.number().int(),
+});
+export type AiKeys = z.infer<typeof aiKeysSchema>;
+
+export const setAiKeyRequestSchema = z.object({
+  key: z
+    .string()
+    .trim()
+    .min(20, 'Khoá quá ngắn. Bạn dán cả khoá.')
+    .max(400)
+    .regex(/^[\x21-\x7e]+$/, 'Khoá không có dấu cách hay ký tự lạ. Bạn dán lại đúng khoá.'),
+});
+export type SetAiKeyRequest = z.infer<typeof setAiKeyRequestSchema>;

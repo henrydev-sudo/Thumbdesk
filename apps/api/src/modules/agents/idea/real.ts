@@ -11,6 +11,7 @@ import { editableLayer, hexOrUndefined } from '../shared/patch-guards.js';
 import { insertOptionRound, nextOptionRound, projectTemplates } from './create-options.js';
 import { readIdeaWithModel, readReferenceId, requireReference, storeIdea, type ReadIdea } from './read-reference.js';
 import { systemPrompt } from '../system-prompts.js';
+import { insertVariants, isVariantsInput, mirrored, VARIANT_CHANGES, VARIANT_COUNT, variantLabels, withColours, withWords, type Variant } from './variants.js';
 
 /** The model always plans one round as A, B and C; the app gives the options their real labels. */
 const PLAN_SLOTS = ['A', 'B', 'C'] as const;
@@ -42,8 +43,21 @@ const directionAnswer = z4.object({
   note: z4.string(),
 });
 
+const variantsAnswer = z4.object({
+  variants: z4.array(
+    z4.object({
+      change: z4.enum(VARIANT_CHANGES),
+      text: z4.string().nullable(),
+      fill: z4.string().nullable(),
+      strokeColor: z4.string().nullable(),
+      why: z4.string(),
+    }),
+  ),
+});
+
 type Prepared =
   | { step: 'learn'; ideaReferenceId: string; idea: ReadIdea }
+  | { step: 'variants'; variants: Variant[] }
   | { step: 'create'; documents: DesignDocument[]; recommendedIndex: number; why: string; templateNames: Array<string | null> }
   | { step: 'direction'; patch: DocumentPatch | null; note: string };
 
@@ -55,7 +69,8 @@ function describePhotos(sources: SourceImage[]): string {
  * Real idea agent. Step 1: a model plans three different options (words, colours, photos,
  * side) and the code lays them out. Running step 1 again adds three more options that
  * differ from the ones already made; the earlier ones are kept. Step 2: proposes a different direction for the open
- * option. Idea references reach both steps as words only (docs/02 §7). With
+ * option. "More like this" (`{ mode: 'variants' }`): two new options close to the open one,
+ * each changing one different thing. Idea references reach every step as words only (docs/02 §7). With
  * `{ mode: 'learn', ideaReferenceId }` it reads one reference thumbnail and writes its ideas
  * down as those words.
  */
@@ -72,6 +87,41 @@ export const ideaAgent = defineAgent<Record<string, unknown>, { optionIds?: stri
     const benchmarks = await benchmarkImages(ctx);
     const identity = (await findChannel(ctx.tx, ctx.project.channelId))?.identity ?? null;
     const maxWords = ctx.project.brief?.maxWords ?? identity?.maxWords ?? 3;
+    if (isVariantsInput(input)) {
+      if (!ctx.option || !ctx.document) throw new AgentFailure('Chọn một phương án để làm biến thể.');
+      // Fails here, before the model is asked, when the project has no labels left.
+      const labels = await variantLabels(ctx);
+      const doc = ctx.document;
+      const { images } = await designImages(doc, ctx);
+      const answer = await getTextProvider().generate({
+        purpose: 'idea.variants',
+        system: systemPrompt('idea.variants'),
+        images: [...images, ...benchmarks],
+        prompt: `${project}\n\n${notes}\n\nLayers:\n${describeLayers(doc, ctx)}\n\nThe user likes option ${ctx.option.label} and wants ${labels.length} variants of it. Each variant keeps the option and changes one thing, and no two variants change the same thing:\n- "words": new wording for the main text (at most ${maxWords} words, a complete phrase in the language of the video title) in "text";\n- "colour": new text fill and outline colours as #RRGGBB in "fill" and "strokeColor"${identity ? ` (the fill must stay ${identity.textFill} or ${identity.accentColor}, the channel's colours)` : ''};\n- "layout": the app mirrors the layout left to right; leave text, fill and strokeColor null.\nUse null for what a variant does not change. "why": one sentence in Vietnamese.${userRequest(input)}`,
+        schema: variantsAnswer,
+        effort: 'low',
+      });
+      const variants: Variant[] = [];
+      for (const v of answer.variants) {
+        if (variants.length >= labels.length || variants.some((x) => x.change === v.change)) continue;
+        let document: DesignDocument | null = null;
+        if (v.change === 'words' && v.text?.trim()) {
+          const [words = ''] = await fitWords([v.text], maxWords, { purpose: 'idea.variants', system: 'idea.variants', context: project });
+          document = withWords(doc, words);
+        } else if (v.change === 'colour') {
+          document = withColours(doc, hexOrUndefined(v.fill), hexOrUndefined(v.strokeColor));
+        } else if (v.change === 'layout') {
+          document = mirrored(doc, ctx);
+        }
+        if (document) variants.push({ change: v.change, document, why: v.why.trim() });
+      }
+      // An answer that changed too little still gets a mirrored variant when that is new.
+      if (variants.length < Math.min(VARIANT_COUNT, labels.length) && !variants.some((v) => v.change === 'layout')) {
+        const document = mirrored(doc, ctx);
+        if (document) variants.push({ change: 'layout', document, why: 'Đổi bên bố cục để so sánh.' });
+      }
+      return { step: 'variants', variants };
+    }
     if (!ctx.option || !ctx.document) {
       if (!ctx.sourceImages.some((s) => s.layerKind === 'background')) throw new AgentFailure('Cần ít nhất một ảnh Background để dựng phương án.');
       // Fails here, before the model is asked, when the project cannot take another round.
@@ -158,6 +208,8 @@ export const ideaAgent = defineAgent<Record<string, unknown>, { optionIds?: stri
   },
   async run(_input, ctx, prepared) {
     if (prepared.step === 'learn') return storeIdea(ctx, prepared.ideaReferenceId, prepared.idea, false);
+    // The labels are taken again here, inside the transaction that stores the options.
+    if (prepared.step === 'variants') return insertVariants(ctx, await variantLabels(ctx), prepared.variants);
     if (prepared.step === 'create') {
       // The labels are taken here, inside the transaction that stores the options.
       const round = await nextOptionRound(ctx);

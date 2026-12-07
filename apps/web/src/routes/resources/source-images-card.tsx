@@ -1,6 +1,6 @@
 import { ACCEPTED_IMAGE_TYPES, CUTOUT_NOTES, LAYER_KIND_LABELS as ZONE_LABEL, LAYER_KINDS, lowResolutionNote, type LayerKind, type ProjectBundle, type SourceImage } from '@thumbdesk/shared';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowRightLeft, ImagePlus, Trash2, X } from 'lucide-react';
+import { ArrowRightLeft, Film, ImagePlus, Library, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { errorMessage, fileUrl } from '@/lib/api';
 import { cn } from '@/lib/cn';
@@ -10,8 +10,10 @@ import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { ProgressBar } from '@/components/ui/feedback';
 import { Dot } from '@/components/ui/status';
-import { linkFromText, uploadSourceImage, useAddImageFromLink } from '@/data/use-source-images';
+import { clipboardImages, linkFromText, uploadSourceImage, useAddImageFromLink } from '@/data/use-source-images';
 import { LinkImport } from '@/components/link-import';
+import { ChannelAssetPicker } from '@/components/channel-asset-picker';
+import { VideoFramePicker } from '@/components/video-frame-picker';
 import { useMoveSourceImage, useRemoveSourceImage } from './useResources';
 
 const ZONE_HINT: Record<LayerKind, string> = {
@@ -225,6 +227,7 @@ function Zone({ kind, bundle, images, disabled, pasted, onHover }: { kind: Layer
 export function SourceImagesCard({ bundle, disabled }: { bundle: ProjectBundle; disabled: boolean }) {
   const hovered = useRef<LayerKind | null>(null);
   const [pasted, setPasted] = useState<Pasted | null>(null);
+  const [extra, setExtra] = useState<'channel' | 'video' | null>(null);
   const pasteLink = useAddImageFromLink(bundle.project.id);
   const pasteLinkRef = useRef(pasteLink.mutate);
   pasteLinkRef.current = pasteLink.mutate;
@@ -235,7 +238,7 @@ export function SourceImagesCard({ bundle, disabled }: { bundle: ProjectBundle; 
       const kind = hovered.current;
       const target = e.target instanceof HTMLElement ? e.target : null;
       if (!kind || disabled || target?.closest('input, textarea, [contenteditable="true"]')) return;
-      const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'));
+      const files = clipboardImages(e.clipboardData);
       // A copied link to a picture is downloaded into the zone under the pointer.
       const url = files.length === 0 ? linkFromText(e.clipboardData?.getData('text/plain') ?? '') : null;
       if (url) {
@@ -245,11 +248,7 @@ export function SourceImagesCard({ bundle, disabled }: { bundle: ProjectBundle; 
       }
       if (files.length === 0) return;
       e.preventDefault();
-      const stamp = Date.now();
-      // Clipboard pictures all arrive as "image.png"; a time in the name tells them apart.
-      const time = new Date(stamp).toTimeString().slice(0, 8).replace(/:/g, '');
-      const named = files.map((f, i) => new File([f], `pasted-${time}${files.length > 1 ? `-${i + 1}` : ''}.${f.type.split('/')[1] ?? 'png'}`, { type: f.type }));
-      setPasted({ kind, files: named, stamp });
+      setPasted({ kind, files, stamp: Date.now() });
     };
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
@@ -282,6 +281,23 @@ export function SourceImagesCard({ bundle, disabled }: { bundle: ProjectBundle; 
       <div className="mt-3">
         <LinkImport projectId={bundle.project.id} isDisabled={disabled} idPrefix="resources" />
       </div>
+      <div className="mt-2 flex gap-2">
+        <Button size="sm" variant="outline" disabled={disabled} aria-expanded={extra === 'channel'} onClick={() => setExtra((now) => (now === 'channel' ? null : 'channel'))}>
+          <Library className="h-3.5 w-3.5" aria-hidden />
+          From this channel
+        </Button>
+        <Button size="sm" variant="outline" disabled={disabled} onClick={() => setExtra('video')}>
+          <Film className="h-3.5 w-3.5" aria-hidden />
+          From a video file
+        </Button>
+      </div>
+      {extra === 'channel' && (
+        <div className="mt-2 rounded border border-border bg-bg/40 p-2">
+          <p className="mb-1.5 text-xs text-text-2">Ảnh dùng chung của kênh {bundle.channel.name}. Bạn bấm một ảnh để đưa vào dự án; ảnh dùng lại đúng file đã lưu, không tải lên lại.</p>
+          <ChannelAssetPicker bundle={bundle} isDisabled={disabled} />
+        </div>
+      )}
+      {extra === 'video' && <VideoFramePicker projectId={bundle.project.id} maxImageBytes={bundle.limits.maxImageBytes} defaultKind="background" onClose={() => setExtra(null)} />}
     </Card>
   );
 }

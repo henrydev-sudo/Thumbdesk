@@ -6,8 +6,8 @@ import { adjustPixels, type RgbaPixels } from './adjust.js';
  * renderer so both draw the same picture. Input is one layer drawn alone on a transparent,
  * non-premultiplied RGBA raster; the output is that layer with its effects, same size.
  *
- * Order, as in Photoshop: "light" changes the layer's own colours first; shadow, glow and
- * outline are painted under the layer (in list order, later ones on top); rim light lights
+ * Order, as in Photoshop: "light" changes the layer's own colours first; shadow, glow,
+ * outline and 3D depth are painted under the layer (in list order, later ones on top); rim light lights
  * the inside of the layer's edge (screen blend). The layer's opacity is applied by the caller
  * to the whole result, effects included.
  */
@@ -29,8 +29,14 @@ export function effectsReach(effects: readonly LayerEffect[], scale: number): nu
     if (e.kind === 'stroke') reach = Math.max(reach, e.size);
     else if (e.kind === 'shadow') reach = Math.max(reach, e.distance + e.blur * 1.5);
     else if (e.kind === 'glow') reach = Math.max(reach, e.size * 1.5);
+    else if (e.kind === 'extrude') reach = Math.max(reach, e.depth + extrudedOutline(effects));
   }
   return Math.ceil(reach * scale) + 2;
+}
+
+/** The widest visible outline effect: the 3D depth is pushed out of the letters with their outline. */
+function extrudedOutline(effects: readonly LayerEffect[]): number {
+  return Math.max(0, ...effects.map((e) => (e.kind === 'stroke' && e.isVisible ? e.size : 0)));
 }
 
 /** Shadow direction: 90 is straight down, 0 to the right. */
@@ -158,6 +164,60 @@ function paintUnder(under: Float32Array, cover: Float32Array, color: string, opa
   }
 }
 
+/** Lays a float RGBA buffer (alpha 0..1) over `under` at `opacity`. */
+function paintBufferUnder(under: Float32Array, buffer: Float32Array, opacity: number): void {
+  for (let j = 0; j < buffer.length; j += 4) {
+    const at = (buffer[j + 3] as number) * opacity;
+    if (at <= 0) continue;
+    const ab = under[j + 3] as number;
+    const a = at + ab * (1 - at);
+    for (let c = 0; c < 3; c += 1) under[j + c] = ((buffer[j + c] as number) * at + (under[j + c] as number) * ab * (1 - at)) / a;
+    under[j + 3] = a;
+  }
+}
+
+function mix(from: string, to: string, t: number): string {
+  const a = hexRgb(from);
+  const b = hexRgb(to);
+  const channel = (i: 0 | 1 | 2) => Math.round(a[i] + (b[i] - a[i]) * t);
+  return `#${((1 << 24) | (channel(0) << 16) | (channel(1) << 8) | channel(2)).toString(16).slice(1)}`;
+}
+
+/** The fill a few steps darker, the usual colour of a 3D depth. */
+export function darkerShade(hex: string, amount = 0.45): string {
+  return /^#[0-9a-fA-F]{6}$/.test(hex) ? mix(hex, '#000000', amount).toUpperCase() : '#000000';
+}
+
+/**
+ * The 3D depth of a layer (docs/12 #8): the layer's face, outline effects included, stacked
+ * one pixel at a time towards `angle` for `depth` design units, the far end in `farColor`
+ * when set. Painted at full strength into its own buffer, far slices first, so the slices
+ * never show through each other; the caller lays it on at the effect's opacity.
+ */
+function extrudeBuffer(face: Float32Array, w: number, h: number, e: Extract<LayerEffect, { kind: 'extrude' }>, scale: number): Float32Array {
+  const buffer = new Float32Array(w * h * 4);
+  const steps = Math.max(1, Math.round(e.depth * scale));
+  const rad = (e.angle * Math.PI) / 180;
+  const dx = Math.cos(rad) * e.depth * scale;
+  const dy = Math.sin(rad) * e.depth * scale;
+  for (let k = steps; k >= 1; k -= 1) {
+    const t = k / steps;
+    const color = e.farColor ? mix(e.color, e.farColor, t) : e.color;
+    paintUnder(buffer, shifted(face, w, h, dx * t, dy * t), color, 1);
+  }
+  return buffer;
+}
+
+/** The face a 3D depth is pushed out of: the layer's own shape and its visible outline effects. */
+function extrudeFace(alpha: Float32Array, effects: readonly LayerEffect[], distanceOut: () => Float32Array, scale: number): Float32Array {
+  const outline = extrudedOutline(effects) * scale;
+  if (outline <= 0) return alpha;
+  const d = distanceOut();
+  const face = new Float32Array(alpha.length);
+  for (let i = 0; i < face.length; i += 1) face[i] = Math.max(alpha[i] as number, Math.min(1, Math.max(0, outline + 1 - (d[i] as number))));
+  return face;
+}
+
 /** Moves a coverage map by whole and fractional pixels (bilinear), empty where it moved from. */
 function shifted(values: Float32Array, w: number, h: number, dx: number, dy: number): Float32Array {
   const out = new Float32Array(values.length);
@@ -238,10 +298,12 @@ export function applyLayerEffects(data: RgbaPixels, w: number, h: number, effect
   let distance: Float32Array | null = null;
   const distanceOut = () => (distance ??= distanceToShape(alpha, bw, bh));
 
-  // 2. Under the layer: shadow, glow and outline, in list order.
+  // 2. Under the layer: shadow, glow, outline and 3D depth, in list order.
   const under = new Float32Array(n * 4);
   for (const e of shown) {
-    if (e.kind === 'shadow') {
+    if (e.kind === 'extrude') {
+      paintBufferUnder(under, extrudeBuffer(extrudeFace(alpha, shown, distanceOut, scale), bw, bh, e, scale), e.opacity);
+    } else if (e.kind === 'shadow') {
       const off = shadowOffset(e);
       const cover = blur(shifted(alpha, bw, bh, off.x * scale, off.y * scale), bw, bh, (e.blur * scale) / 2);
       paintUnder(under, cover, e.color, e.opacity);
@@ -300,6 +362,35 @@ export function applyLayerEffects(data: RgbaPixels, w: number, h: number, effect
   }
 }
 
+/**
+ * Only the 3D depth of a layer, as the PSD bakes it into a layer of its own under the layer
+ * (docs/04): `data` is the layer drawn alone (w × h, RGBA, not premultiplied); the result is
+ * the depth at the effect's opacity on transparency, same size.
+ */
+export function extrudePixels(data: RgbaPixels, w: number, h: number, effectId: string, effects: readonly LayerEffect[], scale: number): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(w * h * 4);
+  const shown = effects.filter((e) => e.isVisible);
+  const e = shown.find((x) => x.id === effectId);
+  if (!e || e.kind !== 'extrude') return out;
+  const box = contentBox(data, w, h, effectsReach(shown, scale));
+  if (!box) return out;
+  const bw = box.width;
+  const bh = box.height;
+  const alpha = new Float32Array(bw * bh);
+  for (let y = 0; y < bh; y += 1) for (let x = 0; x < bw; x += 1) alpha[y * bw + x] = (data[((box.top + y) * w + box.left + x) * 4 + 3] ?? 0) / 255;
+  let distance: Float32Array | null = null;
+  const buffer = extrudeBuffer(extrudeFace(alpha, shown, () => (distance ??= distanceToShape(alpha, bw, bh)), scale), bw, bh, e, scale);
+  for (let y = 0; y < bh; y += 1) {
+    for (let x = 0; x < bw; x += 1) {
+      const t = (y * bw + x) * 4;
+      const s = ((box.top + y) * w + box.left + x) * 4;
+      for (let c = 0; c < 3; c += 1) out[s + c] = Math.round(buffer[t + c] as number);
+      out[s + 3] = Math.round((buffer[t + 3] as number) * e.opacity * 255);
+    }
+  }
+  return out;
+}
+
 /** Short names for the Layers panel and the history. */
 export const EFFECT_LABELS: Record<LayerEffect['kind'], string> = {
   stroke: 'Outline',
@@ -307,6 +398,7 @@ export const EFFECT_LABELS: Record<LayerEffect['kind'], string> = {
   glow: 'Outer glow',
   rimLight: 'Rim light',
   light: 'Light and colour',
+  extrude: '3D depth',
 };
 
 /** A new effect of a kind with settings that read well on a thumbnail. */
@@ -322,5 +414,7 @@ export function defaultEffect(kind: LayerEffect['kind'], id: string): LayerEffec
       return { id, kind, isVisible: true, color: '#9AD8FF', opacity: 0.7, size: 18 };
     case 'light':
       return { id, kind, isVisible: true, brightness: 15, contrast: 10, saturation: 0, hue: 0 };
+    case 'extrude':
+      return { id, kind, isVisible: true, color: '#7A1F00', angle: 45, depth: 12, opacity: 1 };
   }
 }

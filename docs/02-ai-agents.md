@@ -11,9 +11,9 @@ Mười ba agent, mỗi agent một việc. Người dùng chỉ đưa yêu cầ
 | `research` | 1, 3, trang Standards | Chấm ảnh tham chiếu của chủ đề theo cùng bộ tiêu chí; ở trang Standards, đọc thumbnail chuẩn và đề xuất tiêu chí cùng mẫu thiết kế (mục 7) | bộ tiêu chuẩn của dự án, ảnh tham chiếu; thumbnail chuẩn kèm số liệu | danh sách `Benchmark` kèm điểm từng tiêu chí; đề xuất tiêu chí và mẫu | Keep / Discard với đề xuất |
 | `idea` | 1, 2 | Đề xuất phương án bố cục và chữ | brief, layer, benchmark, mẫu ý tưởng | 3 `DesignOption` (bước 1) hoặc 1 đề xuất đổi phương án (bước 2) | Chọn 1 |
 | `layout` | 2 | Sắp bố cục | thiết kế hiện tại | đề xuất đổi vị trí, cỡ, lật bố cục; đặt ảnh của người dùng; làm ảnh mờ dần vào nền, gom layer thành nhóm, kẹp layer vào layer dưới | Keep / Discard |
-| `text` | 2, 3 | Viết và dàn chữ | thiết kế, brief | đề xuất đổi nội dung, cỡ, vị trí, màu chữ; tô riêng từ khoá; tô gradient | Keep / Discard |
+| `text` | 2, 3 | Viết và dàn chữ | thiết kế, brief, font được dùng, kiểu chữ của kênh | đề xuất đổi nội dung, cỡ, vị trí, màu chữ; tô riêng hoặc phóng to từ khoá; tô gradient; đổi font; áp kiểu chữ của kênh; khối chữ 3D | Keep / Discard |
 | `retouch` | 2 | Chỉnh mặt, biểu cảm | layer nhân vật | đề xuất phóng mặt, làm rõ biểu cảm | Keep / Discard |
-| `color` | 2, 3 | Màu và ánh sáng | thiết kế, benchmark | đề xuất thêm hoặc đổi layer chỉnh màu (cả exposure, vibrance, nhiệt màu, vùng tối, vùng sáng, vignette, làm nét), làm mờ riêng ảnh nền, cách trộn cho layer ánh sáng | Keep / Discard |
+| `color` | 2, 3 | Màu và ánh sáng | thiết kế, benchmark | đề xuất thêm hoặc đổi layer chỉnh màu (cả exposure, vibrance, nhiệt màu, vùng tối, vùng sáng, đường cong Curves, vignette, làm nét), làm mờ riêng ảnh nền, cách trộn cho layer ánh sáng | Keep / Discard |
 | `critic` | 2, 3 | Chấm theo danh sách tiêu chí của chủ đề, kiểm tra cỡ điện thoại | thiết kế, tiêu đề, benchmark | `Evaluation` kèm lý do từng tiêu chí; có thể kèm đề xuất | Đọc điểm |
 | `image` | 2 | Vẽ ảnh mới theo mô tả của người (ảnh nền, hoặc một vật đã tách nền) | mô tả của người, kiểu ảnh (nền, vật, hoặc để agent chọn), thiết kế hiện tại | đề xuất thêm 1 layer ảnh (file mới, ghi "AI picture") | Gõ mô tả, Keep / Discard |
 | `test` | 3 | Chạy A/B test: chuẩn bị ảnh cho YouTube test, hoặc chạy Take turns | 2–3 phương án, cách test | ảnh JPG cho YouTube Studio, hoặc kết quả theo ngày | Nhập kết quả, chọn bản thắng |
@@ -27,6 +27,56 @@ trộn, kẹp, vùng mờ, gradient, chữ màu riêng và các thông số ch�
 layer khoá hoặc id lạ bị bỏ qua; từ khoá không có trong chữ không được tô; cách trộn lạ bị
 bỏ; số ngoài khoảng bị kẹp lại; làm mờ nền chỉ thêm khi biết ảnh nào là ảnh nền; chỉ kẹp khi
 ngay dưới là layer ảnh, chữ hoặc hình. Người dùng vẫn giữ hoặc bỏ cả đề xuất.
+
+More like this (12/2026, `docs/12` #10): chạy `idea` với `optionId` và `input: { mode: 'variants' }`.
+Mô hình trả `variants`, mỗi mục có `change` (`words`, `layout` hoặc `colour`), `text`, `fill`,
+`strokeColor` (null khi không đổi) và `why`. Máy chủ giữ tối đa 2 mục, mỗi loại một mục; chữ
+dài quá số từ thì nhờ viết ngắn lại; `layout` là máy chủ lật bố cục trái phải, không hỏi mô
+hình. Trả lời chỉ đổi ít hơn mức cần thì thêm một bản lật bố cục. Mỗi biến thể là một phương án
+mới (nhãn kế tiếp, một dòng `options_created`); layer bị đổi giữ nguồn gốc và ghi thêm
+`editedBy: idea`. Không có đề xuất Keep / Discard, vì phương án đang mở không đổi. Hết nhãn thì
+lần chạy thất bại trước khi hỏi mô hình và hoàn lại credit. Giá: `idea`.
+
+Place with AI (12/2026, `docs/12` #15): chạy `layout` với `input: { focusLayerId }`, id của layer ảnh
+người dùng vừa thêm. Layer phải nằm ở cấp trên cùng, là ảnh và không khoá; không thì lần chạy
+thất bại kèm lý do. Mô hình (`purpose: 'layout.place'`, khung lệnh "layout") được bảo chỉ đặt layer
+này, hệ số cỡ từ 0,25 đến 4. Máy chủ chỉ giữ thao tác trên layer đó: di chuyển, cỡ, mờ dần, kẹp;
+bỏ mọi `moves`, `fades`, `clips` của layer khác, `groups` và `addPhotos`. Agent giả đặt ảnh cao
+khoảng 70% khung, đứng trên mép dưới, phía không có chữ chính. Kết quả là đề xuất thường
+(Keep / Discard). Phía web gọi từ `addPhoto` trong `DesignPage.tsx`, hàm duy nhất thêm layer ảnh mới.
+
+Hai trường trả lời mới (07/12/2026):
+
+- Color agent, mỗi layer chỉnh màu: `curves` gồm `rgb`, `red`, `green`, `blue`, mỗi cái là danh sách
+  điểm `{ x, y }` (0 đến 255) hoặc null để giữ nguyên; cả `curves` là null thì không đổi. Máy chủ
+  làm tròn, kẹp 0 đến 255, xếp theo x, bỏ điểm trùng, giữ tối đa 7 điểm và bỏ đường thẳng. Mọi
+  đường đều là null trên layer đang có đường cong thì đường cong bị bỏ.
+- Text agent, mỗi mục `highlights`: `size` là bội số cỡ chữ của layer, từ 0,5 đến 2, hoặc null để
+  giữ cỡ của layer. Máy chủ kẹp số vào khoảng đó và tăng khoảng dòng khi chữ to làm dấu tiếng Việt
+  chạm dòng trên.
+
+Ba trường trả lời mới của Text agent (07/12/2026, docs/12 #3 và #8), mỗi mục sửa có cả ba:
+
+- `font`: tên một font được dùng, hoặc null để giữ. Prompt liệt kê font có sẵn kèm một dòng
+  tả dáng chữ (`BUILT_IN_FONTS.look`), rồi font tổ chức đã tải lên theo tên họ font. Font thiếu
+  chữ tiếng Việt được ghi rõ để agent tránh. Máy chủ đổi tên họ font thành mã `org-font:<id>`.
+  Tên lạ bị bỏ.
+- `textStyle`: tên một kiểu chữ của kênh, hoặc null. Máy chủ tìm đúng tên (không phân biệt hoa
+  thường) trong kiểu chữ của kênh dự án. Có thì kiểu chữ đặt font, màu, viền, bóng, hiệu ứng,
+  khoảng cách chữ, chữ nghiêng và chữ hoa; màu, viền, nghiêng và font agent đưa riêng bị bỏ.
+  Nội dung, cỡ, vị trí và từ khoá vẫn theo agent.
+- `extrude`: khối chữ 3D `{ depth, angle, color, farColor }`, hoặc null để giữ. Máy chủ kẹp
+  `depth` từ 2 đến 40 đơn vị (người dùng tự kéo được tới 80), đưa `angle` về -180 đến 180,
+  màu không hợp lệ thì dùng màu tối hơn của màu chữ. `depth` 0 bỏ khối 3D. Khối 3D thêm vào
+  dưới viền và phát sáng, như khi bạn thêm ở Properties.
+- Tên font hay kiểu chữ bị bỏ được ghi trong ghi chú của lần chạy: "Bỏ qua ... vì kênh không
+  có". Khi người dùng giữ đề xuất, API kiểm font một lần nữa (font có sẵn hoặc font tổ chức
+  còn trong danh sách). Đổi font thì khoảng dòng được tính lại theo số đo của font mới.
+- Không thêm lần gọi model nào, nên không cần mã giá mới; tổ chức dùng khoá riêng chạy như cũ.
+
+Nhận diện kênh mô tả font tải lên bằng tên họ font. Idea agent dùng font nhận diện, kể cả font
+tải lên. Research agent, khi đọc thumbnail chuẩn, chọn font gần nhất trong font có sẵn theo
+dòng tả dáng chữ.
 
 ## 2. Hai loại agent
 
@@ -151,8 +201,77 @@ giả bằng agent thật mà không đổi giao diện.
   người.
 - Các agent khác đọc kích thước thật của ảnh này qua `AgentContext.pictureSizes`.
 
+### Sửa ảnh bằng AI (docs/12 #1 và #11)
+
+Năm việc trên một layer ảnh: **Expand** (vẽ thêm cho ảnh phủ kín khung 16:9), **Remove**
+(xoá vật trong vùng khoanh bằng Lasso hoặc Pen), **Sharpen** (phóng 2 lần cho nét),
+**Change expression** (đổi biểu cảm: chọn trong 6 mẫu, gõ thêm, hoặc cả hai) và **Relight**
+(ánh sáng trên người khớp với nền phía sau).
+
+- **Là một chế độ của Image agent, không phải agent mới.** Lần chạy là Image agent với
+  `input.edit` (xem docs/03). Lý do: cùng nhóm việc "AI làm ra một ảnh mới", nên dùng lại
+  trang Agents (thật hay giả lập, lịch sử chạy), luồng khoá riêng của tổ chức, Keep và
+  Discard, thẻ Image trong cột AI team. Không thêm vai, quyền hay màn hình. Giá tính theo
+  việc, không theo agent: `photo_edit` cho ba việc đầu, `face_edit` cho hai việc sửa mặt.
+- **Chỉ phụ thuộc fal.ai.** Có khoá fal.ai (khoá riêng của tổ chức ở trang Team, hoặc
+  `FAL_KEY` của máy chủ) thì sửa ảnh luôn chạy thật và tính giá, dù Image agent đang thật hay
+  giả lập, dù có Claude hay không. Không có khoá fal.ai: Image agent giả lập thì kết quả là
+  ảnh mẫu có chữ "Simulated AI …" (ghi chú layer có chữ "Simulated", không tính credit);
+  Image agent thật thì nút tắt, ghi một câu lý do, và API từ chối trước khi giữ credit
+  (`AgentState.photoEdits`). Tổ chức có khoá fal.ai riêng chỉ trả phí phần mềm, kể cả khi
+  không có khoá Claude riêng.
+- **Không gọi mô hình chữ.** Chỉ gửi ảnh của layer (đã áp vùng cắt và nét sửa tay) và, khi
+  Remove, ảnh mặt nạ. Không gửi phần khác của thiết kế, tên dự án hay mô tả. Ảnh lớn hơn
+  2048 px được gửi nhỏ lại rồi khớp về đúng chỗ. Ảnh đã tách nền được gửi trên nền xám,
+  phần trong suốt được đặt lại sau.
+- **Remove**: vùng khoanh trên canvas được đổi sang toạ độ của ảnh, nới rộng 1% cạnh ngắn
+  (ít nhất 4 px) để xoá cả viền vật. Chỉ vùng đó lấy từ kết quả (mép mềm); phần còn lại giữ
+  nguyên điểm ảnh gốc. Vùng phải nằm trên ảnh và không quá 60% ảnh.
+- **Relight**: code đọc màu và hướng sáng của phần thiết kế nằm dưới layer (sáng hay tối, ấm
+  hay lạnh, sáng từ bên nào) rồi viết câu lệnh tiếng Anh cho mô hình. Câu lệnh luôn đòi giữ
+  nguyên người, khuôn mặt, tư thế và khung hình.
+- **Sửa mặt chỉ trên ảnh người:** ảnh người dùng tải lên ở ô Character (hoặc ảnh đã sửa bằng
+  AI từ ảnh đó, giữ `sourceImageId`). Ô Character là dấu hiệu "đây là người" duy nhất đáng
+  tin mà phần mềm có; Brief và Cutout không đánh dấu người. Ảnh nền, đồ vật, graphic và ảnh
+  do AI vẽ bị từ chối, và nút "Edit face" không hiện với chúng.
+- **Try again** sau một lần sửa lỗi chạy lại đúng việc sửa đó với cùng đầu vào
+  (`AgentRun.photoEdit`). Keep xong thì layer mới được chọn.
+- **Đề xuất, không ghi thẳng.** Kết quả là file mới (sha256, lưu một lần); ảnh gốc không đổi.
+  Đề xuất thêm một layer mới ngay trên ảnh (`origin: 'agent'`, `agentId: 'image'`, ghi chú
+  "AI edit: expand", "AI edit: remove", "AI edit: sharpen", "AI edited face: expression"
+  hoặc "AI edited face: relight"; sửa nhiều lần thì ghi chú nối bằng " · ") và ẩn layer ảnh
+  cũ (vẫn nằm ngay dưới, bật lại được). Keep thì layer ghi người duyệt; cả Keep và Discard
+  vào lịch sử.
+- **Tuyên bố sở hữu** đếm số ảnh sửa bằng AI, và khi có mặt người bị sửa thì có mục
+  "Cảnh báo: khuôn mặt đã bị AI sửa". Layer ẩn cũng được đếm vì nằm trong PSD.
+- **An toàn**: bộ lọc an toàn của mô hình luôn bật (`enable_safety_checker: true`,
+  `safety_tolerance: "2"`). Kết quả bị chặn (cờ `has_nsfw_concepts`, lỗi nói về nội dung,
+  hoặc ảnh đen hoàn toàn) làm lần chạy lỗi với câu tiếng Việt; không giữ credit.
+- **Chi phí**: mỗi lần gọi fal.ai được ghi bằng `recordModelUsage` với tên mô hình; giá mỗi
+  lần gọi (`usdPerCall`) đặt ở trang Admin. Tổ chức dùng khoá fal.ai riêng chỉ trả phí phần
+  mềm (`ownKeyPercent`).
+
+| Việc | Biến môi trường | Mặc định | Vì sao |
+|---|---|---|---|
+| Expand | `FAL_EXPAND_MODEL` | `fal-ai/bria/expand` | Nhận đúng khung đích (`canvas_size`) và chỗ đặt ảnh (`original_image_location`), nên ảnh mở rộng khớp khung 16:9 không cần đoán. Khoảng 0,04 USD một ảnh. |
+| Remove | `FAL_ERASE_MODEL` | `fal-ai/bria/eraser` | Nhận ảnh mặt nạ vẽ tay (`mask_url`, `mask_type: "manual"`), làm đúng việc xoá vật. |
+| Sharpen | `FAL_UPSCALE_MODEL` | `fal-ai/clarity-upscaler` | Phóng 2 lần, có `creativity` thấp để giữ đúng ảnh, có `enable_safety_checker`. |
+| Change expression | `FAL_FACE_MODEL` | `fal-ai/flux-pro/kontext` | Sửa ảnh theo câu lệnh, giữ người và khung hình; có `safety_tolerance`. |
+| Relight | `FAL_RELIGHT_MODEL` | `fal-ai/flux-pro/kontext` | Mô hình chiếu sáng lại chuyên dụng (`fal-ai/iclight-v2`) vẽ lại cả nền, không hợp với một layer; Kontext chỉ đổi ánh sáng trên người. |
+
+**Chưa xác nhận được** (lúc làm, máy không mở được trang tài liệu của fal.ai; các trường trên
+lấy từ kết quả tìm kiếm): `has_nsfw_concepts` trong câu trả lời của Bria và Kontext; Bria
+có tắt được bộ lọc an toàn hay không; khoảng giá trị của `upscale_factor`, `creativity`,
+`resemblance` của clarity-upscaler; giá mỗi lần gọi trừ Bria Expand. Cần kiểm lại bằng một
+lần gọi thật với `FAL_KEY` trước khi bán.
+
 ## 7. Ràng buộc
 
+- Kho ảnh của kênh (`channel_assets`, docs/12 #5) nằm trong phần mở đầu của mọi prompt
+  (`describeChannelAssets`): tên, loại, và ảnh đã có trong dự án chưa (kèm `photoId`). Agent
+  chỉ dùng được ảnh đã có trong dự án, và vẫn chỉ đề xuất; người dùng đưa ảnh từ kho vào dự
+  án bằng "From this channel". Cutout agent cắt ảnh từ kho thì phần cắt được lưu lại cho kho
+  (`setCutout`), lần sau không cắt lại.
 - Nhận diện thiết kế của kênh (`channels.identity`) nằm trong phần mở đầu của mọi prompt
   (`describeProject`). Idea agent không được tự chọn font, viền hay kiểu viết hoa khi kênh
   có nhận diện: code đặt các giá trị đó (`inChannelIdentity`), và màu chữ ngoài hai màu
@@ -220,6 +339,16 @@ giả bằng agent thật mà không đổi giao diện.
 - Khi phương án đã có điểm thật, đúng phiên bản thiết kế, bộ tiêu chí và brief, và đã kiểm tra
   must-have, `critic` trả lại điểm đó mà không gọi mô hình (docs/08 #9, #10). Chấm qua
   `/design-options/:id/evaluations` thì bị từ chối `ALREADY_SCORED`.
+- Điểm nháp (12/2026, `docs/12` #13): `critic` với `input: { mode: 'score', isDraft: true }`
+  (hoặc body `{ isDraft: true }` ở `/design-options/:id/evaluations`). Mô hình nhận ảnh thiết kế
+  rộng 640 px và ảnh cỡ điện thoại, không kèm ảnh tham chiếu hay mốc so sánh, `effort: 'low'`,
+  `purpose: 'critic.draft'`, cùng khung lệnh "Score the design". Yêu cầu mang `isDraft`, nên
+  model nháp của Critic (trang Agents) trả lời khi có. Dòng `evaluations` ghi `is_draft = true`.
+  Điểm nháp không bao giờ được giữ, không mở cổng duyệt, không vào hồ sơ xuất hay YouTube test:
+  các chỗ đó đọc điểm đầy đủ mới nhất. Bản đã có điểm đầy đủ được giữ thì chấm nháp bị từ chối
+  `ALREADY_SCORED`. Giá `critic_draft` (mặc định 0,01 credit, nhãn "Draft score").
+- Sau khi giữ một lần sửa, `critic` chấm lại bằng điểm nháp khi Critic có model nháp, không thì
+  chấm đầy đủ như trước.
 - Khi `research` lỗi trong đội "Create with AI" (mô hình không trả lời), thẻ research báo
   lỗi, điểm ảnh tham chiếu cũ giữ nguyên và đội vẫn làm tiếp các bước sau. Dự án chưa chọn
   chủ đề hoặc chủ đề chưa có ảnh thì research xong ngay và nói rõ lý do.

@@ -10,6 +10,7 @@ import {
   MIN_CRITERIA,
   READY_MADE_CRITERIA,
   RUBRIC_TOTAL,
+  BUILT_IN_FONTS,
   TEXT_FONTS,
   findReadyMadeCriterion,
   pointsTo100,
@@ -227,7 +228,7 @@ PART 2, design templates. A template is an arrangement on the ${CANVAS_WIDTH} ×
 - character: the box of the main person, or null when there is none.
 - prop: the box of the main object, or null.
 - band: a flat colour block behind the words (box, fill as #RRGGBB, opacity 0 to 1), or null when the words sit on the picture itself.
-- textStyle: fontFamily closest to the lettering (Anton: condensed heavy display; Inter: plain sans; JetBrains Mono: monospace), fill and strokeColor as #RRGGBB; null when the picture has no words.
+- textStyle: fontFamily closest to the lettering (${TEXT_FONTS.map((f) => `${f}: ${BUILT_IN_FONTS[f].look}`).join('; ')}), fill and strokeColor as #RRGGBB; null when the picture has no words.
 - guide: four Vietnamese sentences that say what belongs in each part, so that a designer who never saw the picture builds the same kind of thumbnail. text: how many words, what kind of message, letter case and colour. character: who, which expression, how much of the frame, where they look. prop: what kind of object and how it is shown. background: what kind of scene, light or dark, how busy. Write "Không dùng." for a part the arrangement leaves out. Do not say left or right in the guide: the boxes hold the positions, and the user may mirror the template.
 A template copies the arrangement only. Never put the picture's own words, names or brands into name, useWhen or guide.${input.takenTemplateNames.length > 0 ? `\nThe topic already has these templates; do not propose them again or reuse a name: ${input.takenTemplateNames.map((n) => `"${n}"`).join(', ')}.` : ''}
 

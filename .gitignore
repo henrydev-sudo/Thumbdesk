@@ -6,3 +6,6 @@ storage/
 spikes/psd/out/
 .vite/
 coverage/
+
+# Worktrees of Claude Code agents
+.claude/worktrees/

@@ -3,6 +3,8 @@ export const keys = {
   projects: ['projects'] as const,
   channels: ['channels'] as const,
   standards: ['standards'] as const,
+  orgFonts: ['org-fonts'] as const,
+  channelTextStyles: (channelId: string) => ['channels', channelId, 'text-styles'] as const,
   standard: (standardId: string) => ['standards', standardId] as const,
   standardAnalysis: (standardId: string) => ['standards', standardId, 'analysis'] as const,
   project: (projectId: string) => ['p', projectId, 'bundle'] as const,

@@ -10,6 +10,7 @@ import type {
   DesignDocument,
   DocumentPatch,
   ExportFileId,
+  FontShape,
   Manifest,
   Proposal,
   PsdOptions,
@@ -19,11 +20,12 @@ import type {
   TemplateGuide,
   TemplateLayout,
   LessonAgentId,
+  SavedTextStyle,
   TrainingExample,
   YoutubeImageOptions,
 } from '@thumbdesk/shared';
 import { currentOrganizationId } from '../lib/request-context.js';
-import { ACCOUNT_ROLES, AGENT_MODES, DEFAULT_YOUTUBE_OPTIONS, LAYER_KINDS, OPTION_LABELS } from '@thumbdesk/shared';
+import { ACCOUNT_ROLES, AGENT_MODES, CHANNEL_ASSET_KINDS, DEFAULT_YOUTUBE_OPTIONS, LAYER_KINDS, OPTION_LABELS } from '@thumbdesk/shared';
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 
@@ -41,6 +43,15 @@ export const organizations = pgTable('organizations', {
   name: text('name').notNull(),
   status: text('status', { enum: ['active', 'suspended'] }).notNull().default('active'),
   plan: text('plan').notNull().default('standard'),
+  /**
+   * The organisation's own AI keys (docs/09 section 8, question 4), AES-256-GCM with
+   * TOTP_ENCRYPTION_KEY (lib/secret-box.ts). Work done with them costs only the software fee.
+   * The hint is the key's last four characters, shown to the owner instead of the key.
+   */
+  anthropicKeyEnc: text('anthropic_key_enc'),
+  anthropicKeyHint: text('anthropic_key_hint'),
+  falKeyEnc: text('fal_key_enc'),
+  falKeyHint: text('fal_key_hint'),
 });
 
 /**
@@ -82,6 +93,10 @@ export const users = pgTable(
     lastLoginAt: ts('last_login_at'),
     /** The owner set a credit allowance for this member; their runs then also spend from it. */
     hasCreditLimit: boolean('has_credit_limit').notNull().default(false),
+    /** With a limit: the allowance is topped back up to this on the first day of each month (UTC). */
+    monthlyAllowanceMc: integer('monthly_allowance_mc'),
+    /** The month (YYYY-MM, UTC) the allowance was last topped up for, by the owner or the monthly refill. */
+    allowanceRefreshedFor: text('allowance_refreshed_for'),
   },
   (t) => [
     uniqueIndex('users_email_unique').on(t.email),
@@ -106,6 +121,23 @@ export const sessions = pgTable(
     userAgent: text('user_agent'),
   },
   (t) => [uniqueIndex('sessions_token_hash_unique').on(t.tokenHash), index('sessions_user_idx').on(t.userId)],
+);
+
+/**
+ * A password reset sent by email (docs/09 section 3). The link carries a random token; only its
+ * sha256 is stored. Usable once, for 30 minutes; a newer request ends the older ones.
+ */
+export const passwordResetTokens = pgTable(
+  'password_reset_tokens',
+  {
+    ...audit,
+    userId: uuid('user_id').notNull().references(() => users.id),
+    tokenHash: text('token_hash').notNull(),
+    expiresAt: ts('expires_at').notNull(),
+    usedAt: ts('used_at'),
+    ip: text('ip'),
+  },
+  (t) => [uniqueIndex('password_reset_tokens_hash_unique').on(t.tokenHash), index('password_reset_tokens_user_idx').on(t.userId)],
 );
 
 /** Failed sign-in counters per email and per IP address (docs/09 section 3). */
@@ -164,6 +196,22 @@ export const channels = pgTable('channels', {
   /** The topic standard the channel's last project used; a new project starts with it. */
   defaultStandardId: uuid('default_standard_id').references((): AnyPgColumn => standards.id),
 });
+
+/** A channel's named text styles (docs/12 #8): a text layer's look, applied to other text in one click. */
+export const channelTextStyles = pgTable(
+  'channel_text_styles',
+  {
+    ...audit,
+    organizationId: ownedBy(),
+    channelId: uuid('channel_id').notNull().references(() => channels.id),
+    name: text('name').notNull(),
+    style: jsonb('style').$type<SavedTextStyle>().notNull(),
+    /** Who saved it; never changed. */
+    createdBy: uuid('created_by').notNull().references(() => users.id),
+    deletedAt: ts('deleted_at'),
+  },
+  (t) => [uniqueIndex('channel_text_styles_name_unique').on(t.channelId, sql`lower(${t.name})`).where(sql`${t.deletedAt} IS NULL`)],
+);
 
 /** A topic standard: how thumbnails on one topic are scored, and pictures to compare with. */
 export const standards = pgTable('standards', {
@@ -262,6 +310,15 @@ export const standardAnalyses = pgTable(
     errorMessage: text('error_message'),
     startedAt: ts('started_at').notNull().defaultNow(),
     finishedAt: ts('finished_at'),
+    /** Real cost, as on agent_runs (docs/09 section 4.4). */
+    model: text('model'),
+    inputTokens: integer('input_tokens'),
+    outputTokens: integer('output_tokens'),
+    cacheReadTokens: integer('cache_read_tokens'),
+    costMicroUsd: bigint('cost_micro_usd', { mode: 'number' }),
+    creditMc: integer('credit_mc'),
+    /** Done with the organisation's own AI key: the model cost is theirs, not DIGINOVATE's. */
+    usesOwnKey: boolean('uses_own_key').notNull().default(false),
   },
   (t) => [index('standard_analyses_standard_idx').on(t.standardId)],
 );
@@ -283,6 +340,9 @@ export const projects = pgTable('projects', {
   approvedBy: uuid('approved_by').references(() => users.id),
   approvedOptionId: uuid('approved_option_id'),
   approvedDocumentVersion: integer('approved_document_version'),
+  /** Set when the project started from an earlier project's design (docs/12 #4). */
+  copiedFromProjectId: uuid('copied_from_project_id').references((): AnyPgColumn => projects.id),
+  copiedFromOptionId: uuid('copied_from_option_id'),
   createdBy: uuid('created_by').notNull().references(() => users.id),
   deletedAt: ts('deleted_at'),
 });
@@ -302,6 +362,28 @@ export const files = pgTable(
   (t) => [uniqueIndex('files_org_sha256_mime_unique').on(t.organizationId, t.sha256, t.mimeType)],
 );
 
+/**
+ * Fonts an organisation uploaded (docs/12 #3). The file is stored once (files, with its
+ * sha256) and never changed; removing a font sets deleted_at, so designs that use it keep
+ * drawing. The facts are read and measured from the file once, at upload.
+ */
+export const orgFonts = pgTable(
+  'org_fonts',
+  {
+    ...audit,
+    organizationId: ownedBy(),
+    fileId: uuid('file_id').notNull().references(() => files.id),
+    family: text('family').notNull(),
+    postscriptName: text('postscript_name').notNull(),
+    format: text('format', { enum: ['ttf', 'otf'] }).notNull(),
+    facts: jsonb('facts').$type<{ ascent: number; descent: number; shape: FontShape; glyphWidth: number; missingVietnamese: string[] }>().notNull(),
+    /** Who uploaded it; never changed. */
+    createdBy: uuid('created_by').notNull().references(() => users.id),
+    deletedAt: ts('deleted_at'),
+  },
+  (t) => [uniqueIndex('org_fonts_file_unique').on(t.organizationId, t.fileId).where(sql`${t.deletedAt} IS NULL`)],
+);
+
 export const sourceImages = pgTable(
   'source_images',
   {
@@ -314,9 +396,41 @@ export const sourceImages = pgTable(
     maskFileId: uuid('mask_file_id').references(() => files.id),
     /** How the mask was made: a background-removal model, the simulated cutout agent, or the user's own transparent upload. */
     cutoutMethod: text('cutout_method', { enum: ['simulated', 'model', 'user'] }),
+    /**
+     * Where the picture came from when it is not a plain upload (docs/12 #2, #4, #5): a frame of
+     * a video file ("frame 01:23.4 of interview.mp4"), a channel asset, or an earlier project.
+     */
+    originNote: text('origin_note'),
+    /** Set when the record points at an original of an earlier project: the same file, never new bytes. */
+    copiedFromProjectId: uuid('copied_from_project_id').references((): AnyPgColumn => projects.id),
+    /** Set when the picture was placed from the channel's asset shelf. */
+    channelAssetId: uuid('channel_asset_id').references((): AnyPgColumn => channelAssets.id),
     deletedAt: ts('deleted_at'),
   },
   (t) => [index('source_images_project_idx').on(t.projectId)],
+);
+
+/**
+ * The channel's asset shelf (docs/12 #5): logos, the host's photos, recurring stickers. Each is
+ * an original stored once with its sha256. A person photo is cut out once; the cut-out is reused
+ * by every project the asset is placed in.
+ */
+export const channelAssets = pgTable(
+  'channel_assets',
+  {
+    ...audit,
+    organizationId: ownedBy(),
+    channelId: uuid('channel_id').notNull().references(() => channels.id),
+    kind: text('kind', { enum: CHANNEL_ASSET_KINDS }).notNull(),
+    name: text('name').notNull(),
+    fileId: uuid('file_id').notNull().references(() => files.id),
+    originalFileName: text('original_file_name').notNull(),
+    cutoutFileId: uuid('cutout_file_id').references(() => files.id),
+    maskFileId: uuid('mask_file_id').references(() => files.id),
+    cutoutMethod: text('cutout_method', { enum: ['simulated', 'model', 'user'] }),
+    deletedAt: ts('deleted_at'),
+  },
+  (t) => [index('channel_assets_channel_idx').on(t.channelId)],
 );
 
 export const benchmarks = pgTable(
@@ -505,6 +619,8 @@ export const agentRuns = pgTable(
     costMicroUsd: bigint('cost_micro_usd', { mode: 'number' }),
     /** Credits charged for the run, as booked in credit_entries; null when it was free. */
     creditMc: integer('credit_mc'),
+    /** Done with the organisation's own AI key: the model cost is theirs, not DIGINOVATE's. */
+    usesOwnKey: boolean('uses_own_key').notNull().default(false),
   },
   (t) => [
     // One agent at a time per project (docs/02-ai-agents.md section 3).
@@ -527,6 +643,8 @@ export const agentSettings = pgTable(
     mode: text('mode', { enum: AGENT_MODES }).notNull(),
     textModel: text('text_model'),
     imageModel: text('image_model'),
+    /** Critic only: the model of a draft score (docs/12 #13); null uses the agent's model. */
+    draftModel: text('draft_model'),
     instructions: text('instructions').notNull().default(''),
     examples: jsonb('examples').$type<TrainingExample[]>().notNull().default([]),
     /** System prompts the team replaced, by prompt id; a missing id uses the built-in prompt. */
@@ -580,6 +698,8 @@ export const evaluations = pgTable(
     briefHash: text('brief_hash'),
     /** The brief's must-haves, each seen or not (docs/08 #11); null on older rows. */
     mustHaves: jsonb('must_haves').$type<MustHaveResult[]>(),
+    /** A quick draft score (docs/12 #13): shown, never accepted by the approval gate. */
+    isDraft: boolean('is_draft').notNull().default(false),
   },
   (t) => [index('evaluations_option_idx').on(t.optionId)],
 );
@@ -667,7 +787,12 @@ export const creditPrices = pgTable(
     ...audit,
     version: integer('version').notNull(),
     prices: jsonb('prices').$type<Record<string, number>>().notNull(),
-    modelPrices: jsonb('model_prices').$type<Record<string, { inputUsdPerMTok: number; outputUsdPerMTok: number; cacheReadUsdPerMTok: number }>>().notNull().default({}),
+    modelPrices: jsonb('model_prices')
+      .$type<Record<string, { inputUsdPerMTok: number; outputUsdPerMTok: number; cacheReadUsdPerMTok: number; usdPerCall?: number }>>()
+      .notNull()
+      .default({}),
+    /** Work done with an organisation's own AI key costs this percent of the price: the software fee. */
+    ownKeyPercent: integer('own_key_percent').notNull().default(20),
   },
   (t) => [uniqueIndex('credit_prices_version_unique').on(t.version)],
 );

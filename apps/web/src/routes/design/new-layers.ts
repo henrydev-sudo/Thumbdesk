@@ -58,3 +58,10 @@ export function buildPhotoLayer(source: SourceImage): ImageLayer {
     fileId: source.fileId,
   };
 }
+
+/** The same photo layer, centred on a point of the canvas, e.g. where a file was dropped. */
+export function buildPhotoLayerAt(source: SourceImage, point: { x: number; y: number }): ImageLayer {
+  const layer = buildPhotoLayer(source);
+  const t = layer.transform;
+  return { ...layer, transform: { ...t, x: Math.round(point.x - (source.width * t.scaleX) / 2), y: Math.round(point.y - (source.height * t.scaleY) / 2) } };
+}

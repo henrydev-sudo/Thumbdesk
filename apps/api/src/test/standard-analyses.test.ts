@@ -31,6 +31,9 @@ const { migrate } = await import('drizzle-orm/postgres-js/migrator');
 const shared = await import('@thumbdesk/shared');
 const images = await import('../lib/placeholder-images.js');
 const providers = await import('../modules/agents/providers/index.js');
+const { recordModelUsage } = await import('../modules/agents/usage-meter.js');
+const { eq } = await import('drizzle-orm');
+const schema = await import('../db/schema.js');
 const { pointsTo100 } = shared;
 const sharp = (await import('sharp')).default;
 
@@ -42,6 +45,8 @@ providers.setProvidersForTests({
     async generate<T>(request: TextRequest<T>): Promise<T> {
       requests.push(request as TextRequest<unknown>);
       if (request.purpose === 'research.analyze') {
+        // As the Claude provider does: tokens are counted for the analysis the request belongs to.
+        recordModelUsage({ model: 'stub-model-20261201', inputTokens: 4000, outputTokens: 900, cacheReadTokens: 0 });
         if (analysisAnswer === null) throw new Error('model unavailable');
         return request.schema.parse(analysisAnswer);
       }
@@ -180,6 +185,8 @@ test('the agent sees the pictures with their numbers, best result first, and its
   assert.equal(done.isSimulated, false);
   assert.equal(done.basedOnVersion, 1);
   assert.equal(done.referenceIds[0], best.id, 'the picture with the best CTR comes first');
+  const [row] = await db.select().from(schema.standardAnalyses).where(eq(schema.standardAnalyses.id, done.id));
+  assert.deepEqual([row?.model, row?.inputTokens, row?.outputTokens], ['stub-model-20261201', 4000, 900], 'the analysis records its tokens');
 
   const request = requests.find((r) => r.purpose === 'research.analyze');
   assert.equal(request?.images?.length, 3);

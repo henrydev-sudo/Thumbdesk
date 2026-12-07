@@ -1,18 +1,26 @@
 import type { Color, Layer as PsdLayer, Psd } from 'ag-psd';
 import {
   BLEND_MODES,
+  BUILT_IN_FONTS,
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
+  MAX_WORD_SIZE,
+  MIN_WORD_SIZE,
+  normalizeTextStyles,
   PSD_BLEND_NAMES,
   TEXT_FONTS,
   uuidv7,
   type BlendMode,
+  type BuiltInFont,
+  type OrgFont,
+  type OrgFontRef,
   type PatchOp,
   type ImageLayer,
   type LayerKind,
   type SourceImage,
   type TextAlign,
   type TextLayer,
+  type TextStyle,
 } from '@thumbdesk/shared';
 
 /** Blend mode, clipping and top-level group folder a PSD layer keeps (docs/11). */
@@ -48,6 +56,8 @@ export type PsdText = PsdExtras & {
   rotation: number;
   align: TextAlign;
   isItalic: boolean;
+  /** Words in other colours or sizes than most of the text (docs/11). */
+  styles?: TextStyle[];
 };
 
 export type PsdPiece = PsdPicture | PsdText;
@@ -71,8 +81,21 @@ export function psdColor(color: Color | undefined, fallback = '#FFFFFF'): string
   return fallback;
 }
 
-/** The closest of the fonts ThumbDesk ships: condensed display faces to Anton, monospace to JetBrains Mono, the rest to Inter. */
-export function nearestFont(name: string): (typeof TEXT_FONTS)[number] {
+const fontKey = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/**
+ * The font a PSD text layer gets: the same font when ThumbDesk has it (bundled, or uploaded by
+ * the organisation, matched by PostScript or family name); otherwise the closest bundled one:
+ * condensed display faces to Anton, monospace to JetBrains Mono, the rest to Inter.
+ */
+export function nearestFont(name: string, orgFonts: readonly Pick<OrgFont, 'ref' | 'family' | 'postscriptName'>[] = []): BuiltInFont | OrgFontRef {
+  const key = fontKey(name);
+  if (key) {
+    const builtIn = TEXT_FONTS.find((f) => fontKey(f) === key || fontKey(BUILT_IN_FONTS[f].postscriptName) === key);
+    if (builtIn) return builtIn;
+    const uploaded = orgFonts.find((f) => fontKey(f.family) === key || fontKey(f.postscriptName) === key);
+    if (uploaded) return uploaded.ref;
+  }
   const n = name.toLowerCase();
   if (/mono|courier|consol|code/.test(n)) return 'JetBrains Mono';
   if (/anton|impact|bebas|oswald|condensed|compressed|league|knockout|heavy|black|ultra/.test(n)) return 'Anton';
@@ -103,13 +126,35 @@ function maskedPixels(layer: PsdLayer, left: number, top: number, width: number,
   return pixels;
 }
 
+/**
+ * The runs that differ from the layer's own look, as word colours and sizes. Offsets only
+ * hold when the line breaks kept their length, so a text with CR LF breaks keeps none.
+ */
+function runStyles(text: NonNullable<PsdLayer['text']>, words: string, fill: string, fontSize: number): TextStyle[] {
+  const runs = text.styleRuns ?? [];
+  if (runs.length < 2 || /\r\n/.test(text.text)) return [];
+  const out: TextStyle[] = [];
+  let at = 0;
+  for (const run of runs) {
+    const look = { ...text.style, ...run.style };
+    const runFill = psdColor(look.fillColor, fill);
+    const size = Math.round(Math.min(MAX_WORD_SIZE, Math.max(MIN_WORD_SIZE, (look.fontSize ?? fontSize) / fontSize)) * 100) / 100;
+    if (runFill !== fill || size !== 1) out.push({ start: at, end: at + run.length, ...(runFill !== fill ? { fill: runFill } : {}), ...(size !== 1 ? { size } : {}) });
+    at += run.length;
+  }
+  return normalizeTextStyles(words, out);
+}
+
 function textPiece(layer: PsdLayer, name: string, isVisible: boolean): PsdText | null {
   const text = layer.text;
   if (!text) return null;
-  const style = { ...text.style, ...text.styleRuns?.[0]?.style };
+  // The run with the most letters is the layer's own look; the others become word colours and sizes.
+  const main = (text.styleRuns ?? []).reduce<NonNullable<typeof text.styleRuns>[number] | undefined>((best, r) => (r.length > (best?.length ?? 0) ? r : best), undefined);
+  const style = { ...text.style, ...main?.style };
   const [xx = 1, xy = 0, , yy = 1] = text.transform ?? [];
   const words = text.text.replace(/\r\n?/g, '\n').replace(/\u0003/g, '\n').trimEnd();
   if (!words.trim()) return null;
+  const styles = runStyles(text, words.slice(0, MAX_TEXT), psdColor(style.fillColor), style.fontSize ?? 48);
   const stroke = layer.effects?.stroke?.find((s) => s.enabled !== false);
   const justification = text.paragraphStyle?.justification ?? text.paragraphStyleRuns?.[0]?.style.justification ?? 'left';
   return {
@@ -127,6 +172,7 @@ function textPiece(layer: PsdLayer, name: string, isVisible: boolean): PsdText |
     rotation: Math.round((Math.atan2(xy, xx) * 180) / Math.PI),
     align: justification.endsWith('center') ? 'center' : justification.endsWith('right') ? 'right' : 'left',
     isItalic: Boolean(style.fauxItalic) || /italic|oblique/i.test(style.font?.name ?? ''),
+    ...(styles.length > 0 ? { styles } : {}),
   };
 }
 
@@ -215,7 +261,7 @@ const round = (v: number, places = 2) => Math.round(v * 10 ** places) / 10 ** pl
  * fitted inside the 1280×720 canvas and centred. Pictures point at the originals just
  * uploaded (the server stamps them "user photo"); text is the user's own (trust rule 3).
  */
-export function psdPatch(contents: PsdLayout, sources: SourceImage[]): { ops: PatchOp[]; layerIds: string[] } {
+export function psdPatch(contents: PsdLayout, sources: SourceImage[], orgFonts: readonly OrgFont[] = []): { ops: PatchOp[]; layerIds: string[] } {
   const scale = Math.min(CANVAS_WIDTH / contents.width, CANVAS_HEIGHT / contents.height);
   const offX = (CANVAS_WIDTH - contents.width * scale) / 2;
   const offY = (CANVAS_HEIGHT - contents.height * scale) / 2;
@@ -246,12 +292,13 @@ export function psdPatch(contents: PsdLayout, sources: SourceImage[]): { ops: Pa
       ...base,
       kind: 'text',
       text: piece.text,
-      fontFamily: nearestFont(piece.fontName),
+      fontFamily: nearestFont(piece.fontName, orgFonts),
       fontSize: round(Math.max(4, Math.min(600, piece.fontSize * scale)), 1),
       fill: piece.fill,
       ...(piece.strokeColor && piece.strokeWidth ? { strokeColor: piece.strokeColor, strokeWidth: round(Math.min(80, piece.strokeWidth * scale), 1) } : {}),
       ...(piece.align !== 'left' ? { align: piece.align } : {}),
       ...(piece.isItalic ? { italic: true } : {}),
+      ...(piece.styles?.length ? { styles: piece.styles } : {}),
       transform: { ...at, scaleX: 1, scaleY: 1, rotation: piece.rotation },
       provenance: { origin: 'user' },
     };

@@ -12,7 +12,9 @@ import {
   hasAreaFilters,
   needsSheet,
   styledLines,
+  textLineBoxes,
   type Gradient,
+  type TextRun,
   type PixelSheet,
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
@@ -21,9 +23,12 @@ import {
   hasPhotoEdits,
   DEFAULT_TEXT_LINE_HEIGHT,
   effectsReach,
+  extrudePixels,
   ITALIC_SLANT,
   regionPixels,
+  renderFontFamily,
   shapeGeometry,
+  shapeReach,
   SMOOTH_PASSES,
   visibleEffects,
   type AdjustmentLayer,
@@ -63,8 +68,9 @@ function measurer(): OffscreenCanvasRenderingContext2D {
   return measureCtx;
 }
 
-function textFont(layer: TextLayer): string {
-  return `${layer.fontSize}px "${layer.fontFamily}", Impact, sans-serif`;
+/** The layer's font, or the font of words at `size` times the layer's font size (docs/11). */
+function textFont(layer: TextLayer, size = 1): string {
+  return `${layer.fontSize * size}px "${renderFontFamily(layer.fontFamily)}", Impact, sans-serif`;
 }
 
 export function textLines(layer: TextLayer): string[] {
@@ -101,12 +107,35 @@ function paintLine(ctx: Ctx, how: 'fill' | 'stroke', line: string, x: number, y:
 
 const ALIGN_SHARE = { left: 0, center: 0.5, right: 1 } as const;
 
+/**
+ * Where each run of a line starts and how wide the line is. Neighbouring runs of one size
+ * are measured together, so a line without word sizes measures exactly as one string;
+ * words in their own size (docs/11) are measured in their own font, the next ones after them.
+ */
+function placeRuns(ctx: Ctx, layer: TextLayer, line: string, runs: readonly TextRun[], spacing: number): { xs: number[]; width: number } {
+  const xs: number[] = [];
+  let segmentX = 0;
+  let segmentFrom = 0;
+  let segmentSize = runs[0]?.size ?? 1;
+  runs.forEach((run, i) => {
+    if (i > 0 && run.size !== segmentSize) {
+      ctx.font = textFont(layer, segmentSize);
+      segmentX += lineWidth(ctx, line.slice(segmentFrom, run.from), spacing) + spacing;
+      segmentFrom = run.from;
+      segmentSize = run.size;
+    }
+    ctx.font = textFont(layer, segmentSize);
+    xs.push(segmentX + runOffset(ctx, line.slice(segmentFrom), run.from - segmentFrom, spacing));
+  });
+  ctx.font = textFont(layer, segmentSize);
+  return { xs, width: runs.length > 0 ? segmentX + lineWidth(ctx, line.slice(segmentFrom), spacing) : 0 };
+}
+
 /** Where each line starts inside the layer's box, and the box width without the outline. */
 export function textLayout(layer: TextLayer): { widths: number[]; inner: number; starts: number[] } {
   const ctx = measurer();
-  ctx.font = textFont(layer);
   const spacing = layer.letterSpacing ?? 0;
-  const widths = textLines(layer).map((line) => lineWidth(ctx, line, spacing));
+  const widths = styledLines(layer).map(({ line, runs }) => placeRuns(ctx, layer, line, runs, spacing).width);
   const inner = Math.max(1, ...widths);
   const share = ALIGN_SHARE[layer.align ?? 'left'];
   const stroke = layer.strokeColor && layer.strokeWidth ? layer.strokeWidth : 0;
@@ -123,16 +152,27 @@ export function textAscent(layer: TextLayer): number {
   return ascent + (lineHeightOf(layer) - ascent - descent) / 2;
 }
 
+/**
+ * Each line's baseline from the top of the layer's box (docs/11): a line is as tall as the
+ * line height of its largest words, and its baseline sits that much lower in its box.
+ */
+export function textBaselines(layer: TextLayer): number[] {
+  const ascent = textAscent(layer);
+  const lineHeight = lineHeightOf(layer);
+  return textLineBoxes(layer).lines.map((l) => l.top * lineHeight + l.scale * ascent);
+}
+
 export function layerBox(layer: Layer, assets: Assets): LayerBox {
   if (layer.kind === 'image') {
     const img = assets.get(layer.fileId);
     return { width: img?.width ?? 1, height: img?.height ?? 1 };
   }
   if (layer.kind === 'text') {
-    const { inner, widths } = textLayout(layer);
-    // Slanted letters lean right by up to the slant times the ascent.
-    const lean = layer.italic ? ITALIC_SLANT * layer.fontSize * 0.9 : 0;
-    return { width: inner + (layer.strokeWidth ?? 0) * 2 + lean, height: widths.length * lineHeightOf(layer) };
+    const { inner } = textLayout(layer);
+    const boxes = textLineBoxes(layer);
+    // Slanted letters lean right by up to the slant times the ascent of the largest letters.
+    const lean = layer.italic ? ITALIC_SLANT * layer.fontSize * boxes.maxScale * 0.9 : 0;
+    return { width: inner + (layer.strokeWidth ?? 0) * 2 + lean, height: boxes.height * lineHeightOf(layer) };
   }
   if (layer.kind === 'shape' || layer.kind === 'paint') return { width: layer.width, height: layer.height };
   return { width: CANVAS_WIDTH, height: CANVAS_HEIGHT };
@@ -437,8 +477,7 @@ function runOffset(ctx: Ctx, line: string, from: number, spacing: number): numbe
 
 function drawText(ctx: Ctx, layer: TextLayer, scale: number, effects: boolean): void {
   const lines = styledLines(layer);
-  const lineHeight = lineHeightOf(layer);
-  const ascent = textAscent(layer);
+  const baselines = textBaselines(layer);
   const stroke = layer.strokeColor && layer.strokeWidth ? layer.strokeWidth : 0;
   const spacing = layer.letterSpacing ?? 0;
   const { starts } = textLayout(layer);
@@ -454,10 +493,11 @@ function drawText(ctx: Ctx, layer: TextLayer, scale: number, effects: boolean): 
   const fillPaint = layer.fillGradient && box ? gradientPaint(ctx, layer.fillGradient, box.width, box.height) : layer.fill;
   lines.forEach(({ line, runs }, i) => {
     const x = starts[i] ?? stroke;
-    const y = i * lineHeight + ascent;
-    // Runs of letters in their own colours (docs/11): every outline first, then every fill, so
-    // an outline never covers the letters next to it.
-    const placed = runs.map((run) => ({ ...run, x: x + runOffset(ctx, line, run.from, spacing) }));
+    const y = baselines[i] ?? 0;
+    // Runs of letters in their own colours and sizes (docs/11): every outline first, then every
+    // fill, so an outline never covers the letters next to it.
+    const { xs } = placeRuns(ctx, layer, line, runs, spacing);
+    const placed = runs.map((run, k) => ({ ...run, x: x + (xs[k] ?? 0), font: textFont(layer, run.size) }));
     ctx.save();
     // Italic: slant around this line's baseline (ITALIC_SLANT, the same in every renderer).
     if (layer.italic) ctx.transform(1, 0, -ITALIC_SLANT, 1, ITALIC_SLANT * y, 0);
@@ -468,6 +508,7 @@ function drawText(ctx: Ctx, layer: TextLayer, scale: number, effects: boolean): 
       ctx.shadowOffsetX = layer.shadow.x * deviceScale;
       ctx.shadowOffsetY = layer.shadow.y * deviceScale;
       for (const run of placed) {
+        ctx.font = run.font;
         if (stroke && layer.strokeColor) {
           ctx.strokeStyle = run.strokeColor ?? layer.strokeColor;
           ctx.lineWidth = stroke * 2;
@@ -482,11 +523,13 @@ function drawText(ctx: Ctx, layer: TextLayer, scale: number, effects: boolean): 
     if (effects && stroke && layer.strokeColor) {
       ctx.lineWidth = stroke * 2;
       for (const run of placed) {
+        ctx.font = run.font;
         ctx.strokeStyle = run.strokeColor ?? layer.strokeColor;
         paintLine(ctx, 'stroke', run.text, run.x, y, spacing);
       }
     }
     for (const run of placed) {
+      ctx.font = run.font;
       ctx.fillStyle = run.fill ?? fillPaint;
       paintLine(ctx, 'fill', run.text, run.x, y, spacing);
     }
@@ -504,6 +547,30 @@ function drawShape(ctx: Ctx, layer: ShapeLayer, scale: number): void {
   ctx.save();
   ctx.globalAlpha *= layer.opacity;
   applyTransform(ctx, layer, scale);
+  if (outline.type === 'parts') {
+    for (const part of outline.parts) {
+      ctx.fillStyle = part.fill;
+      ctx.fill(new Path2D(part.d), part.rule === 'evenodd' ? 'evenodd' : 'nonzero');
+    }
+    ctx.restore();
+    return;
+  }
+  if (outline.type === 'path') {
+    const path = new Path2D(outline.d);
+    if (layer.isFilled) {
+      ctx.fillStyle = layer.fillGradient ? gradientPaint(ctx, layer.fillGradient, layer.width, layer.height) : layer.fill;
+      ctx.fill(path);
+    }
+    if (stroke > 0) {
+      ctx.strokeStyle = layer.strokeColor;
+      ctx.lineWidth = stroke;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.stroke(path);
+    }
+    ctx.restore();
+    return;
+  }
   ctx.beginPath();
   if (outline.type === 'rect') ctx.rect(outline.x, outline.y, outline.width, outline.height);
   else if (outline.type === 'ellipse') ctx.ellipse(outline.cx, outline.cy, outline.rx, outline.ry, 0, 0, Math.PI * 2);
@@ -634,7 +701,7 @@ function drawSheet(ctx: Ctx, layer: Layer, sheet: CachedSheet, clip: PixelSheet 
 /** Room a layer draws outside its box on its own: text stroke and shadow, shape stroke, brush ends. */
 function layerPad(layer: Layer): number {
   if (layer.kind === 'text') return (layer.strokeWidth ?? 0) + (layer.shadow ? Math.max(Math.abs(layer.shadow.x), Math.abs(layer.shadow.y)) + layer.shadow.blur : 0);
-  if (layer.kind === 'shape') return layer.strokeWidth * Math.max(Math.abs(layer.transform.scaleX), Math.abs(layer.transform.scaleY));
+  if (layer.kind === 'shape') return shapeReach(layer) * Math.max(Math.abs(layer.transform.scaleX), Math.abs(layer.transform.scaleY));
   if (layer.kind === 'paint') return 2;
   return 0;
 }
@@ -744,7 +811,7 @@ export function renderLayerPixels(layer: Layer, assets: Assets, opts: { applyMas
     layer.kind === 'text'
       ? Math.ceil((layer.strokeWidth ?? 0) + (layer.shadow ? Math.abs(layer.shadow.y) + layer.shadow.blur : 0))
       : layer.kind === 'shape'
-        ? Math.ceil(layer.strokeWidth * Math.max(Math.abs(layer.transform.scaleX), Math.abs(layer.transform.scaleY)))
+        ? Math.ceil(shapeReach(layer) * Math.max(Math.abs(layer.transform.scaleX), Math.abs(layer.transform.scaleY)))
         : layer.kind === 'paint'
           ? 2
           : 0;
@@ -766,6 +833,31 @@ export function renderLayerPixels(layer: Layer, assets: Assets, opts: { applyMas
   else if (visible.kind === 'paint') drawPaintLayer(ctx, visible, 1);
   else return null;
   return { left, top, width, height, data: ctx.getImageData(0, 0, width, height).data };
+}
+
+/**
+ * Only the 3D depth effect of a layer (docs/12 #8), at the effect's opacity, in document
+ * coordinates: the PSD bakes it into a layer of its own just under the layer. The layer is
+ * drawn and faded as layerSheet draws it, so the depth matches the canvas.
+ */
+export function renderExtrudePixels(layer: Layer, effectId: string, assets: Assets): LayerPixels | null {
+  const effects = visibleEffects(layer);
+  if (!effects.some((e) => e.id === effectId && e.kind === 'extrude')) return null;
+  const b = layerBounds(layer, assets);
+  const reach = effectsReach(effects, 1) + Math.ceil(layerPad(layer));
+  const left = Math.max(0, Math.floor(b.left) - reach);
+  const top = Math.max(0, Math.floor(b.top) - reach);
+  const right = Math.min(CANVAS_WIDTH, Math.ceil(b.right) + reach);
+  const bottom = Math.min(CANVAS_HEIGHT, Math.ceil(b.bottom) + reach);
+  if (right <= left || bottom <= top) return null;
+  const { ctx } = workCanvas(right - left, bottom - top);
+  ctx.translate(-left, -top);
+  drawPlainLayer(ctx, { ...layer, isVisible: true, opacity: 1 } as Layer, assets, { scale: 1, applyMasks: true });
+  const width = right - left;
+  const height = bottom - top;
+  const px = ctx.getImageData(0, 0, width, height);
+  applyFades({ left, top, width, height, data: px.data }, fadesOf(layer), layer.transform, layerBox(layer, assets), 1);
+  return { left, top, width, height, data: extrudePixels(px.data, width, height, effectId, effects, 1) };
 }
 
 /** A whole image (an original photo) as pixels. */

@@ -2,7 +2,7 @@ import type { Brief, ScoreChangeCause } from '@thumbdesk/shared';
 import type { DbOrTx } from '../../db/client.js';
 import { briefContentHash } from '../../lib/brief-request.js';
 import { resolveProjectRubric } from '../standards/standards.service.js';
-import { findLatestEvaluation, isSimulatedEvaluation, type EvaluationRow } from './evaluations.queries.js';
+import { findLatestFullEvaluation, isSimulatedEvaluation, type EvaluationRow } from './evaluations.queries.js';
 
 /**
  * What a score was made on (docs/08 #9–#12): the design version, the topic standard version
@@ -33,17 +33,17 @@ export function isCurrentScore(row: EvaluationRow | undefined, basis: ScoreBasis
 }
 
 /**
- * A current real score that already checked the must-haves: it is kept, and scoring the same
- * version again is refused. A simulated score, or one made before must-haves were checked,
- * can be replaced.
+ * A current real full score that already checked the must-haves: it is kept, and scoring the
+ * same version again is refused. A simulated score, a draft score, or one made before
+ * must-haves were checked, can be replaced.
  */
 export function isKeptScore(row: EvaluationRow | undefined, isSimulated: boolean, basis: ScoreBasis): boolean {
-  return Boolean(row && isCurrentScore(row, basis) && !isSimulated && (row.mustHaves !== null || basis.mustHaveCount === 0));
+  return Boolean(row && !row.isDraft && isCurrentScore(row, basis) && !isSimulated && (row.mustHaves !== null || basis.mustHaveCount === 0));
 }
 
 /** The option's kept score, if it has one: the critic returns it instead of asking the model again. */
 export async function findKeptScore(db: DbOrTx, option: { id: string; documentVersion: number }, project: { standardId: string | null; brief: Brief | null }): Promise<EvaluationRow | null> {
-  const row = await findLatestEvaluation(db, option.id);
+  const row = await findLatestFullEvaluation(db, option.id);
   if (!row) return null;
   const basis = await scoreBasis(db, option, project);
   return isKeptScore(row, await isSimulatedEvaluation(db, row.id), basis) ? row : null;

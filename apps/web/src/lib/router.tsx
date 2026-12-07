@@ -46,6 +46,11 @@ export function parseRoute(path: string): Route {
   return { name: 'project', projectId: match[1], screen };
 }
 
+/** The current path, updated on navigation. */
+export function usePath(): string {
+  return useSyncExternalStore(subscribe, getPath);
+}
+
 export function useRoute(): Route {
   const path = useSyncExternalStore(subscribe, getPath);
   return parseRoute(path);

@@ -27,6 +27,7 @@ import { AppError, notFound } from '../../lib/app-error.js';
 import { findOption } from '../design/design.queries.js';
 import { findFile } from '../files/files.queries.js';
 import { findSourceImagesWithFiles } from '../projects/projects.queries.js';
+import { assertUsableFonts } from '../org-fonts/org-fonts.service.js';
 import { layoutFromDocument } from './template-layout.js';
 import {
   countReferences,
@@ -262,6 +263,9 @@ export async function updateTemplate(templateId: string, userId: string, changes
   const existing = await findTemplate(db, templateId);
   if (!existing) throw notFound('Template');
   await requireActiveStandard(db, existing.standardId);
+  // The template's font: a bundled font or one in the organisation's list (docs/12 #3).
+  const font = changes.layout?.textStyle?.fontFamily;
+  if (font) await assertUsableFonts(db, [font], existing.layout.textStyle ? [existing.layout.textStyle.fontFamily] : []);
   const row = await updateTemplateRow(db, templateId, { ...changes, updatedBy: userId });
   if (!row) throw notFound('Template');
   return toTemplateDto(db, row);

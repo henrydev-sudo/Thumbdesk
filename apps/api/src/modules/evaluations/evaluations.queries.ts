@@ -9,6 +9,17 @@ export async function findLatestEvaluation(db: DbOrTx, optionId: string): Promis
   return row;
 }
 
+/** The latest full score of an option: draft scores (docs/12 #13) are left out. */
+export async function findLatestFullEvaluation(db: DbOrTx, optionId: string): Promise<EvaluationRow | undefined> {
+  const [row] = await db
+    .select()
+    .from(evaluations)
+    .where(and(eq(evaluations.optionId, optionId), eq(evaluations.isDraft, false)))
+    .orderBy(desc(evaluations.createdAt))
+    .limit(1);
+  return row;
+}
+
 /** Every score of an option, oldest first. */
 export async function findOptionEvaluations(db: DbOrTx, optionId: string): Promise<EvaluationRow[]> {
   return db.select().from(evaluations).where(eq(evaluations.optionId, optionId)).orderBy(asc(evaluations.createdAt));
@@ -19,6 +30,17 @@ export async function findLatestEvaluationForVersion(db: DbOrTx, optionId: strin
     .select()
     .from(evaluations)
     .where(and(eq(evaluations.optionId, optionId), eq(evaluations.documentVersion, documentVersion)))
+    .orderBy(desc(evaluations.createdAt))
+    .limit(1);
+  return row;
+}
+
+/** The latest full score of one design version: what the gates, the export and the records read. */
+export async function findLatestFullEvaluationForVersion(db: DbOrTx, optionId: string, documentVersion: number): Promise<EvaluationRow | undefined> {
+  const [row] = await db
+    .select()
+    .from(evaluations)
+    .where(and(eq(evaluations.optionId, optionId), eq(evaluations.documentVersion, documentVersion), eq(evaluations.isDraft, false)))
     .orderBy(desc(evaluations.createdAt))
     .limit(1);
   return row;

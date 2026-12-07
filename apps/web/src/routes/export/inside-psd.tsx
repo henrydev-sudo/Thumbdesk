@@ -44,7 +44,9 @@ function Entry({ entry, depth }: { entry: PsdPlanEntry; depth: number }) {
 
 export function InsidePsd({ plan, options, onOptions, isDisabled }: { plan: PsdPlanEntry[]; options: PsdOptions; onOptions: (o: PsdOptions) => void; isDisabled: boolean }) {
   return (
-    <Card className="flex min-h-0 flex-col">
+    // Size containment: a long layer list scrolls inside the card instead of making the row taller
+    // than the other two columns; the card still fills the row and never drops under 420 px.
+    <Card className="flex min-h-[420px] flex-col [contain:size]">
       <h2 className="text-lg font-semibold">Inside the PSD</h2>
       <p className="mb-2 text-xs text-text-2">Mở bằng Photoshop sẽ thấy đúng các layer này, đúng tên, đúng thứ tự.</p>
       <ul className="scrollbar-thin min-h-0 flex-1 divide-y divide-border overflow-y-auto" aria-label="PSD layers, top to bottom">

@@ -223,7 +223,8 @@ export function ExportPage({ bundle }: { bundle: ProjectBundle }) {
       {/* Once the files are out, the lessons are the next thing to look at; before that they wait at the bottom. */}
       {hasExport && <LessonsPanel id={LESSONS_ID} projectId={projectId} state={state} isBusy={isBusy} withCoach className="mx-6 mt-3" />}
 
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,340px)_minmax(0,1fr)_minmax(0,1fr)] gap-4 p-6">
+      {/* Sized by its content (no shrinking): a squeezed grid let its cards spill over the lessons panel (1280 × 860). */}
+      <div className="grid flex-none grid-cols-[minmax(0,340px)_minmax(0,1fr)_minmax(0,1fr)] gap-4 p-6">
         <div className="space-y-4">
           <Card>
             {option ? <DocumentView document={option.document} width={306} ariaLabel="Final thumbnail" /> : <Skeleton className="aspect-video w-full" />}

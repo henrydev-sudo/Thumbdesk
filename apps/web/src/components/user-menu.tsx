@@ -1,7 +1,7 @@
 import { ROLE_LABELS } from '@thumbdesk/shared';
-import { LogOut, ShieldCheck, UserRound, Users } from 'lucide-react';
+import { Coins, LogOut, ShieldCheck, UserRound, Users } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { accountPath, ADMIN_PATH, Link, teamPath } from '@/lib/router';
+import { accountPath, ADMIN_PATH, Link, teamPath, usagePath } from '@/lib/router';
 import { useAccount, useIsAccountsMode, useSignOut } from '@/data/use-session';
 
 /** The person's initials; in accounts mode a menu with the account page and sign-out. */
@@ -34,7 +34,7 @@ export function UserMenu({ projectId, fallbackName, fallbackInitials }: { projec
   if (!isAccounts || !account) {
     return (
       <div className="flex items-center gap-2" title={name}>
-        <span className="text-xs text-text-2">{name}</span>
+        <span className="whitespace-nowrap text-xs text-text-2">{name}</span>
         {badge}
       </div>
     );
@@ -42,7 +42,7 @@ export function UserMenu({ projectId, fallbackName, fallbackInitials }: { projec
   return (
     <div className="relative" ref={ref}>
       <button type="button" aria-haspopup="menu" aria-expanded={isOpen} className="flex items-center gap-2 rounded px-1 py-0.5 hover:bg-surface-2" onClick={() => setIsOpen((v) => !v)}>
-        <span className="text-xs text-text-2">{name}</span>
+        <span className="whitespace-nowrap text-xs text-text-2">{name}</span>
         {badge}
       </button>
       {isOpen && (
@@ -60,6 +60,12 @@ export function UserMenu({ projectId, fallbackName, fallbackInitials }: { projec
             <Link role="menuitem" href={teamPath(projectId)} onClick={() => setIsOpen(false)} className="flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-surface-2">
               <Users className="h-3.5 w-3.5" aria-hidden />
               Team
+            </Link>
+          )}
+          {account.role !== 'platform_admin' && (
+            <Link role="menuitem" href={usagePath(projectId)} onClick={() => setIsOpen(false)} className="flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-surface-2">
+              <Coins className="h-3.5 w-3.5" aria-hidden />
+              Usage
             </Link>
           )}
           {account.role === 'platform_admin' && (

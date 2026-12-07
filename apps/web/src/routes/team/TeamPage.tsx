@@ -2,6 +2,7 @@ import { ROLE_LABELS, type TeamMember, type TemporaryPassword } from '@thumbdesk
 import { useState, type FormEvent } from 'react';
 import { ResetPasswordControl } from '@/components/reset-password-control';
 import { SimplePage } from '@/components/simple-page';
+import { useCreditSummary } from '@/components/use-credits';
 import { TemporaryPasswordNotice } from '@/components/temporary-password-notice';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
@@ -12,6 +13,7 @@ import { errorMessage } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
 import { useSearchParam } from '@/lib/router';
 import { useAccount } from '@/data/use-session';
+import { AllowanceControl } from './allowance-control';
 import { useAddMember, useResetMemberPassword, useSetMemberDisabled, useTeam } from './use-team';
 
 function memberStatus(m: TeamMember): { tone: Tone; label: string } {
@@ -20,7 +22,7 @@ function memberStatus(m: TeamMember): { tone: Tone; label: string } {
   return { tone: 'success', label: 'Active' };
 }
 
-function MemberRow({ member, onIssued }: { member: TeamMember; onIssued: (issued: TemporaryPassword, title: string) => void }) {
+function MemberRow({ member, onIssued, showsAllowance }: { member: TeamMember; onIssued: (issued: TemporaryPassword, title: string) => void; showsAllowance: boolean }) {
   const lock = useSetMemberDisabled();
   const reset = useResetMemberPassword();
   const status = memberStatus(member);
@@ -50,6 +52,7 @@ function MemberRow({ member, onIssued }: { member: TeamMember; onIssued: (issued
         <StatusDot tone={member.hasTotp ? 'success' : 'muted'} label={member.hasTotp ? 'On' : 'Off'} />
       </td>
       <td className="num whitespace-nowrap py-2 pr-3 text-xs text-text-2">{member.lastLoginAt ? formatDateTime(member.lastLoginAt) : 'Never'}</td>
+      {showsAllowance && <td className="py-2 pr-3">{canManage ? <AllowanceControl member={member} /> : <span className="text-xs text-text-3">Organization wallet</span>}</td>}
       <td className="py-2 text-right">
         {canManage ? (
           <div className="flex flex-col items-end gap-1">
@@ -118,6 +121,8 @@ export function TeamPage() {
   const [issued, setIssued] = useState<{ password: TemporaryPassword; title: string } | null>(null);
   const onIssued = (password: TemporaryPassword, title: string) => setIssued({ password, title });
   const staff = team.data?.filter((m) => !m.isYou) ?? [];
+  // Allowances exist only where credits are counted.
+  const showsAllowance = Boolean(useCreditSummary().data?.isBillingOn);
   return (
     <SimplePage back={{ href: from ? `/projects/${from}/resources` : '/', label: 'Back to the project' }} title="Team" subtitle={account?.organization?.name}>
       {issued && <TemporaryPasswordNotice issued={issued.password} title={issued.title} onDone={() => setIssued(null)} />}
@@ -141,6 +146,7 @@ export function TeamPage() {
                   <th className="whitespace-nowrap pb-1 pr-3 font-normal">Status</th>
                   <th className="whitespace-nowrap pb-1 pr-3 font-normal">Two-step</th>
                   <th className="whitespace-nowrap pb-1 pr-3 font-normal">Last sign-in</th>
+                  {showsAllowance && <th className="whitespace-nowrap pb-1 pr-3 font-normal">Credit allowance</th>}
                   <th className="pb-1 font-normal">
                     <span className="sr-only">Actions</span>
                   </th>
@@ -148,7 +154,7 @@ export function TeamPage() {
               </thead>
               <tbody>
                 {team.data.map((m) => (
-                  <MemberRow key={m.id} member={m} onIssued={onIssued} />
+                  <MemberRow key={m.id} member={m} onIssued={onIssued} showsAllowance={showsAllowance} />
                 ))}
               </tbody>
             </table>

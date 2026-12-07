@@ -135,7 +135,7 @@ là của người dùng, và không được mang mask hay trỏ tới file ngo
 | `design_options` | `project_id`, `label` (`A` \| `B` \| `C`), `document` (jsonb), `document_version` | Ba phương án |
 | `merged_pictures` | `project_id`, `option_id`, `layer_id`, `layer_kind` (`image` \| `text` \| `shape` \| `paint`, loại layer trước khi gộp), `from_file_id` (ảnh layer đang hiện trước khi gộp; trống với chữ, hình, nét vẽ), `mask_file_id`, `result_file_id`, `marks_merged` | Mỗi lần gộp nét sửa tay thành file mới. File cũ không đổi. Thiết kế chỉ trỏ được tới `result_file_id` qua lần gộp ghi ở đây; thao tác tay không đặt được `editedFileId` hay thêm layer bằng file này |
 | `design_events` | `option_id`, `seq`, `actor_type` (`user` \| `agent`), `actor_user_id`, `agent_id`, `action`, `summary`, `patch` (jsonb), `approved_by`, `prev_hash`, `hash` | Chỉ thêm, không sửa, không xoá |
-| `agent_runs` | `project_id`, `agent_id`, `status` (`idle` \| `running` \| `done` \| `failed`), `input` (jsonb), `output` (jsonb), `proposal` (jsonb), `decision` (`kept` \| `discarded`), `decided_by`, `error_message`, `started_at`, `finished_at`, `lesson_ids` (jsonb: các bài học có trong prompt của lần chạy), `settings_version` (version của `agent_settings` lúc chạy; 0 là cài đặt gốc; null ở lần chạy cũ) | Mỗi lần agent chạy |
+| `agent_runs` | `project_id`, `agent_id`, `status` (`idle` \| `running` \| `done` \| `failed`), `input` (jsonb), `output` (jsonb), `proposal` (jsonb), `decision` (`kept` \| `discarded`), `decided_by`, `error_message`, `started_at`, `finished_at`, `lesson_ids` (jsonb: các bài học có trong prompt của lần chạy), `settings_version` (version của `agent_settings` lúc chạy; 0 là cài đặt gốc; null ở lần chạy cũ), `model`, `input_tokens`, `output_tokens`, `cache_read_tokens` (tổng các lần gọi Claude của lần chạy; cổng MCP không có số token), `cost_micro_usd` (chi phí thật theo bảng giá model của admin, phần triệu USD; null khi model chưa có giá), `credit_mc` (credit đã trừ; null khi không trừ) | Mỗi lần agent chạy. Migration 0020 thêm các cột chi phí |
 | `agent_settings` | `agent_id`, `version` (duy nhất theo agent), `mode` (`auto` \| `real` \| `simulated`), `text_model`, `image_model`, `instructions`, `examples` (jsonb: `{ situation, goodAnswer }[]`, tối đa 8), `prompt_overrides` (jsonb: id khung lệnh → bản sửa; thiếu id là dùng khung gốc) | Cài đặt của từng agent ở trang Agents. Chỉ thêm, không sửa; version cao nhất đang có hiệu lực |
 | `agent_lessons` | `channel_id` hoặc `standard_id` (đúng một trong hai, có ràng buộc trong cơ sở dữ liệu), `agent_id` (null là mọi agent thiết kế), `text`, `evidence`, `origin` (`agent` \| `user`), `status` (`proposed` \| `kept` \| `discarded`), `decided_by`, `decided_at`, `source_project_id`, `source_run_id`, `deleted_at` | Bài học của vòng học (`docs/02`, mục 8). Chỉ bài `kept` chưa cho nghỉ mới vào prompt. Không sửa nội dung; cho nghỉ bằng xoá mềm |
 | `evaluations` | `option_id`, `document_version`, `rubric_version`, `standard_version_id`, `criteria` (jsonb), `total`, `brief_hash`, `must_haves` (jsonb) | Mỗi lần chấm là một dòng mới. Điểm chỉ còn hiệu lực khi `document_version`, `standard_version_id` và `brief_hash` khớp với hiện tại (`brief_hash` null ở dòng cũ được coi là khớp). Migration 0017 |
@@ -143,6 +143,15 @@ là của người dùng, và không được mang mask hay trỏ tới file ngo
 | `ab_test_arms` | `ab_test_id`, `option_id`, `image_file_id`, `watch_time_share_bp`, `impressions`, `ctr_bp` | YouTube test: ảnh cho từng phương án và kết quả người dùng nhập |
 | `ab_test_days` | `ab_test_id`, `day`, `option_id`, `impressions`, `ctr_bp`, `watch_time_share_bp` | Số liệu từng ngày |
 | `exports` | `project_id`, `option_id`, `psd_options` (jsonb), `youtube_options` (jsonb: `sizes`, `formats`, `target`), `selected_files` (jsonb), `composite_file_id`, `hd_composite_file_id`, `manifest` (jsonb), `zip_file_id`, `status` | Mỗi lần xuất |
+
+| `organizations` | `name`, `status` (`active` \| `suspended`), `plan` | Một khách hàng. Dữ liệu có từ trước bản thương mại thuộc tổ chức DIGINOVATE (migration 0018). Mọi bảng dữ liệu có `organization_id`, lọc ở lớp queries (migration 0019) |
+| `users` | `name`, `initials`, `organization_id` (null với platform admin), `role` (`platform_admin` \| `org_owner` \| `member`), `email`, `password_hash` (Argon2id), `password_changed_at`, `is_disabled`, `must_change_password`, `temp_password_expires_at`, `totp_secret_enc`, `totp_pending_enc`, `totp_enabled_at`, `totp_last_step`, `last_login_at`, `has_credit_limit` | Tài khoản (`docs/09`, mục 1 và 3). `has_credit_limit` bật hạn mức credit của nhân viên |
+| `sessions` | `user_id`, `token_hash`, `expires_at`, `last_seen_at`, `revoked_at`, `previous_login_at`, `ip`, `user_agent` | Phiên đăng nhập; chỉ lưu sha256 của token trong cookie |
+| `auth_attempts` | `key` (email hoặc IP), `failures`, `last_failure_at`, `locked_until` | Đếm lần đăng nhập sai để khoá tạm |
+| `totp_recovery_codes` | `user_id`, `code_hash`, `used_at`, `replaced_at` | Mã dự phòng của xác thực 2 bước, mỗi mã dùng một lần |
+| `account_events` | `organization_id`, `user_id`, `actor_user_id`, `kind`, `ip`, `details` (jsonb) | Nhật ký tài khoản. Chỉ thêm (trigger chặn sửa, xoá) |
+| `credit_prices` | `version` (duy nhất), `prices` (jsonb: việc → millicredit), `model_prices` (jsonb: model → `{ inputUsdPerMTok, outputUsdPerMTok, cacheReadUsdPerMTok }`) | Bảng giá có phiên bản (`docs/09`, mục 4.1). Chỉ thêm (trigger chặn). Chưa lưu lần nào thì dùng bảng đo thử, phiên bản 0 |
+| `credit_entries` | `seq`, `organization_id`, `wallet` (`organization` \| `member`), `member_user_id` (ví của nhân viên, hoặc người bấm chạy), `actor_user_id`, `kind` (`grant` \| `adjust` \| `allocate` \| `reclaim` \| `hold` \| `release` \| `spend`), `amount_mc` (có dấu), `agent_run_id`, `standard_analysis_id`, `price_key`, `price_version`, `reference` (số chứng từ của `grant`), `reason` (bắt buộc với `adjust`), `idempotency_key` (duy nhất theo tổ chức), `prev_hash`, `hash` | Sổ credit (`docs/09`, mục 4.2). Chỉ thêm (trigger chặn sửa, xoá, truncate). Số dư là tổng các dòng của ví. Chuỗi mã băm theo từng tổ chức, ghi dưới khoá advisory của tổ chức. Một lần chạy: `hold` −giá khi tạo run (cùng giao dịch); xong thì `release` +giá và `spend` −giá; lỗi, dừng, khởi động lại thì chỉ `release`. Migration 0020 |
 
 `design_events.hash` = sha256 của (`prev_hash` + nội dung dòng). Nhờ vậy sửa một dòng cũ
 sẽ làm sai toàn bộ chuỗi phía sau và phát hiện được.
@@ -257,6 +266,23 @@ tải lại rồi áp lại.
 | GET | `/exports/:id` | Trạng thái, danh sách file, manifest |
 | GET | `/exports/:id/download` | Tải file zip |
 | GET | `/exports/:id/youtube-images/:name` | Tải riêng một ảnh cho YouTube, ví dụ `thumbnail-1280x720.jpg` |
+
+**Tài khoản, tổ chức và credit** (chỉ khi `AUTH_MODE=accounts`; `docs/09`)
+
+| Method | Path | Ghi chú |
+|---|---|---|
+| GET, POST | `/auth/session`, `/auth/login`, `/auth/logout`, `/auth/password`, `/auth/totp/*` | Đăng nhập, đổi mật khẩu, xác thực 2 bước |
+| GET, POST, PATCH | `/team`, `/team/members`, `/team/members/:id`, `/team/members/:id/reset-password` | Chỉ owner |
+| PUT | `/team/members/:id/allowance` | Owner đặt hạn mức: `{ hasLimit: false }` hoặc `{ hasLimit: true, balanceMc }` (đặt số dư, ghi phần chênh) |
+| GET, POST, PATCH | `/admin/organizations`, `/admin/organizations/:id`, `/admin/organizations/:id/reset-owner-password` | Chỉ platform admin |
+| POST | `/admin/organizations/:id/credits` | `{ kind: 'grant', amountMc, reference, idempotencyKey }` hoặc `{ kind: 'adjust', amountMc, reason, idempotencyKey }`. Cùng khoá gửi lại không ghi lần hai |
+| GET, PUT | `/admin/credit-prices` | Bảng giá đang dùng; lưu là thêm phiên bản (`baseVersion` cũ bị từ chối) |
+| GET | `/admin/usage?from&to` | Credit thu so với chi phí model, theo tổ chức và agent, kèm kết quả đối soát sổ |
+| GET | `/credits/summary` | Số dư, hạn mức, giá từng việc, việc nào miễn phí (chạy giả lập), `isLow` |
+| GET | `/usage?from&to`, `/usage.csv?from&to` | Owner xem cả tổ chức (thêm theo nhân viên, kênh); member xem việc của mình. CSV chặn công thức |
+| GET | `/projects/:id/credits` | Credit thumbnail này đã dùng, theo agent (màn Export) |
+
+Hết credit: mã `CREDITS_EXHAUSTED` (HTTP 402) kèm câu nói còn bao nhiêu, cần bao nhiêu, nhờ ai cấp thêm.
 
 ## 4. Kết nối ngoài
 

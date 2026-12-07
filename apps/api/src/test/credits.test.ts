@@ -49,6 +49,9 @@ type CreditPrices = import('@thumbdesk/shared').CreditPrices;
 type OrganizationSummary = import('@thumbdesk/shared').OrganizationSummary;
 type CreateOrganizationResult = import('@thumbdesk/shared').CreateOrganizationResult;
 type TemporaryPassword = import('@thumbdesk/shared').TemporaryPassword;
+type UsageReport = import('@thumbdesk/shared').UsageReport;
+type ProjectCredits = import('@thumbdesk/shared').ProjectCredits;
+type OrganizationUsage = import('@thumbdesk/shared').OrganizationUsage;
 
 /** How the stub brief model answers the next call: normally, with an error, or only once released. */
 let briefMode: 'ok' | 'fail' | 'wait' = 'ok';
@@ -330,4 +333,66 @@ test('the ledger is append-only and its hash chain shows a changed row', async (
 test('an unpriced model has no real cost rather than a guessed one', () => {
   assert.equal(credits.costOf({ model: 'other-model', inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, requests: 1 }, {}), null);
   assert.equal(credits.costOf({ model: 'stub-modelx', inputTokens: 1, outputTokens: 0, cacheReadTokens: 0, requests: 1 }, { 'stub-model': { inputUsdPerMTok: 3, outputUsdPerMTok: 0, cacheReadUsdPerMTok: 0 } }), null, 'a name that only starts alike is another model');
+});
+
+test('the Usage page: the owner sees everyone by member and channel, a member only their own; CSV cannot carry a formula', async () => {
+  const owner = await call<UsageReport>('GET', '/usage', { cookie: ownerCookie });
+  assert.equal(owner.status, 200, JSON.stringify(owner.body));
+  assert.equal(owner.body.data.scope, 'organization');
+  assert.deepEqual([owner.body.data.totalMc, owner.body.data.count], [20, 2]);
+  assert.deepEqual(owner.body.data.byMember?.map((g) => [g.label, g.amountMc]).sort(), [['Chi Owner', 10], ['Lan Designer', 10]]);
+  assert.deepEqual(owner.body.data.byAgent.map((g) => [g.label, g.amountMc, g.count]), [['Brief', 20, 2]]);
+  assert.equal(owner.body.data.byDay.length, 1);
+
+  const mine = (await call<UsageReport>('GET', '/usage', { cookie: memberCookie })).body.data;
+  assert.deepEqual([mine.scope, mine.totalMc, mine.byMember, mine.byChannel], ['mine', 10, null, null]);
+  assert.equal((await call('GET', '/usage?from=2026-12-07&to=2026-01-01', { cookie: ownerCookie })).status, 400, 'a range that ends before it starts');
+
+  await call('PATCH', `/projects/${projectId}`, { body: { fileName: '=HYPERLINK("x")' }, cookie: ownerCookie });
+  const csv = await app.inject({ method: 'GET', url: '/api/usage.csv', headers: { cookie: ownerCookie } });
+  assert.equal(csv.statusCode, 200);
+  assert.match(String(csv.headers['content-type']), /text\/csv/);
+  const lines = csv.body.replace(/^﻿/, '').trim().split('\r\n');
+  assert.equal(lines.length, 3);
+  assert.ok(lines[1]?.includes(`"'=HYPERLINK(""x"")"`), 'a formula-like name is written as text');
+  assert.ok(lines[1]?.includes('"0.01"'));
+});
+
+test('the Export cost line adds up what one thumbnail used', async () => {
+  const credits = await call<ProjectCredits>('GET', `/projects/${projectId}/credits`, { cookie: memberCookie });
+  assert.equal(credits.status, 200);
+  assert.deepEqual([credits.body.data.isBillingOn, credits.body.data.totalMc], [true, 20]);
+  assert.deepEqual(credits.body.data.byAgent.map((g) => [g.key, g.amountMc, g.count]), [['brief', 20, 2]]);
+});
+
+test('the admin sees credits earned against the real model cost, and the ledger reconciles with the runs', async () => {
+  assert.equal((await call('GET', '/admin/usage', { cookie: ownerCookie })).status, 403);
+  const usage = await call<{ organizations: OrganizationUsage[] }>('GET', '/admin/usage', { cookie: adminCookie });
+  assert.equal(usage.status, 200, JSON.stringify(usage.body));
+  const studio = usage.body.data.organizations.find((o) => o.organizationId === org.id);
+  assert.ok(studio);
+  assert.equal(studio.revenueMc, 20);
+  assert.equal(studio.balanceMc, 80);
+  // Every brief that asked the stub model was paid for, charged or not: done, failed, stopped, restarted, member.
+  assert.equal(studio.costMicroUsd, 5 * (1000 * 3 + 200 * 15 + 500 * 0.3));
+  assert.equal(studio.unpricedRuns, 0);
+  assert.deepEqual([studio.isLedgerSound, studio.ledgerProblems], [true, []]);
+  // Ledger and runs agree: what the ledger spent per run is what the run says it was charged.
+  const runs = await db.select({ id: schema.agentRuns.id, creditMc: schema.agentRuns.creditMc }).from(schema.agentRuns).where(eq(schema.agentRuns.projectId, projectId));
+  for (const run of runs) {
+    const spent = (await ledgerOf(run.id)).filter((r) => r.kind === 'spend' && r.wallet === 'organization').reduce((sum, r) => sum - r.amountMc, 0);
+    assert.equal(run.creditMc ?? 0, spent, `run ${run.id}`);
+  }
+
+  // A run whose credits were changed outside the ledger shows up.
+  const charged = runs.find((r) => r.creditMc);
+  assert.ok(charged);
+  await db.update(schema.agentRuns).set({ creditMc: 99 }).where(eq(schema.agentRuns.id, charged.id));
+  try {
+    const problems = await credits.reconcileLedger(org.id);
+    assert.equal(problems.length, 1);
+    assert.match(problems[0] ?? '', new RegExp(charged.id));
+  } finally {
+    await db.update(schema.agentRuns).set({ creditMc: charged.creditMc }).where(eq(schema.agentRuns.id, charged.id));
+  }
 });

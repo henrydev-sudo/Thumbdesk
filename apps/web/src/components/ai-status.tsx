@@ -65,7 +65,7 @@ export function AiStatus() {
   return (
     <div ref={ref} className="relative">
       <button type="button" className="flex h-8 items-center rounded px-2 hover:bg-surface-2" aria-haspopup="dialog" aria-expanded={isOpen} title={shown.help} onClick={() => setIsOpen((v) => !v)}>
-        <StatusDot tone={shown.tone} label={shown.label} isPulsing={shown.isPulsing} className="text-text-2" />
+        <StatusDot tone={shown.tone} label={shown.label} isPulsing={shown.isPulsing} className="whitespace-nowrap text-text-2" />
       </button>
       {isOpen && (
         <div role="dialog" aria-label="AI connection" className="absolute right-0 top-9 z-50 w-80 space-y-2 rounded-card border border-border bg-surface p-3">

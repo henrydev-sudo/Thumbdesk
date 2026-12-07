@@ -89,6 +89,8 @@ export const creditSummarySchema = z.object({
   priceVersion: z.number().int(),
   /** Runs of agents that are simulated here cost nothing; their buttons show no price. */
   freeKeys: z.array(priceKeySchema),
+  /** Under 10% of the balance after the last top-up: the top bar warns (docs/09 section 4.5). */
+  isLow: z.boolean(),
 });
 export type CreditSummary = z.infer<typeof creditSummarySchema>;
 
@@ -118,3 +120,58 @@ export const setAllowanceRequestSchema = z.discriminatedUnion('hasLimit', [
   z.object({ hasLimit: z.literal(true), balanceMc: mc }),
 ]);
 export type SetAllowanceRequest = z.infer<typeof setAllowanceRequestSchema>;
+
+/** One group of a usage report: a day, a project, an agent, a member or a channel. */
+export const usageGroupSchema = z.object({ key: z.string(), label: z.string(), amountMc: z.number().int(), count: z.number().int() });
+export type UsageGroup = z.infer<typeof usageGroupSchema>;
+
+/** The Usage page (docs/09 section 4.5): what was spent, by day, project and agent; owners also by member and channel. */
+export const usageReportSchema = z.object({
+  from: z.string(),
+  to: z.string(),
+  /** mine: a member's own work; organization: everyone's, for the owner. */
+  scope: z.enum(['mine', 'organization']),
+  totalMc: z.number().int(),
+  count: z.number().int(),
+  byDay: z.array(usageGroupSchema),
+  byProject: z.array(usageGroupSchema),
+  byAgent: z.array(usageGroupSchema),
+  byMember: z.array(usageGroupSchema).nullable(),
+  byChannel: z.array(usageGroupSchema).nullable(),
+});
+export type UsageReport = z.infer<typeof usageReportSchema>;
+
+/** A date range of whole days, at most a year; the last 30 days when left out. */
+export const usageQuerySchema = z
+  .object({
+    from: z.string().date().optional(),
+    to: z.string().date().optional(),
+  })
+  .refine((q) => !q.from || !q.to || q.from <= q.to, 'Ngày bắt đầu phải trước ngày kết thúc.');
+export type UsageQuery = z.infer<typeof usageQuerySchema>;
+
+/** The Export screen's cost line: what this thumbnail used, by agent. */
+export const projectCreditsSchema = z.object({
+  isBillingOn: z.boolean(),
+  totalMc: z.number().int(),
+  byAgent: z.array(usageGroupSchema),
+});
+export type ProjectCredits = z.infer<typeof projectCreditsSchema>;
+
+/** The Admin page: credits earned against what the models really cost, per organisation and agent. */
+export const organizationUsageSchema = z.object({
+  organizationId: z.string().uuid(),
+  name: z.string(),
+  balanceMc: z.number().int(),
+  /** Credits spent in the period: 1 credit = 1 USD. */
+  revenueMc: z.number().int(),
+  /** What the models cost, in millionths of a USD, for the runs with a known model price. */
+  costMicroUsd: z.number().int(),
+  /** Runs that used a model with no price entered: their cost is not counted above. */
+  unpricedRuns: z.number().int(),
+  byAgent: z.array(z.object({ key: z.string(), label: z.string(), revenueMc: z.number().int(), costMicroUsd: z.number().int(), count: z.number().int() })),
+  /** The ledger's hash chain holds and every run's credits match the ledger. */
+  isLedgerSound: z.boolean(),
+  ledgerProblems: z.array(z.string()),
+});
+export type OrganizationUsage = z.infer<typeof organizationUsageSchema>;

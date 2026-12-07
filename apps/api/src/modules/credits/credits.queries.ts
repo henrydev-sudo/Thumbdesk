@@ -1,6 +1,6 @@
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, lt, sql } from 'drizzle-orm';
 import type { DbOrTx } from '../../db/client.js';
-import { agentRuns, creditEntries, creditPrices, users } from '../../db/schema.js';
+import { agentRuns, channels, creditEntries, creditPrices, projects, standardAnalyses, standards, users } from '../../db/schema.js';
 
 export type CreditEntryRow = typeof creditEntries.$inferSelect;
 export type CreditPricesRow = typeof creditPrices.$inferSelect;
@@ -114,4 +114,134 @@ export async function organizationBalances(tx: DbOrTx): Promise<Map<string, numb
     .where(eq(creditEntries.wallet, 'organization'))
     .groupBy(creditEntries.organizationId);
   return new Map(rows.map((r) => [r.organizationId, Number(r.total)] as const));
+}
+
+/**
+ * The wallet's balance right after its last top-up (a grant or a positive adjustment for the
+ * organisation, an allocation for a member); null when it was never topped up.
+ */
+export async function balanceAfterLastTopUp(tx: DbOrTx, organizationId: string, memberUserId: string | null): Promise<number | null> {
+  const wallet = memberUserId
+    ? and(eq(creditEntries.organizationId, organizationId), eq(creditEntries.wallet, 'member'), eq(creditEntries.memberUserId, memberUserId))
+    : and(eq(creditEntries.organizationId, organizationId), eq(creditEntries.wallet, 'organization'));
+  const topUp = memberUserId ? eq(creditEntries.kind, 'allocate') : sql`(${creditEntries.kind} = 'grant' OR (${creditEntries.kind} = 'adjust' AND ${creditEntries.amountMc} > 0))`;
+  const [last] = await tx.select({ seq: creditEntries.seq }).from(creditEntries).where(and(wallet, topUp)).orderBy(desc(creditEntries.seq)).limit(1);
+  if (!last) return null;
+  const [row] = await tx
+    .select({ total: sql<string>`coalesce(sum(${creditEntries.amountMc}), 0)` })
+    .from(creditEntries)
+    .where(and(wallet, sql`${creditEntries.seq} <= ${last.seq}`));
+  return Number(row?.total ?? 0);
+}
+
+export type SpendLine = {
+  at: Date;
+  amountMc: number;
+  priceKey: string | null;
+  priceVersion: number | null;
+  memberUserId: string | null;
+  memberName: string | null;
+  projectId: string | null;
+  projectName: string | null;
+  channelName: string | null;
+  standardName: string | null;
+};
+
+/** What the organisation spent in [from, to), oldest first; one member's spending when given. */
+export async function findSpendLines(tx: DbOrTx, organizationId: string, range: { from: Date; to: Date }, memberUserId: string | null): Promise<SpendLine[]> {
+  const rows = await tx
+    .select({
+      at: creditEntries.createdAt,
+      amountMc: creditEntries.amountMc,
+      priceKey: creditEntries.priceKey,
+      priceVersion: creditEntries.priceVersion,
+      memberUserId: creditEntries.memberUserId,
+      memberName: users.name,
+      projectId: projects.id,
+      projectName: projects.fileName,
+      channelName: channels.name,
+      standardName: standards.name,
+    })
+    .from(creditEntries)
+    .leftJoin(users, eq(users.id, creditEntries.memberUserId))
+    .leftJoin(agentRuns, eq(agentRuns.id, creditEntries.agentRunId))
+    .leftJoin(projects, eq(projects.id, agentRuns.projectId))
+    .leftJoin(channels, eq(channels.id, projects.channelId))
+    .leftJoin(standardAnalyses, eq(standardAnalyses.id, creditEntries.standardAnalysisId))
+    .leftJoin(standards, eq(standards.id, standardAnalyses.standardId))
+    .where(
+      and(
+        eq(creditEntries.organizationId, organizationId),
+        eq(creditEntries.wallet, 'organization'),
+        eq(creditEntries.kind, 'spend'),
+        gte(creditEntries.createdAt, range.from),
+        lt(creditEntries.createdAt, range.to),
+        memberUserId ? eq(creditEntries.memberUserId, memberUserId) : undefined,
+      ),
+    )
+    .orderBy(creditEntries.seq);
+  return rows.map((r) => ({ ...r, amountMc: -r.amountMc }));
+}
+
+/** What one project's runs spent, by kind of work. */
+export async function findProjectSpends(tx: DbOrTx, organizationId: string, projectId: string): Promise<Array<{ priceKey: string | null; amountMc: number; count: number }>> {
+  const rows = await tx
+    .select({ priceKey: creditEntries.priceKey, total: sql<string>`coalesce(-sum(${creditEntries.amountMc}), 0)`, count: sql<number>`count(*)::int` })
+    .from(creditEntries)
+    .innerJoin(agentRuns, eq(agentRuns.id, creditEntries.agentRunId))
+    .where(and(eq(creditEntries.organizationId, organizationId), eq(creditEntries.wallet, 'organization'), eq(creditEntries.kind, 'spend'), eq(agentRuns.projectId, projectId)))
+    .groupBy(creditEntries.priceKey);
+  return rows.map((r) => ({ priceKey: r.priceKey, amountMc: Number(r.total), count: r.count }));
+}
+
+/** Credits earned in [from, to) by kind of work, in every organisation. */
+export async function findRevenue(tx: DbOrTx, range: { from: Date; to: Date }): Promise<Array<{ organizationId: string; priceKey: string | null; amountMc: number; count: number }>> {
+  const rows = await tx
+    .select({ organizationId: creditEntries.organizationId, priceKey: creditEntries.priceKey, total: sql<string>`coalesce(-sum(${creditEntries.amountMc}), 0)`, count: sql<number>`count(*)::int` })
+    .from(creditEntries)
+    .where(and(eq(creditEntries.wallet, 'organization'), eq(creditEntries.kind, 'spend'), gte(creditEntries.createdAt, range.from), lt(creditEntries.createdAt, range.to)))
+    .groupBy(creditEntries.organizationId, creditEntries.priceKey);
+  return rows.map((r) => ({ ...r, amountMc: Number(r.total) }));
+}
+
+/** What the models cost in [from, to), by organisation and agent, and how many runs had no model price. */
+export async function findModelCosts(tx: DbOrTx, range: { from: Date; to: Date }): Promise<Array<{ organizationId: string; agentId: string; costMicroUsd: number; unpriced: number }>> {
+  const rows = await tx
+    .select({
+      organizationId: projects.organizationId,
+      agentId: agentRuns.agentId,
+      cost: sql<string>`coalesce(sum(${agentRuns.costMicroUsd}), 0)`,
+      unpriced: sql<number>`count(*) FILTER (WHERE ${agentRuns.costMicroUsd} IS NULL)::int`,
+    })
+    .from(agentRuns)
+    .innerJoin(projects, eq(projects.id, agentRuns.projectId))
+    .where(and(isNotNull(agentRuns.model), gte(agentRuns.startedAt, range.from), lt(agentRuns.startedAt, range.to)))
+    .groupBy(projects.organizationId, agentRuns.agentId);
+  return rows.map((r) => ({ organizationId: r.organizationId, agentId: r.agentId, costMicroUsd: Number(r.cost), unpriced: r.unpriced }));
+}
+
+/** Runs whose recorded credits differ from what the ledger spent on them. */
+export async function findRunCreditMismatches(tx: DbOrTx, organizationId: string): Promise<string[]> {
+  const spent = tx
+    .select({ runId: sql<string>`${creditEntries.agentRunId}`.as('run_id'), total: sql<string>`-sum(${creditEntries.amountMc})`.as('total') })
+    .from(creditEntries)
+    .where(and(eq(creditEntries.organizationId, organizationId), eq(creditEntries.wallet, 'organization'), eq(creditEntries.kind, 'spend'), isNotNull(creditEntries.agentRunId)))
+    .groupBy(creditEntries.agentRunId)
+    .as('spent');
+  const rows = await tx
+    .select({ id: agentRuns.id })
+    .from(agentRuns)
+    .innerJoin(projects, eq(projects.id, agentRuns.projectId))
+    .leftJoin(spent, eq(spent.runId, agentRuns.id))
+    .where(and(eq(projects.organizationId, organizationId), sql`coalesce(${agentRuns.creditMc}, 0) <> coalesce(${spent.total}, 0)`));
+  return rows.map((r) => r.id);
+}
+
+/** Holds still open for work that is no longer running: credits stuck until a restart. */
+export async function findStuckHolds(tx: DbOrTx, organizationId: string): Promise<CreditEntryRow[]> {
+  const open = (await findOpenHolds(tx)).filter((h) => h.organizationId === organizationId);
+  const runIds = open.flatMap((h) => (h.agentRunId ? [h.agentRunId] : []));
+  if (runIds.length === 0) return open.filter((h) => !h.agentRunId);
+  const running = new Set((await tx.select({ id: agentRuns.id }).from(agentRuns).where(and(inArray(agentRuns.id, runIds), eq(agentRuns.status, 'running')))).map((r) => r.id));
+  return open.filter((h) => !h.agentRunId || !running.has(h.agentRunId));
 }

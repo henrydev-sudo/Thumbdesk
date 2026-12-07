@@ -9,6 +9,7 @@ import { feedRoutes } from './modules/feed/feed.routes.js';
 import { agentsRoutes } from './modules/agents/agents.routes.js';
 import { adminRoutes } from './modules/admin/admin.routes.js';
 import { creditsRoutes } from './modules/credits/credits.routes.js';
+import { usageRoutes } from './modules/usage/usage.routes.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
 import { designRoutes } from './modules/design/design.routes.js';
 import { evaluationsRoutes } from './modules/evaluations/evaluations.routes.js';
@@ -54,6 +55,7 @@ export async function buildApp(options: { logger?: boolean } = {}): Promise<Fast
       await api.register(teamRoutes);
       await api.register(adminRoutes);
       await api.register(creditsRoutes);
+      await api.register(usageRoutes);
       await api.register(projectsRoutes);
       await api.register(resourcesRoutes);
       await api.register(filesRoutes);

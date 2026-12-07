@@ -8,6 +8,10 @@ Quyết định của Henry:
 - Băm mật khẩu: thêm thư viện `@node-rs/argon2` (Argon2id, đúng chuẩn DIGINOVATE cấp 1).
 - **1 credit = 1 USD.**
 
+**Tiến độ (07/12/2026): đã làm đủ 5 giai đoạn của mục 7** trên nhánh của PR #1. Còn để sau:
+khoá API riêng của tổ chức (câu 4 mục 8, chưa làm ở v1), đặt lại mật khẩu qua email (câu 5),
+tự làm mới hạn mức nhân viên mỗi tháng, chi phí fal.ai và token của phân tích chủ đề (chưa đo được).
+
 Hệ quả của 1 credit = 1 USD:
 
 - Giá từng việc là số lẻ, ví dụ Critic 0,02 credit.

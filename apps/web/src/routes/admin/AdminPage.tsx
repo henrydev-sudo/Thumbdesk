@@ -10,6 +10,9 @@ import { Input, Label } from '@/components/ui/field';
 import { StatusDot } from '@/components/ui/status';
 import { errorMessage } from '@/lib/api';
 import { formatDate, formatDateTime } from '@/lib/format';
+import { CreditsControl } from './credits-control';
+import { PricesCard } from './prices-card';
+import { RevenueCard } from './revenue-card';
 import { useCreateOrganization, useOrganizations, useResetOwnerPassword, useSetOrganizationStatus } from './use-organizations';
 
 function OrganizationRow({ org, onIssued }: { org: OrganizationSummary; onIssued: (issued: TemporaryPassword, title: string) => void }) {
@@ -36,6 +39,9 @@ function OrganizationRow({ org, onIssued }: { org: OrganizationSummary; onIssued
         )}
       </td>
       <td className="num py-2 pr-3 text-sm">{org.memberCount}</td>
+      <td className="py-2 pr-3">
+        <CreditsControl org={org} />
+      </td>
       <td className="whitespace-nowrap py-2 pr-3">
         <StatusDot tone={isActive ? 'success' : 'danger'} label={isActive ? 'Active' : 'Suspended'} />
       </td>
@@ -122,7 +128,7 @@ function NewOrganizationForm({ onIssued }: { onIssued: (issued: TemporaryPasswor
   );
 }
 
-/** The platform admin's page: customer organisations, their owners, suspending and reopening. */
+/** The platform admin's page: customer organisations, their owners and credits, prices, and cost against revenue. */
 export function AdminPage() {
   const organizations = useOrganizations();
   const [issued, setIssued] = useState<{ password: TemporaryPassword; title: string } | null>(null);
@@ -156,6 +162,7 @@ export function AdminPage() {
                 <th className="whitespace-nowrap pb-1 pr-3 font-normal">Organisation</th>
                 <th className="whitespace-nowrap pb-1 pr-3 font-normal">Owner</th>
                 <th className="whitespace-nowrap pb-1 pr-3 font-normal">People</th>
+                <th className="whitespace-nowrap pb-1 pr-3 font-normal">Credits</th>
                 <th className="whitespace-nowrap pb-1 pr-3 font-normal">Status</th>
                 <th className="whitespace-nowrap pb-1 pr-3 font-normal">Last sign-in</th>
                 <th className="pb-1 font-normal">
@@ -171,6 +178,8 @@ export function AdminPage() {
           </table>
         )}
       </Card>
+      <RevenueCard />
+      <PricesCard />
     </SimplePage>
   );
 }

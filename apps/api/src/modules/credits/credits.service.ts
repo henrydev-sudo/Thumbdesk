@@ -21,7 +21,10 @@ import { currentContext, currentOrganizationId, requireRole } from '../../lib/re
 import { CODE_AGENT_IDS, resolveAgent } from '../agents/registry.js';
 import type { RunUsage } from '../agents/usage-meter.js';
 import {
+  balanceAfterLastTopUp,
   findCreditUser,
+  findRunCreditMismatches,
+  findStuckHolds,
   findEntries,
   findHolds,
   findLastEntry,
@@ -317,16 +320,25 @@ export async function recordRunCost(tx: DbOrTx, runId: string, usage: RunUsage |
   if (Object.keys(changes).length > 0) await setRunCost(tx, runId, changes);
 }
 
+/** Under 10% of the balance after the last top-up; a wallet never topped up is low when empty. */
+async function isWalletLow(organizationId: string, memberUserId: string | null, balanceMc: number): Promise<boolean> {
+  const reference = await balanceAfterLastTopUp(db, organizationId, memberUserId);
+  return reference === null || reference <= 0 ? balanceMc <= 0 : balanceMc < reference / 10;
+}
+
 /** What the signed-in person may spend now, and the prices the buttons show. */
 export async function creditSummary(): Promise<CreditSummary> {
   const prices = await currentPrices();
   const freeKeys = PRICE_KEYS.filter((k) => !isChargeable(k));
-  if (!isBillingOn()) return { isBillingOn: false, organizationBalanceMc: 0, allowanceMc: null, spendableMc: 0, prices: prices.prices, priceVersion: prices.version, freeKeys: [...PRICE_KEYS] };
+  if (!isBillingOn()) {
+    return { isBillingOn: false, organizationBalanceMc: 0, allowanceMc: null, spendableMc: 0, prices: prices.prices, priceVersion: prices.version, freeKeys: [...PRICE_KEYS], isLow: false };
+  }
   const context = currentContext();
   const organizationId = currentOrganizationId();
   const organizationBalanceMc = await walletBalance(db, organizationId, null);
   const user = context ? await findCreditUser(db, context.userId) : undefined;
   const allowanceMc = user?.hasCreditLimit ? await walletBalance(db, organizationId, user.id) : null;
+  const isLow = (await isWalletLow(organizationId, null, organizationBalanceMc)) || (allowanceMc !== null && user ? await isWalletLow(organizationId, user.id, allowanceMc) : false);
   return {
     isBillingOn: true,
     organizationBalanceMc,
@@ -335,7 +347,23 @@ export async function creditSummary(): Promise<CreditSummary> {
     prices: prices.prices,
     priceVersion: prices.version,
     freeKeys,
+    isLow,
   };
+}
+
+/**
+ * Checks one organisation's ledger: the hash chain, each run's credits against the ledger, and
+ * holds left open for work that has ended. Returns the problems found, in words.
+ */
+export async function reconcileLedger(organizationId: string, dbx: DbOrTx = db): Promise<string[]> {
+  const problems: string[] = [];
+  const chain = await verifyLedger(organizationId, dbx);
+  if (chain.brokenAt) problems.push(`Chuỗi mã băm hỏng từ dòng ${chain.brokenAt}.`);
+  const mismatched = await findRunCreditMismatches(dbx, organizationId);
+  if (mismatched.length > 0) problems.push(`${mismatched.length} lần chạy có số credit khác sổ: ${mismatched.slice(0, 5).join(', ')}.`);
+  const stuck = await findStuckHolds(dbx, organizationId);
+  if (stuck.length > 0) problems.push(`${stuck.length} khoản giữ chỗ chưa trả cho việc đã xong.`);
+  return problems;
 }
 
 /** The organisation's wallet, for the platform admin. */

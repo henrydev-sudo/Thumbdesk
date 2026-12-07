@@ -1,4 +1,4 @@
-import type { TeamMember, TemporaryPassword } from '@thumbdesk/shared';
+import type { SetAllowanceRequest, TeamMember, TemporaryPassword } from '@thumbdesk/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 
@@ -29,5 +29,16 @@ export function useResetMemberPassword() {
   return useMutation({
     mutationFn: (input: { id: string; resetTotp: boolean }) => api.post<TemporaryPassword>(`/team/members/${input.id}/reset-password`, { resetTotp: input.resetTotp }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: teamKey }),
+  });
+}
+
+export function useSetAllowance() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { id: string; limit: SetAllowanceRequest }) => api.put<TeamMember>(`/team/members/${input.id}/allowance`, input.limit),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: teamKey });
+      void queryClient.invalidateQueries({ queryKey: ['credits'] });
+    },
   });
 }

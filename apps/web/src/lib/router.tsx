@@ -12,6 +12,7 @@ export type Route =
   | { name: 'agents'; agentId: ActiveAgentId | null }
   | { name: 'account' }
   | { name: 'team' }
+  | { name: 'usage' }
   | { name: 'admin' }
   | { name: 'not-found' };
 
@@ -28,6 +29,7 @@ export function parseRoute(path: string): Route {
   if (path === '/' || path === '') return { name: 'home' };
   if (/^\/account\/?$/.test(path)) return { name: 'account' };
   if (/^\/team\/?$/.test(path)) return { name: 'team' };
+  if (/^\/usage\/?$/.test(path)) return { name: 'usage' };
   if (/^\/admin\/?$/.test(path)) return { name: 'admin' };
   const standards = /^\/standards(?:\/([0-9a-f-]{36}))?\/?$/.exec(path);
   if (standards) return { name: 'standards', standardId: standards[1] ?? null };
@@ -82,6 +84,11 @@ export function teamPath(from?: string | null): string {
 }
 
 export const ADMIN_PATH = '/admin';
+
+/** What the person (or, for the owner, the organisation) spent in credits; `from` is the project to go back to. */
+export function usagePath(from?: string | null): string {
+  return `/usage${from ? `?from=${from}` : ''}`;
+}
 
 export function useSearchParam(name: string): string | null {
   const search = useSyncExternalStore(subscribe, () => window.location.search);

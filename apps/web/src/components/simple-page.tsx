@@ -1,6 +1,7 @@
 import { ArrowLeft } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Logo } from '@/components/app-bar';
+import { CreditChip } from '@/components/credit-chip';
 import { UserMenu } from '@/components/user-menu';
 import { Link } from '@/lib/router';
 
@@ -16,7 +17,8 @@ export function SimplePage({ back, title, subtitle, children }: { back?: { href:
             {back.label}
           </Link>
         )}
-        <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-2">
+          <CreditChip projectId={null} />
           <UserMenu projectId={null} fallbackName="" fallbackInitials="" />
         </div>
       </header>

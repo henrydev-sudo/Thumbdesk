@@ -39,6 +39,7 @@ const ExportPage = lazy(() => loadScreen(() => import('@/routes/export/ExportPag
 const AgentsPage = lazy(() => loadScreen(() => import('@/routes/agents/AgentsPage')).then((m) => ({ default: m.AgentsPage })));
 const AccountPage = lazy(() => loadScreen(() => import('@/routes/account/AccountPage')).then((m) => ({ default: m.AccountPage })));
 const TeamPage = lazy(() => loadScreen(() => import('@/routes/team/TeamPage')).then((m) => ({ default: m.TeamPage })));
+const UsagePage = lazy(() => loadScreen(() => import('@/routes/usage/UsagePage')).then((m) => ({ default: m.UsagePage })));
 const AdminPage = lazy(() => loadScreen(() => import('@/routes/admin/AdminPage')).then((m) => ({ default: m.AdminPage })));
 const StandardsPage = lazy(() => loadScreen(() => import('@/routes/standards/StandardsPage')).then((m) => ({ default: m.StandardsPage })));
 
@@ -184,6 +185,14 @@ function Screens() {
     return (
       <Suspense fallback={<ScreenSkeleton />}>
         <TeamPage />
+      </Suspense>
+    );
+  }
+  if (route.name === 'usage') {
+    if (!isAccounts || !account) return <NoAccess />;
+    return (
+      <Suspense fallback={<ScreenSkeleton />}>
+        <UsagePage />
       </Suspense>
     );
   }

@@ -15,6 +15,7 @@ import { Card } from '@/components/ui/card';
 import { Banner, Skeleton } from '@/components/ui/feedback';
 import { StatusDot } from '@/components/ui/status';
 import { cn } from '@/lib/cn';
+import { CreditLine } from './credit-line';
 import { ExportHistory } from './export-history';
 import { FileList, type FileRow } from './file-list';
 import { InsidePsd } from './inside-psd';
@@ -225,6 +226,7 @@ export function ExportPage({ bundle }: { bundle: ProjectBundle }) {
                   '—'
                 )}
               </dd>
+              <CreditLine projectId={projectId} />
               <dt className="text-text-2">Owner</dt>
               <dd>{OWNER_NAME}</dd>
               <dt className="text-text-2">Designer</dt>

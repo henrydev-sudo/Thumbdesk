@@ -97,6 +97,7 @@ export function LayersPanel({
   isReadOnly,
   openEffectId,
   onOpenEffect,
+  extraMenuItems,
 }: {
   document: DesignDocument;
   names: ProvenanceContext;
@@ -116,6 +117,8 @@ export function LayersPanel({
   openEffectId: string | null;
   /** Selects the layer alone and opens one of its effects in Properties. */
   onOpenEffect: (layerId: string, effectId: string) => void;
+  /** More actions for one layer's menu, e.g. the AI photo edits of a photo. */
+  extraMenuItems?: (layer: Layer) => LayerMenuItem[];
 }) {
   const count = doc.layers.length;
   const [menu, setMenu] = useState<{ layerId: string; at: { x: number; y: number } } | null>(null);
@@ -217,6 +220,7 @@ export function LayersPanel({
             },
           ]
         : []),
+      ...(!many && extraMenuItems ? extraMenuItems(layer) : []),
       { kind: 'separator' },
       { kind: 'item', label: many ? `Delete ${deletable.length} layers` : 'Delete', icon: <Trash2 className="h-3.5 w-3.5" />, shortcut: 'Del', isDanger: true, isDisabled: isReadOnly || deletable.length === 0, onSelect: () => onDelete(deletable) },
     ];

@@ -240,6 +240,20 @@ qua Zod. Tiền tố `/api`.
 
 Coach agent chạy qua `POST /projects/:id/agent-runs` với `{ agentId: 'coach' }`.
 
+Sửa ảnh bằng AI (docs/02 §6, Image agent) chạy qua `POST /projects/:id/agent-runs` với
+`{ agentId: 'image', optionId, input: { edit } }`. `edit` là
+`{ kind: 'expand' | 'remove' | 'sharpen' | 'expression' | 'relight', layerId, area?, expression?, request? }`:
+`area` là đường Lasso hoặc Pen (x, y nối tiếp, đơn vị canvas, 6 đến 4000 số), bắt buộc với
+`remove`; `expression` là một trong `surprised`, `happy`, `angry`, `scared`, `sad`,
+`confident`, `request` là chữ tự gõ (tối đa 200 ký tự), `expression` cần ít nhất một trong
+hai. Không có khoá fal.ai khi Image agent chạy thật, layer không phải ảnh, bị khoá, bị ẩn, hoặc sửa mặt trên ảnh không
+do người dùng tải lên thì trả 400 trước khi tạo lần chạy và giữ credit. Giá: `photo_edit`
+(expand, remove, sharpen) và `face_edit` (expression, relight). `GET /projects/:id/agent-state`
+có thêm `photoEdits: { isAvailable, isSimulated, reason }` để giao diện bật hoặc tắt nút.
+Kết quả lần chạy (`output`): `{ edit, layerId, fileId, isSimulated, prompt }`. `AgentRun` có
+thêm `photoEdit` (việc sửa của lần chạy, hoặc null) để "Try again" chạy lại đúng việc đó.
+Sửa mặt chỉ nhận layer từ ảnh ở ô `character`.
+
 **Thiết kế**
 
 | Phương thức | Đường dẫn | Việc |

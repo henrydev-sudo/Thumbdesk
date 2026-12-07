@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { CANVAS_HEIGHT, CANVAS_WIDTH, CRITERION_LABEL_MAX, CUTOUT_METHODS, DEFAULT_YOUTUBE_OPTIONS, EXPORT_FILE_IDS, FIX_AGENT_IDS, LAYER_KINDS, LESSON_AGENT_IDS, OPTION_LABELS, RUBRIC_TOTAL, TEAMS, TEMPLATE_STARTER_KEYS, TEXT_FONTS, YOUTUBE_IMAGE_FORMATS, YOUTUBE_IMAGE_SIZES, YOUTUBE_SIZE_TARGETS , criteriaProblem } from '../constants.js';
 import { activeAgentIdSchema, agentIdSchema, designDocumentSchema, documentPatchSchema } from './design-document.js';
 import { copySourceSchema } from './reuse.js';
+import { photoEditSchema } from '../lib/photo-edits.js';
 
 const id = z.string().min(1);
 const isoDate = z.string();
@@ -478,6 +479,8 @@ export const agentRunSchema = z.object({
   errorMessage: z.string().nullable(),
   /** The idea reference the run read or scored, when it was about one. */
   ideaReferenceId: z.string().nullable(),
+  /** The AI photo edit an Image agent run made or tried, so "Try again" can run the same edit. */
+  photoEdit: photoEditSchema.nullable().optional(),
   startedAt: isoDate.nullable(),
   finishedAt: isoDate.nullable(),
 });
@@ -774,6 +777,12 @@ export const agentStateSchema = z.object({
   /** Latest run per agent. */
   latest: z.array(agentRunSchema),
   activeTeamRun: teamRunSchema.nullable(),
+  /**
+   * Whether AI photo edits (Expand, Remove, Sharpen, face edits) can run now. isSimulated: the
+   * Image agent is simulated and the edits give labelled stand-ins. reason: why the buttons are
+   * off (no fal.ai key), one line in Vietnamese.
+   */
+  photoEdits: z.object({ isAvailable: z.boolean(), isSimulated: z.boolean(), reason: z.string().nullable() }).optional(),
 });
 export type AgentState = z.infer<typeof agentStateSchema>;
 

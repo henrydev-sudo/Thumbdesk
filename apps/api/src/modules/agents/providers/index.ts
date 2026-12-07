@@ -6,8 +6,8 @@ import { createBridgeProvider } from '../../ai-gateway/ai-gateway.service.js';
 import { canWorkerAnswer } from '../../ai-gateway/ai-gateway.worker.js';
 import { createClaudeProvider } from './claude.js';
 import { createClaudeSvgGenerator } from './claude-svg.js';
-import { createFalGenerator, createFalProvider } from './fal.js';
-import type { ImageGenerator, ImageProvider } from './image-provider.js';
+import { createFalGenerator, createFalPhotoEditor, createFalProvider, type PhotoEditModels } from './fal.js';
+import type { ImageGenerator, ImageProvider, PhotoEditor } from './image-provider.js';
 import { createLocalCutoutProvider, findLocalCutout } from './local-cutout.js';
 import type { TextProvider } from './text-provider.js';
 import { runScope } from '../run-scope.js';
@@ -21,10 +21,10 @@ let imageGenerator: ImageGenerator | undefined;
  * Providers on an organisation's own key (docs/09 section 8, question 4), by a hash of the key:
  * a changed key makes a new client, and the key itself is not a map key that could be logged.
  */
-const ownKeyProviders = new Map<string, TextProvider | ImageProvider | ImageGenerator>();
+const ownKeyProviders = new Map<string, TextProvider | ImageProvider | ImageGenerator | PhotoEditor>();
 let ownClaudeClient = (apiKey: string): Anthropic => new Anthropic({ apiKey });
 
-function ownKeyed<T extends TextProvider | ImageProvider | ImageGenerator>(kind: string, key: string, make: () => T): T {
+function ownKeyed<T extends TextProvider | ImageProvider | ImageGenerator | PhotoEditor>(kind: string, key: string, make: () => T): T {
   const id = `${kind}:${createHash('sha256').update(key).digest('hex')}`;
   const found = ownKeyProviders.get(id);
   if (found) return found as T;
@@ -95,16 +95,47 @@ export function getImageGenerator(): ImageGenerator {
   return imageGenerator;
 }
 
+let photoEditor: PhotoEditor | undefined;
+let ownPhotoEditor = (credentials: string): PhotoEditor => createFalPhotoEditor({ credentials, models: photoEditModels(), isOwnKey: true });
+
+function photoEditModels(): PhotoEditModels {
+  return { expand: env.FAL_EXPAND_MODEL, erase: env.FAL_ERASE_MODEL, upscale: env.FAL_UPSCALE_MODEL, face: env.FAL_FACE_MODEL, relight: env.FAL_RELIGHT_MODEL };
+}
+
+/**
+ * The models behind the AI photo edits: fal.ai with the organisation's own fal.ai key, else the
+ * server's FAL_KEY. Null when neither exists: the edits are then refused (docs/02 §6).
+ */
+export function getPhotoEditor(): PhotoEditor | null {
+  const ownKey = ownAiKey('fal');
+  if (ownKey) return ownKeyed('fal-edit', ownKey, () => ownPhotoEditor(ownKey));
+  if (!env.FAL_KEY) return null;
+  if (!photoEditor) photoEditor = createFalPhotoEditor({ credentials: env.FAL_KEY, models: photoEditModels() });
+  return photoEditor;
+}
+
 /** Tests swap in stub providers; never used by app code. */
-export function setProvidersForTests(providers: { text?: TextProvider; image?: ImageProvider; generator?: ImageGenerator; ownClaudeClient?: (apiKey: string) => Anthropic }): void {
+export function setProvidersForTests(providers: {
+  text?: TextProvider;
+  image?: ImageProvider;
+  generator?: ImageGenerator;
+  ownClaudeClient?: (apiKey: string) => Anthropic;
+  photoEditor?: PhotoEditor;
+  ownPhotoEditor?: (apiKey: string) => PhotoEditor;
+}): void {
   if (providers.ownClaudeClient) {
     ownClaudeClient = providers.ownClaudeClient;
     ownKeyProviders.clear();
   }
+  if (providers.ownPhotoEditor) {
+    ownPhotoEditor = providers.ownPhotoEditor;
+    ownKeyProviders.clear();
+  }
+  if (providers.photoEditor) photoEditor = providers.photoEditor;
   if (providers.text) textProvider = providers.text;
   if (providers.image) imageProvider = providers.image;
   if (providers.generator) imageGenerator = providers.generator;
 }
 
-export type { ImageGenerator, ImageProvider } from './image-provider.js';
+export type { ImageGenerator, ImageProvider, PhotoEditor } from './image-provider.js';
 export type { ProviderImage, TextProvider, TextRequest } from './text-provider.js';

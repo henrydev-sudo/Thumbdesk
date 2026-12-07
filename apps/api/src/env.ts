@@ -117,6 +117,17 @@ const envSchema = z.object({
   FAL_CUTOUT_MODEL: z.string().min(1).default('fal-ai/birefnet/v2'),
   /** fal.ai model the Image agent draws with. It must take prompt and image_size like FLUX. */
   FAL_IMAGE_MODEL: z.string().min(1).default('fal-ai/flux/dev'),
+  /**
+   * fal.ai models of the AI photo edits (docs/02 §6, Image agent). Expand takes image_url,
+   * canvas_size, original_image_size and original_image_location; remove takes image_url and
+   * mask_url; sharpen takes image_url and upscale_factor; the face edits take image_url and an
+   * instruction in prompt.
+   */
+  FAL_EXPAND_MODEL: z.string().min(1).regex(/^[\w.:/-]+$/).default('fal-ai/bria/expand'),
+  FAL_ERASE_MODEL: z.string().min(1).regex(/^[\w.:/-]+$/).default('fal-ai/bria/eraser'),
+  FAL_UPSCALE_MODEL: z.string().min(1).regex(/^[\w.:/-]+$/).default('fal-ai/clarity-upscaler'),
+  FAL_FACE_MODEL: z.string().min(1).regex(/^[\w.:/-]+$/).default('fal-ai/flux-pro/kontext'),
+  FAL_RELIGHT_MODEL: z.string().min(1).regex(/^[\w.:/-]+$/).default('fal-ai/flux-pro/kontext'),
   /** Set by the Mac service (scripts/mac/thumbdesk.sh): the installed commit and when it was built. */
   APP_VERSION: z.string().min(1).default('dev'),
   APP_BUILT_AT: optionalText,

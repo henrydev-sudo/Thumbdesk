@@ -1,4 +1,4 @@
-import { applyPatch, CANVAS_HEIGHT, CANVAS_WIDTH, clampRegion, groupPatch, isPixelLayer, leaveGroupPatch, penLine, selectionFor, stepPatch, ungroupPatch, wholeGroupOf, withEmptyGroupsRemoved, provenanceLabel, simplifyPoints, uuidv7, type PenAnchor, type DesignDocument, type DocumentPatch, type Layer, type PatchOp, type LayerChanges, type ProjectBundle, type Region, type SourceImage, type Transform } from '@thumbdesk/shared';
+import { applyPatch, CANVAS_HEIGHT, CANVAS_WIDTH, clampRegion, groupPatch, isPhotoEditLayer, isPixelLayer, leaveGroupPatch, penLine, selectionFor, stepPatch, ungroupPatch, wholeGroupOf, withEmptyGroupsRemoved, provenanceLabel, simplifyPoints, uuidv7, type PenAnchor, type DesignDocument, type DocumentPatch, type Layer, type PatchOp, type LayerChanges, type ProjectBundle, type Region, type SourceImage, type Transform } from '@thumbdesk/shared';
 import { ArrowRight, Clock, History, Minus, Plus, Redo2, Trash2, Type, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { navigate, screenPath } from '@/lib/router';
@@ -17,6 +17,7 @@ import { brushStroke, cloneStroke, eraserStroke, lassoOutline, outlineCut, outli
 import { HistoryPanel } from './history-panel';
 import { useSidePanels } from './use-side-panels';
 import { AiTeamRail } from './ai-team-rail';
+import { AiEditActions, photoEditMenuItems, RemoveWithAiButton, usePhotoEdits } from './ai-edit-actions';
 import { LayerName } from './layer-name';
 import { LayersPanel } from './layers-panel';
 import { buildPhotoLayer, buildPhotoLayerAt, buildTextLayer } from './new-layers';
@@ -198,6 +199,32 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
   useEffect(() => {
     if (pendingRunId) showAiTeam(true);
   }, [pendingRunId, showAiTeam]);
+  /** AI photo edits (docs/12 #1, #11); their progress and proposal show in the AI team panel. */
+  const photoEdits = usePhotoEdits({ projectId, optionId, state: agentState.data, isBusy: agentState.isWorking, hasPending: Boolean(pending), hasUnsavedEdits: editor.pendingCount > 0, onStarted: () => showAiTeam(true) });
+  /** The photo layer whose "Edit face" form is open in Properties. */
+  const [faceFormLayerId, setFaceFormLayerId] = useState<string | null>(null);
+  /**
+   * The new layer of a photo edit waiting for a decision. Once it is in the saved design (the
+   * user kept it), it becomes the selected layer in place of the photo it hid.
+   */
+  const pendingEditLayerId = useRef<string | null>(null);
+  useEffect(() => {
+    const add = pending?.proposal.patch?.[0];
+    if (add?.op === 'addLayer' && isPhotoEditLayer(add.layer)) pendingEditLayerId.current = add.layer.id;
+  }, [pending]);
+  useEffect(() => {
+    const id = pendingEditLayerId.current;
+    if (pending || !id || !doc) return;
+    if (doc.layers.some((l) => l.id === id)) {
+      setSelectedIds([id]);
+      pendingEditLayerId.current = null;
+    }
+  }, [pending, doc]);
+  /** A photo's own size in pixels, once its picture has loaded. */
+  const pictureSize = (layer: Layer) => {
+    const img = layer.kind === 'image' ? assets?.get(layer.fileId) : undefined;
+    return img ? { width: img.width, height: img.height } : null;
+  };
 
   const edit = useCallback(
     (patch: DocumentPatch, summary: string) => {
@@ -821,6 +848,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
             <Button size="sm" variant="outline" onClick={shapeFromOutline} disabled={!outline} title="Tạo một hình tô màu theo đường viền">
               Make a shape
             </Button>
+            <RemoveWithAiButton layer={selected} outline={outline} edits={photoEdits} onStarted={() => setOutline(null)} />
             {colorField('Shape color')}
             <Button
               size="sm"
@@ -1096,6 +1124,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
                   selectLayer(layerId, false);
                   setOpenEffect({ layerId, effectId });
                 }}
+                extraMenuItems={(layer) => photoEditMenuItems(layer, pictureSize(layer), photoEdits, bundle.sourceImages, setFaceFormLayerId)}
               />
             ) : (
               <Skeleton className="h-32" />
@@ -1123,6 +1152,11 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
                 openEffectId={openEffect?.layerId === selected.id ? openEffect.effectId : null}
                 onOpenEffect={(effectId) => setOpenEffect(effectId ? { layerId: selected.id, effectId } : null)}
               />
+              {selected.kind === 'image' && (
+                <div className="mt-2">
+                  <AiEditActions key={`ai-${selected.id}`} layer={selected} size={pictureSize(selected)} edits={photoEdits} sourceImages={bundle.sourceImages} isFaceFormOpen={faceFormLayerId === selected.id} onFaceForm={(isOpen) => setFaceFormLayerId(isOpen ? selected.id : null)} />
+                </div>
+              )}
               {isDeletable(selected) && (
                 <Button size="sm" variant="ghost" className="mt-2" onClick={deleteSelected} disabled={isReadOnly || selected.isLocked} title="Delete">
                   <Trash2 className="h-3.5 w-3.5" aria-hidden />

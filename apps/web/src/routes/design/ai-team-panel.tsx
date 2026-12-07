@@ -142,6 +142,12 @@ export function AiTeamPanel({
     e.preventDefault();
     send(message);
   };
+  /** A failed run again with the same input: an AI photo edit is re-run as it was asked. */
+  const retry = (target: NonNullable<typeof failed>['retry']) => {
+    if ('team' in target) return runTeam.mutate({ team: 'design', optionId });
+    if (target.photoEdit) return runAgent.mutate({ agentId: 'image', optionId, input: { edit: target.photoEdit } });
+    run(target.agentId as ProposalAgentId);
+  };
   const startError = runAgent.error ?? runTeam.error ?? chat.error;
 
   return (
@@ -199,7 +205,7 @@ export function AiTeamPanel({
               size="sm"
               variant="outline"
               disabled={!canStart}
-              onClick={() => ('team' in failed.retry ? runTeam.mutate({ team: 'design', optionId }) : run(failed.retry.agentId as ProposalAgentId))}
+              onClick={() => retry(failed.retry)}
             >
               Try again
             </Button>

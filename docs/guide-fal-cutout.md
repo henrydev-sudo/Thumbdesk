@@ -64,7 +64,7 @@ Lưu file. Ở cửa sổ Terminal đang chạy ThumbDesk, bấm Ctrl+C để t�
 cài đặt như mọi lần:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/henrydev-sudo/Thumbdesk/claude/compassionate-edison-3jiib4/scripts/setup-mac.sh -o /tmp/thumbdesk-setup.sh && bash /tmp/thumbdesk-setup.sh /Volumes/MacSSD1/Claude_CODE/THUMBDESK
+curl -fsSL https://raw.githubusercontent.com/henrydev-sudo/Thumbdesk/main/scripts/setup-mac.sh -o /tmp/thumbdesk-setup.sh && bash /tmp/thumbdesk-setup.sh /Volumes/MacSSD1/Claude_CODE/THUMBDESK
 ```
 
 Nếu thiếu key mà `cutout` đã có trong `REAL_AGENTS`, ThumbDesk dừng ngay khi khởi động với

@@ -30,7 +30,9 @@ import { SaveAsTemplate } from './save-as-template';
 import { canDuplicate, duplicatePatch, MultiSelectionActions, SelectionActions } from './selection-actions';
 import { buildAreaAdjustment, buildShape, DEFAULT_SHAPE_COLOR, dragArea, SHAPE_VARIANTS, type DragLine, type ShapeVariant } from './shape-presets';
 import { ToolBar } from './tool-bar';
-import { TOOLS, toolById, type ToolId } from './tools';
+import { toolById, type ToolId } from './tools';
+import { isToolShortcut, matchShortcut, toolOfShortcut, type KeyHandlerId } from './design-shortcuts';
+import { KeyboardShortcutsButton, openKeyboardShortcuts } from '@/components/keyboard-shortcuts';
 import { useDesignEditor } from './useDesignEditor';
 import { useProjectEvents, useSelectOption } from '@/data/use-project-actions';
 
@@ -527,111 +529,115 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
   );
   const deleteSelected = useCallback(() => deleteLayers(deletable), [deleteLayers, deletable]);
 
-  // Undo, redo and delete from the keyboard, outside text fields.
+  // Keyboard shortcuts, outside text fields. What each key does is in design-shortcuts.ts, the
+  // same table the "Keyboard shortcuts" list shows (docs/12 #12).
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) return;
-      if (tool === 'pen' && penAnchors.length > 0 && !e.metaKey && !e.ctrlKey) {
-        // While the Pen is placing corners the keys act on the outline, not on the layer.
-        if (e.key === 'Enter') return closePen();
-        if (e.key === 'Backspace' || e.key === 'Delete') {
-          e.preventDefault();
-          return setPenAnchors((now) => now.slice(0, -1));
-        }
-        if (e.key === 'Escape') return setPenAnchors([]);
-      }
-      if ((e.key === 'Delete' || e.key === 'Backspace') && !e.metaKey && !e.ctrlKey) {
-        if (selectedLayers.some(isDeletable)) {
-          e.preventDefault();
-          deleteSelected();
-        }
-        return;
-      }
-      if (e.key === 'Escape') {
+    const ids = () => selectedLayers.map((l) => l.id);
+    const orderMove = (move: 'forward' | 'backward' | 'front' | 'back') => {
+      if (!doc || selectedLayers.length === 0 || isReadOnly) return;
+      const patch = stepPatch(doc, ids(), move);
+      const words = { forward: 'forward', backward: 'backward', front: 'to the front', back: 'to the back' } as const;
+      if (patch) edit(patch, `Moved ${selectedLayers.length === 1 ? selectedLayers[0]?.name : `${selectedLayers.length} layers`} ${words[move]}`);
+    };
+    const nudgeBy = (e: KeyboardEvent, step: number) => {
+      if (selectedLayers.length === 0) return;
+      e.preventDefault();
+      const byKey: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+      const [dx, dy] = byKey[e.key] ?? [0, 0];
+      nudgeSelected(dx, dy);
+    };
+    /** Each shortcut's action; the type makes sure every key in the table has one. */
+    const handlers: Record<KeyHandlerId, (e: KeyboardEvent) => void> = {
+      'pen-close': () => closePen(),
+      'pen-remove-point': (e) => {
+        e.preventDefault();
+        setPenAnchors((now) => now.slice(0, -1));
+      },
+      'pen-clear': () => setPenAnchors([]),
+      delete: (e) => {
+        if (!selectedLayers.some(isDeletable)) return;
+        e.preventDefault();
+        deleteSelected();
+      },
+      escape: () => {
         // The first Escape drops an outline; the next one deselects and goes back to Move.
         if (outline) return setOutline(null);
         setArea(null);
         setSelectedIds([]);
         setTool('move');
-        return;
-      }
-      const step = e.shiftKey ? 10 : 1;
-      const arrows: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
-      const arrow = arrows[e.key];
-      if (arrow && selectedLayers.length > 0 && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        e.preventDefault();
-        nudgeSelected(arrow[0], arrow[1]);
-        return;
-      }
-      const key = e.key.toLowerCase();
-      if (!(e.metaKey || e.ctrlKey)) {
-        if (e.altKey) return;
-        // ] and [ move the selection one place up or down; with Shift ({ and }) all the way.
-        const orderMoves = { ']': 'forward', '[': 'backward', '}': 'front', '{': 'back' } as const;
-        if ((key === '[' || key === ']' || key === '{' || key === '}') && doc && selectedLayers.length > 0 && !isReadOnly) {
-          const move = orderMoves[key];
-          const patch = stepPatch(doc, selectedLayers.map((l) => l.id), move);
-          const words = { forward: 'forward', backward: 'backward', front: 'to the front', back: 'to the back' } as const;
-          if (patch) edit(patch, `Moved ${selectedLayers.length === 1 ? selectedLayers[0]?.name : `${selectedLayers.length} layers`} ${words[move]}`);
-          return;
-        }
-        const byKey = TOOLS.find((t) => t.isReady && t.shortcut === key);
-        if (byKey) setTool(byKey.id);
-        return;
-      }
-      if (key === 'd') {
+      },
+      nudge: (e) => nudgeBy(e, 1),
+      'nudge-10': (e) => nudgeBy(e, 10),
+      forward: () => orderMove('forward'),
+      backward: () => orderMove('backward'),
+      front: () => orderMove('front'),
+      back: () => orderMove('back'),
+      duplicate: (e) => {
         e.preventDefault();
         duplicateSelected();
-        return;
-      }
-      if (e.altKey && key === 'c') {
+      },
+      'copy-style': (e) => {
         e.preventDefault();
         copySelectedStyle();
-        return;
-      }
-      if (e.altKey && key === 'v') {
+      },
+      'paste-style': (e) => {
         e.preventDefault();
         pasteStyleTo(selectedLayers);
-        return;
-      }
-      if (key === 'g' && doc && !isReadOnly && selectedLayers.length > 0) {
+      },
+      clip: (e) => {
+        if (!doc || isReadOnly || selectedLayers.length === 0) return;
         e.preventDefault();
-        const ids = selectedLayers.map((l) => l.id);
+        // Ctrl+Alt+G clips the layer to the one below, or releases it.
         const one = selectedLayers[0];
-        if (e.altKey) {
-          // Ctrl+Alt+G clips the layer to the one below, or releases it.
-          if (selectedLayers.length === 1 && one && isPixelLayer(one) && !one.isLocked) {
-            const on = !('isClipped' in one && one.isClipped);
-            edit([{ op: 'updateLayer', layerId: one.id, changes: { isClipped: on } }], on ? `Clipped ${one.name} to the layer below` : `Released ${one.name} from the layer below`);
-          }
-          return;
+        if (selectedLayers.length === 1 && one && isPixelLayer(one) && !one.isLocked) {
+          const on = !('isClipped' in one && one.isClipped);
+          edit([{ op: 'updateLayer', layerId: one.id, changes: { isClipped: on } }], on ? `Clipped ${one.name} to the layer below` : `Released ${one.name} from the layer below`);
         }
-        if (e.shiftKey) {
-          const whole = wholeGroupOf(doc, ids);
-          const patch = whole ? ungroupPatch(doc, whole) : leaveGroupPatch(doc, ids);
-          if (patch) edit(patch, whole ? `Ungrouped ${doc.groups?.find((g) => g.id === whole)?.name ?? 'the group'}` : `Took ${selectedLayers.length} layers out of their group`);
-          return;
-        }
+      },
+      ungroup: (e) => {
+        if (!doc || isReadOnly || selectedLayers.length === 0) return;
+        e.preventDefault();
+        const whole = wholeGroupOf(doc, ids());
+        const patch = whole ? ungroupPatch(doc, whole) : leaveGroupPatch(doc, ids());
+        if (patch) edit(patch, whole ? `Ungrouped ${doc.groups?.find((g) => g.id === whole)?.name ?? 'the group'}` : `Took ${selectedLayers.length} layers out of their group`);
+      },
+      group: (e) => {
+        if (!doc || isReadOnly || selectedLayers.length === 0) return;
+        e.preventDefault();
         groupSelected();
-        return;
-      }
-      if (key === 'a' && doc) {
+      },
+      'select-all': (e) => {
+        if (!doc) return;
         e.preventDefault();
         setSelectedIds(doc.layers.filter(isMovable).map((l) => l.id));
-        return;
-      }
-      if (key === 'z' && !e.shiftKey && editor.canUndo && !isReadOnly) {
+      },
+      undo: (e) => {
+        if (!editor.canUndo || isReadOnly) return;
         e.preventDefault();
         editor.undo();
-      } else if (((key === 'z' && e.shiftKey) || key === 'y') && editor.canRedo && !isReadOnly) {
+      },
+      redo: (e) => {
+        if (!editor.canRedo || isReadOnly) return;
         e.preventDefault();
         editor.redo();
-      }
+      },
+      help: (e) => {
+        e.preventDefault();
+        openKeyboardShortcuts();
+      },
+    };
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return;
+      const action = matchShortcut(e, { isPenPlacing: tool === 'pen' && penAnchors.length > 0 });
+      if (!action) return;
+      const toolId = toolOfShortcut(action);
+      if (toolId) return setTool(toolId);
+      if (!isToolShortcut(action)) handlers[action](e);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [editor, isReadOnly, selected, selectedLayers, deleteSelected, duplicateSelected, nudgeSelected, doc, edit, tool, penAnchors, outline, closePen, copySelectedStyle, pasteStyleTo, groupSelected]);
+  }, [editor, isReadOnly, selectedLayers, deleteSelected, duplicateSelected, nudgeSelected, doc, edit, tool, penAnchors, outline, closePen, copySelectedStyle, pasteStyleTo, groupSelected]);
 
   const viewerNames = useMemo(() => ({ ...names, viewerUserId: bundle.me.id }), [names, bundle.me.id]);
   const current = toolById(tool);
@@ -848,6 +854,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
         >
           <History className="h-3.5 w-3.5" aria-hidden />
         </Button>
+        <KeyboardShortcutsButton />
         <span className="num text-xs text-text-3">1280 × 720</span>
         <span className="h-5 w-px bg-border" aria-hidden />
         {editor.mergingLayerIds.length > 0 ? (

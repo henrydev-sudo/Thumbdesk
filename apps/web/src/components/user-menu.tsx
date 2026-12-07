@@ -1,5 +1,6 @@
 import { ROLE_LABELS } from '@thumbdesk/shared';
-import { Coins, LogOut, ShieldCheck, UserRound, Users } from 'lucide-react';
+import { Coins, Keyboard, LogOut, ShieldCheck, UserRound, Users } from 'lucide-react';
+import { openKeyboardShortcuts } from './keyboard-shortcuts';
 import { useEffect, useRef, useState } from 'react';
 import { accountPath, ADMIN_PATH, Link, teamPath, usagePath } from '@/lib/router';
 import { useAccount, useIsAccountsMode, useSignOut } from '@/data/use-session';
@@ -78,6 +79,18 @@ export function UserMenu({ projectId, fallbackName, fallbackInitials }: { projec
             <UserRound className="h-3.5 w-3.5" aria-hidden />
             Account and security
           </Link>
+          <button
+            type="button"
+            role="menuitem"
+            className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-surface-2"
+            onClick={() => {
+              setIsOpen(false);
+              openKeyboardShortcuts();
+            }}
+          >
+            <Keyboard className="h-3.5 w-3.5" aria-hidden />
+            Keyboard shortcuts
+          </button>
           <button type="button" role="menuitem" className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-surface-2" onClick={() => signOut.mutate()} disabled={signOut.isPending}>
             <LogOut className="h-3.5 w-3.5" aria-hidden />
             Sign out

@@ -28,6 +28,23 @@ layer khoá hoặc id lạ bị bỏ qua; từ khoá không có trong chữ khô
 bỏ; số ngoài khoảng bị kẹp lại; làm mờ nền chỉ thêm khi biết ảnh nào là ảnh nền; chỉ kẹp khi
 ngay dưới là layer ảnh, chữ hoặc hình. Người dùng vẫn giữ hoặc bỏ cả đề xuất.
 
+More like this (12/2026, `docs/12` #10): chạy `idea` với `optionId` và `input: { mode: 'variants' }`.
+Mô hình trả `variants`, mỗi mục có `change` (`words`, `layout` hoặc `colour`), `text`, `fill`,
+`strokeColor` (null khi không đổi) và `why`. Máy chủ giữ tối đa 2 mục, mỗi loại một mục; chữ
+dài quá số từ thì nhờ viết ngắn lại; `layout` là máy chủ lật bố cục trái phải, không hỏi mô
+hình. Trả lời chỉ đổi ít hơn mức cần thì thêm một bản lật bố cục. Mỗi biến thể là một phương án
+mới (nhãn kế tiếp, một dòng `options_created`); layer bị đổi giữ nguồn gốc và ghi thêm
+`editedBy: idea`. Không có đề xuất Keep / Discard, vì phương án đang mở không đổi. Hết nhãn thì
+lần chạy thất bại trước khi hỏi mô hình và hoàn lại credit. Giá: `idea`.
+
+Place with AI (12/2026, `docs/12` #15): chạy `layout` với `input: { focusLayerId }`, id của layer ảnh
+người dùng vừa thêm. Layer phải nằm ở cấp trên cùng, là ảnh và không khoá; không thì lần chạy
+thất bại kèm lý do. Mô hình (`purpose: 'layout.place'`, khung lệnh "layout") được bảo chỉ đặt layer
+này, hệ số cỡ từ 0,25 đến 4. Máy chủ chỉ giữ thao tác trên layer đó: di chuyển, cỡ, mờ dần, kẹp;
+bỏ mọi `moves`, `fades`, `clips` của layer khác, `groups` và `addPhotos`. Agent giả đặt ảnh cao
+khoảng 70% khung, đứng trên mép dưới, phía không có chữ chính. Kết quả là đề xuất thường
+(Keep / Discard). Phía web gọi từ `addPhoto` trong `DesignPage.tsx`, hàm duy nhất thêm layer ảnh mới.
+
 Hai trường trả lời mới (07/12/2026):
 
 - Color agent, mỗi layer chỉnh màu: `curves` gồm `rgb`, `red`, `green`, `blue`, mỗi cái là danh sách
@@ -299,6 +316,16 @@ lần gọi thật với `FAL_KEY` trước khi bán.
 - Khi phương án đã có điểm thật, đúng phiên bản thiết kế, bộ tiêu chí và brief, và đã kiểm tra
   must-have, `critic` trả lại điểm đó mà không gọi mô hình (docs/08 #9, #10). Chấm qua
   `/design-options/:id/evaluations` thì bị từ chối `ALREADY_SCORED`.
+- Điểm nháp (12/2026, `docs/12` #13): `critic` với `input: { mode: 'score', isDraft: true }`
+  (hoặc body `{ isDraft: true }` ở `/design-options/:id/evaluations`). Mô hình nhận ảnh thiết kế
+  rộng 640 px và ảnh cỡ điện thoại, không kèm ảnh tham chiếu hay mốc so sánh, `effort: 'low'`,
+  `purpose: 'critic.draft'`, cùng khung lệnh "Score the design". Yêu cầu mang `isDraft`, nên
+  model nháp của Critic (trang Agents) trả lời khi có. Dòng `evaluations` ghi `is_draft = true`.
+  Điểm nháp không bao giờ được giữ, không mở cổng duyệt, không vào hồ sơ xuất hay YouTube test:
+  các chỗ đó đọc điểm đầy đủ mới nhất. Bản đã có điểm đầy đủ được giữ thì chấm nháp bị từ chối
+  `ALREADY_SCORED`. Giá `critic_draft` (mặc định 0,01 credit, nhãn "Draft score").
+- Sau khi giữ một lần sửa, `critic` chấm lại bằng điểm nháp khi Critic có model nháp, không thì
+  chấm đầy đủ như trước.
 - Khi `research` lỗi trong đội "Create with AI" (mô hình không trả lời), thẻ research báo
   lỗi, điểm ảnh tham chiếu cũ giữ nguyên và đội vẫn làm tiếp các bước sau. Dự án chưa chọn
   chủ đề hoặc chủ đề chưa có ảnh thì research xong ngay và nói rõ lý do.

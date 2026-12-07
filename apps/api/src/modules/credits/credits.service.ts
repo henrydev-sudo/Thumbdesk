@@ -75,6 +75,7 @@ const DEFAULT_OWN_KEY_PERCENT = 20;
 
 function agentOf(key: PriceKey): AgentId {
   if (key === 'standard_analysis') return 'research';
+  if (key === 'critic_draft') return 'critic';
   // AI photo and face edits are work of the Image agent.
   if (key === 'photo_edit' || key === 'face_edit') return 'image';
   return key;

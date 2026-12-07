@@ -90,23 +90,45 @@ function AdjustmentFields({ layer, onEdit, onLive, isReadOnly }: { layer: Adjust
 
 function ShapeFields({ layer, onEdit, isReadOnly }: { layer: ShapeLayer } & Omit<Props, 'layer' | 'onLive' | 'onMerge' | 'isMerging' | 'openEffectId' | 'onOpenEffect'>) {
   const change = (changes: LayerChanges, summary: string) => onEdit([{ op: 'updateLayer', layerId: layer.id, changes }], summary);
+  const size = (
+    <>
+      <NumberField id="shape-width" label="Width" value={Math.round(layer.width)} min={1} max={4000} disabled={isReadOnly} onCommit={(v) => change({ width: v }, `Set ${layer.name} width to ${v}`)} />
+      <NumberField id="shape-height" label="Height" value={Math.round(layer.height)} min={1} max={4000} disabled={isReadOnly} onCommit={(v) => change({ height: v }, `Set ${layer.name} height to ${v}`)} />
+    </>
+  );
+  // An emoji keeps its own colours; its size and the layer effects still apply.
+  if (layer.shape === 'emoji') {
+    return (
+      <div className="space-y-2">
+        <div className="grid grid-cols-2 gap-2">{size}</div>
+        <p className="text-xs text-text-2">Emoji giữ màu gốc của Twemoji. Bạn thêm viền hay bóng ở phần Effects.</p>
+      </div>
+    );
+  }
+  // An icon is drawn with lines: the outline colour and width are its line colour and width.
+  const isIcon = layer.shape === 'icon';
   return (
     <div className="space-y-2">
       <div className="grid grid-cols-2 gap-2">
-        <NumberField id="shape-width" label="Width" value={Math.round(layer.width)} min={1} max={4000} disabled={isReadOnly} onCommit={(v) => change({ width: v }, `Set ${layer.name} width to ${v}`)} />
-        <NumberField id="shape-height" label="Height" value={Math.round(layer.height)} min={1} max={4000} disabled={isReadOnly} onCommit={(v) => change({ height: v }, `Set ${layer.name} height to ${v}`)} />
+        {size}
         <ColorField id="shape-fill" label="Fill" value={layer.fill} disabled={isReadOnly} onCommit={(v) => change({ fill: v, isFilled: true }, `Set ${layer.name} fill to ${v}`)} />
-        <ColorField id="shape-stroke-color" label="Outline" value={layer.strokeColor} disabled={isReadOnly} onCommit={(v) => change({ strokeColor: v, strokeWidth: layer.strokeWidth || 8 }, `Set ${layer.name} outline color to ${v}`)} />
+        <ColorField id="shape-stroke-color" label={isIcon ? 'Line color' : 'Outline'} value={layer.strokeColor} disabled={isReadOnly} onCommit={(v) => change({ strokeColor: v, strokeWidth: layer.strokeWidth || 8 }, `Set ${layer.name} ${isIcon ? 'line' : 'outline'} color to ${v}`)} />
+        {layer.shape === 'curvedArrow' && (
+          <NumberField id="shape-thickness" label="Thickness" value={layer.thickness ?? 16} min={2} max={200} disabled={isReadOnly} onCommit={(v) => change({ thickness: v }, `Set ${layer.name} thickness to ${v}`)} />
+        )}
         <NumberField
           id="shape-stroke-width"
-          label="Outline width"
+          label={isIcon ? 'Line width' : 'Outline width'}
           value={layer.strokeWidth}
           min={layer.isFilled ? 0 : 1}
           max={80}
           disabled={isReadOnly}
-          onCommit={(v) => change({ strokeWidth: v }, `Set ${layer.name} outline width to ${v}`)}
+          onCommit={(v) => change({ strokeWidth: v }, `Set ${layer.name} ${isIcon ? 'line' : 'outline'} width to ${v}`)}
         />
       </div>
+      {layer.shape === 'curvedArrow' && (
+        <Checkbox label="Hand-drawn" checked={layer.isHandDrawn ?? false} disabled={isReadOnly} onChange={(on) => change({ isHandDrawn: on }, on ? `Made ${layer.name} hand-drawn` : `Made ${layer.name} even`)} />
+      )}
       <Checkbox
         label="Filled"
         checked={layer.isFilled}

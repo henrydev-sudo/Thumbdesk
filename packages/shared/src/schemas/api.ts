@@ -597,6 +597,8 @@ export const evaluationSchema = z.object({
   total: z.number().int(),
   /** True when the simulated critic made the score: shown as such, never accepted by the approval gate. */
   isSimulated: z.boolean(),
+  /** A quick draft score (docs/12 #13): labelled "Draft score" and never accepted by the approval gate. */
+  isDraft: z.boolean(),
   /** The brief's must-haves, each seen or not on the design. Null on scores made before the check existed. */
   mustHaves: z.array(mustHaveResultSchema).nullable(),
   /** sha256 of the brief the score was made against; null when there was no brief or on older scores. */
@@ -618,6 +620,10 @@ export const latestEvaluationSchema = z.object({
   isKept: z.boolean(),
 });
 export type LatestEvaluation = z.infer<typeof latestEvaluationSchema>;
+
+/** Score the option (Evaluate), or make a quick draft score that never counts for approval (docs/12 #13). */
+export const startEvaluationRequestSchema = z.object({ isDraft: z.boolean().optional() });
+export type StartEvaluationRequest = z.infer<typeof startEvaluationRequestSchema>;
 
 export const approveRequestSchema = z.object({
   /** The user saw which must-haves the critic did not find and approves anyway; written in the history. */

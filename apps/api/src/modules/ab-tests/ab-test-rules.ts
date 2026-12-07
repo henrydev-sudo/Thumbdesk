@@ -1,7 +1,7 @@
 import { APPROVAL_THRESHOLD } from '@thumbdesk/shared';
 import type { DbOrTx } from '../../db/client.js';
 import type { OptionRow } from '../design/design.queries.js';
-import { findLatestEvaluationForVersion, findSimulatedEvaluationIds } from '../evaluations/evaluations.queries.js';
+import { findLatestFullEvaluationForVersion, findSimulatedEvaluationIds } from '../evaluations/evaluations.queries.js';
 
 export type GateFailure = { code: 'SCORE_BELOW_THRESHOLD' | 'SCORE_SIMULATED'; message: string };
 
@@ -14,7 +14,7 @@ export async function youtubeTestGate(db: DbOrTx, options: OptionRow[]): Promise
   const below: string[] = [];
   const scored: Array<{ label: string; evaluationId: string }> = [];
   for (const option of options) {
-    const evaluation = await findLatestEvaluationForVersion(db, option.id, option.documentVersion);
+    const evaluation = await findLatestFullEvaluationForVersion(db, option.id, option.documentVersion);
     if (!evaluation || evaluation.total < APPROVAL_THRESHOLD) below.push(option.label);
     else scored.push({ label: option.label, evaluationId: evaluation.id });
   }

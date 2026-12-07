@@ -462,11 +462,15 @@ function shapeSvg(layer: ShapeLayer, alpha: number, id: number): { defs: string;
     `fill="${fill}"` +
     (stroke > 0 ? ` stroke="${escapeXml(layer.strokeColor)}" stroke-width="${num(stroke)}" stroke-linejoin="${join}"` : '');
   const element =
-    outline.type === 'rect'
-      ? `<rect x="${num(outline.x)}" y="${num(outline.y)}" width="${num(outline.width)}" height="${num(outline.height)}" ${paint}/>`
-      : outline.type === 'ellipse'
-        ? `<ellipse cx="${num(outline.cx)}" cy="${num(outline.cy)}" rx="${num(outline.rx)}" ry="${num(outline.ry)}" ${paint}/>`
-        : `<polygon points="${outline.points.map(([x, y]) => `${num(x)},${num(y)}`).join(' ')}" ${paint}/>`;
+    outline.type === 'parts'
+      ? outline.parts.map((part) => `<path d="${part.d}" fill="${escapeXml(part.fill)}"${part.rule ? ` fill-rule="${part.rule}"` : ''}/>`).join('')
+      : outline.type === 'path'
+        ? `<path d="${outline.d}" fill="${fill}"${stroke > 0 ? ` stroke="${escapeXml(layer.strokeColor)}" stroke-width="${num(stroke)}" stroke-linejoin="round" stroke-linecap="round"` : ''}/>`
+        : outline.type === 'rect'
+          ? `<rect x="${num(outline.x)}" y="${num(outline.y)}" width="${num(outline.width)}" height="${num(outline.height)}" ${paint}/>`
+          : outline.type === 'ellipse'
+            ? `<ellipse cx="${num(outline.cx)}" cy="${num(outline.cy)}" rx="${num(outline.rx)}" ry="${num(outline.ry)}" ${paint}/>`
+            : `<polygon points="${outline.points.map(([x, y]) => `${num(x)},${num(y)}`).join(' ')}" ${paint}/>`;
   return { defs, body: `<g opacity="${num(alpha * layer.opacity)}"><g transform="${transformAttr(layer)}">${element}</g></g>` };
 }
 

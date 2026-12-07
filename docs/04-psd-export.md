@@ -100,7 +100,12 @@ không ghi được đúng, phương án lùi là xuất nó thành layer ảnh 
 `Adjustment (baked)`.
 
 Hình vẽ (mũi tên, khung, vòng tròn, hộp) được ghi thành layer ảnh thường, không phải shape
-vector: trong Photoshop di chuyển và đổi cỡ được, không sửa lại được nét. Layer chỉnh màu
+vector: trong Photoshop di chuyển và đổi cỡ được, không sửa lại được nét. Biểu tượng,
+emoji và mũi tên cong (thêm 12/2026, `docs/12` #7 và #14) cũng vậy: mỗi cái là một layer ảnh
+đã vẽ sẵn, tên layer là tên trong phần mềm, ví dụ `Icon · Fire`, `Emoji · Fire`,
+`Curved arrow`. Ghi thành ảnh để PSD trùng từng điểm ảnh với thumbnail.png; shape vector do Photoshop tự vẽ lại thì không chắc trùng.
+Khi thiết kế có emoji, `ownership-statement.pdf` ghi rõ emoji lấy từ Twemoji, giấy phép
+CC-BY 4.0; có biểu tượng thì ghi Lucide, giấy phép ISC. Layer chỉnh màu
 theo vùng được ghi kèm layer mask: trắng trong vùng đã khoanh, đen ở ngoài. Đã đọc lại file
 bằng `ag-psd` và thấy đủ mask; chưa mở thử bằng Photoshop.
 

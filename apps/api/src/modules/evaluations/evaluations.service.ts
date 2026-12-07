@@ -8,7 +8,10 @@ import { findOptions, findProject, updateProjectRow } from '../projects/projects
 import { requireProject, toProjectDto } from '../projects/projects.service.js';
 import { appendEvent } from '../history/history.service.js';
 import { findOptionEvaluations, findSimulatedEvaluationIds, isSimulatedEvaluation, type EvaluationRow } from './evaluations.queries.js';
-import { ALREADY_SCORED_MESSAGE, findKeptScore, isCurrentScore, isKeptScore, scoreBasis, scoreChange } from './score-state.js';
+import { ALREADY_SCORED_MESSAGE, findKeptScore, isCurrentScore, isKeptScore, scoreBasis, scoreChange, type ScoreBasis } from './score-state.js';
+
+/** Said when the newest score of the version is a draft: approval needs a full score. */
+export const DRAFT_SCORE_MESSAGE = 'Điểm này là điểm nháp, chỉ để xem nhanh nên không dùng để duyệt. Bạn bấm Score để Critic chấm đầy đủ rồi duyệt.';
 
 /** Said wherever a simulated score is refused: what is wrong and who can fix it, without setting names. */
 export const SIMULATED_SCORE_MESSAGE =
@@ -24,6 +27,7 @@ export function toEvaluationDto(row: EvaluationRow, isSimulated: boolean, previo
     criteria: row.criteria,
     total: row.total,
     isSimulated,
+    isDraft: row.isDraft,
     mustHaves: row.mustHaves ?? null,
     briefHash: row.briefHash ?? null,
     change: scoreChange(previous, row),
@@ -34,13 +38,23 @@ export function toEvaluationDto(row: EvaluationRow, isSimulated: boolean, previo
 /**
  * Scoring is a Critic agent run; poll the run, then read the latest evaluation. A version with
  * a kept real score is not scored again (docs/08 #9, #10): the model would be paid again for a
- * number that only differs by chance.
+ * number that only differs by chance. A draft score (docs/12 #13) is quicker and cheaper and
+ * never counts for approval.
  */
-export async function startEvaluation(optionId: string, userId: string): Promise<AgentRun> {
+export async function startEvaluation(optionId: string, userId: string, isDraft = false): Promise<AgentRun> {
   const option = await requireOption(db, optionId);
   const project = await requireProject(db, option.projectId);
   if (briefStateOf(project) !== 'stale' && (await findKeptScore(db, option, project))) throw new AppError('ALREADY_SCORED', ALREADY_SCORED_MESSAGE);
-  return startAgentRun({ projectId: option.projectId, agentId: 'critic', optionId, input: { mode: 'score' }, userId });
+  return startAgentRun({ projectId: option.projectId, agentId: 'critic', optionId, input: isDraft ? { mode: 'score', isDraft: true } : { mode: 'score' }, userId });
+}
+
+/**
+ * The score the screens show: the latest full score while it is current, so a draft made
+ * after it does not hide it; otherwise the latest score, draft or full.
+ */
+function shownScore(history: EvaluationRow[], basis: ScoreBasis): EvaluationRow | undefined {
+  const full = history.filter((r) => !r.isDraft).pop();
+  return full && isCurrentScore(full, basis) ? full : history[history.length - 1];
 }
 
 /** Latest score of each option with whether it is current and kept, read in one pass over its scores. */
@@ -52,13 +66,13 @@ async function latestOf(optionIds: Array<{ id: string; documentVersion: number }
   const simulated = await findSimulatedEvaluationIds(db, latest.flatMap((r) => (r ? [r.id] : [])));
   return Promise.all(
     optionIds.map(async (o, i) => {
-      const row = latest[i];
-      if (!row) return { evaluation: null, isCurrent: false, isKept: false };
       const history = histories[i] ?? [];
       const basis = await scoreBasis(db, o, project);
-      const isSimulated = simulated.has(row.id);
+      const row = shownScore(history, basis);
+      if (!row) return { evaluation: null, isCurrent: false, isKept: false };
+      const isSimulated = row === latest[i] ? simulated.has(row.id) : await isSimulatedEvaluation(db, row.id);
       return {
-        evaluation: toEvaluationDto(row, isSimulated, history[history.length - 2]),
+        evaluation: toEvaluationDto(row, isSimulated, history[history.indexOf(row) - 1]),
         isCurrent: !isBriefStale && isCurrentScore(row, basis),
         isKept: !isBriefStale && isKeptScore(row, isSimulated, basis),
       };
@@ -83,16 +97,22 @@ export async function listProjectEvaluations(projectId: string): Promise<Array<{
 /**
  * The approval gate (CLAUDE.md trust rule 5), enforced here and not only in the UI:
  * the selected option must have a score for its current version, on the project's current
- * topic standard, of at least 75, made by the real critic. A simulated score is refused
- * whatever its total: its numbers do not come from looking at the design.
+ * topic standard, of at least 75, made by the real critic in a full score. A simulated score
+ * is refused whatever its total: its numbers do not come from looking at the design. A draft
+ * score (docs/12 #13) is refused too: it is a quick look, made on a smaller picture.
  */
 export async function approveProject(projectId: string, userId: string, request: ApproveRequest = {}): Promise<Project> {
   const project = await requireProject(db, projectId);
   if (!project.selectedOptionId) throw new AppError('VALIDATION_FAILED', 'Chọn một phương án trước khi duyệt.');
   const option = await requireOption(db, project.selectedOptionId);
   const history = await findOptionEvaluations(db, option.id);
-  const evaluation = history[history.length - 1];
-  if (!evaluation || evaluation.documentVersion !== option.documentVersion) throw new AppError('EVALUATION_MISSING', 'Bản hiện tại chưa được chấm điểm. Chấm lại rồi duyệt.');
+  const evaluation = history.filter((r) => !r.isDraft).pop();
+  if (!evaluation || evaluation.documentVersion !== option.documentVersion) {
+    // Only a draft for this version: say so, rather than "not scored".
+    const newest = history[history.length - 1];
+    if (newest?.isDraft && newest.documentVersion === option.documentVersion) throw new AppError('SCORE_DRAFT', DRAFT_SCORE_MESSAGE);
+    throw new AppError('EVALUATION_MISSING', 'Bản hiện tại chưa được chấm điểm. Chấm lại rồi duyệt.');
+  }
   const basis = await scoreBasis(db, option, project);
   if ((evaluation.standardVersionId ?? null) !== basis.standardVersionId) {
     throw new AppError('EVALUATION_MISSING', 'Điểm này chấm theo bộ tiêu chuẩn cũ. Chấm lại theo chủ đề hiện tại rồi duyệt.');

@@ -134,7 +134,7 @@ test('every agent is listed with the built-in settings, what it is now and why',
   const create = idea.prompts.find((p) => p.id === 'idea.create');
   assert.match(create?.builtIn ?? '', /You are the idea agent/, 'the built-in system prompts are listed before any run');
   assert.equal(create?.override, null);
-  assert.deepEqual(idea.prompts.map((p) => p.id), ['idea.create', 'idea.direction', 'idea.learn']);
+  assert.deepEqual(idea.prompts.map((p) => p.id), ['idea.create', 'idea.direction', 'idea.variants', 'idea.learn']);
 });
 
 test('Simulated on the page makes the next run simulated; Auto gives it back to the server', async () => {

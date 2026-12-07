@@ -264,7 +264,8 @@ Anh Henry duyệt thêm trang này ngoài phạm vi bốn màn của `CLAUDE.md`
 - Thẻ **How it runs**: Mode (Auto theo `.env` của máy chủ, Real, Simulated); ô Language
   model (trống là model mặc định của máy chủ; khi máy chủ hỏi Claude qua cầu nối MCP thì
   phiên Claude tự chọn model và ô này ghi rõ điều đó); Image agent có ô Drawing model,
-  Cutout agent có ô Background removal model (model trên fal.ai).
+  Cutout agent có ô Background removal model (model trên fal.ai). Critic có thêm ô Draft score
+  model (trống là dùng Language model): model rẻ hơn cho điểm nháp (`docs/12` #13).
 - Thẻ **Training**: Instructions (tối đa 4000 ký tự) và tối đa 8 Examples (tình huống và
   câu trả lời mong muốn). Cả hai được nối sau khung lệnh cố định của agent, áp dụng cho mọi
   kênh và chủ đề; yêu cầu của người dùng trong từng thumbnail và định dạng câu trả lời vẫn
@@ -398,10 +399,38 @@ Bố cục từ trái sang phải:
     Brightness, Contrast, Saturation, Hue ở cột Layers. Layer này nằm trên cùng nên đổi mọi
     thứ đang thấy trong vùng; kéo nó xuống dưới một layer để layer đó không bị đổi. Khi đang
     chọn một layer chỉnh vùng, "Move adjustment here" dời nó sang vùng vừa khoanh.
+    - **Magnify this area (thêm 12/2026, `docs/12` #9):** chọn layer ảnh ở cột Layers, khoanh
+      vùng trên ảnh đó rồi bấm nút. Phần mềm thêm một nhóm "Magnify · <ảnh>" gồm: vòng tròn
+      có viền (White ring hoặc Red ring, chọn ở ô bên cạnh) và bóng mềm, đặt bên phía còn
+      trống; bản sao của ảnh to gấp đôi, kẹp trong vòng tròn; vòng mảnh quanh vùng đã khoanh;
+      mũi tên từ vùng tới vòng tròn. Ảnh gốc không đổi; bản sao giữ nguồn gốc của ảnh. Đều là
+      layer thường, sửa được, PSD giữ đủ layer.
+    - **Before / after split (thêm 12/2026):** hai ảnh đặt cạnh nhau, mỗi ảnh phủ kín một nửa
+      khung và kẹp trong nửa đó, vạch trắng ở giữa, nhãn ở góc dưới mỗi nửa. Dùng hai ảnh đang
+      chọn ở cột Layers (giữ Shift); không chọn thì dùng hai ảnh thêm sau cùng, ảnh cũ hơn bên
+      trái. Nhãn là "Trước / Sau" khi tên hay mô tả video có dấu tiếng Việt, không thì
+      "Before / After"; viết hoa nếu nhận diện kênh chọn chữ in hoa. Cả cụm thành nhóm
+      "Before / after", nằm ở chỗ của ảnh cao hơn trong hai ảnh, nên chữ phía trên vẫn ở trên.
+      Ảnh đang khoá thì phần mềm báo để bạn mở khoá trước.
   - **Shape:** chọn Arrow, Frame, Circle hoặc Box và một màu, rồi kéo trên ảnh để vẽ. Mũi tên
     chạy từ điểm bắt đầu kéo tới điểm thả. Giữ Shift để vẽ hình vuông, tròn đều, hoặc mũi
     tên theo bước 45°. Hình là một layer của người dùng: di chuyển, xoay, kéo tay nắm để đổi
     cỡ (viền giữ nguyên độ dày), đổi màu nền, màu và độ dày viền ở cột Layers.
+    - **Curved arrow (thêm 12/2026, `docs/12` #14):** kéo từ đầu mũi tên tới đích; mũi tên
+      cong sẵn về một phía. Khi chọn bằng Move, mũi tên có một nút tròn ở giữa: kéo nút đó để
+      uốn, hai đầu đứng yên. "Hand-drawn" làm nét không đều như vẽ bằng bút dạ. Cột Properties
+      có Thickness (độ dày nét) và Hand-drawn.
+    - **Elements (thêm 12/2026, `docs/12` #7):** nút "Elements" mở khung có ba thẻ:
+      - Icons: khoảng 40 biểu tượng nét (Lucide, giấy phép ISC). Thêm vào giữa ảnh với màu
+        đang chọn; đổi Line color, Line width, Fill, cỡ và hiệu ứng như mọi hình.
+      - Emoji: khoảng 50 emoji Twemoji (giấy phép CC-BY 4.0), giữ màu gốc; đổi cỡ và thêm
+        hiệu ứng được. Thiết kế có emoji thì hồ sơ quyền sở hữu khi xuất ghi nguồn Twemoji.
+      - Labels: NEW, FREE, LIVE, thẻ giá 99K, TOP 1, SALE. Mỗi nhãn là một nhóm hai layer
+        thường (hộp và chữ) tên "Label · NEW"; sửa chữ, màu hay tách nhóm như mọi layer.
+      - Ô tìm kiếm nhận tiếng Anh và tiếng Việt, có dấu hay không dấu ("lửa", "lua", "fire").
+        Mục dùng gần đây đứng đầu (nhớ trong trình duyệt).
+      - Biểu tượng, emoji và mũi tên cong được vẽ bằng nét vector, giống nhau ở trình duyệt,
+        máy chủ và PSD (trong PSD là layer ảnh đã vẽ sẵn).
   - **Text:** "Add text" thêm một layer chữ của người dùng (font Anton, vàng viền đen) ở
     giữa ảnh; sửa nội dung, cỡ, màu, viền, bóng ở cột Layers như mọi layer chữ.
   - **Add image:** khung thêm ảnh ngay ở màn Design, không cần quay lại Resources.
@@ -417,6 +446,12 @@ Bố cục từ trái sang phải:
       trong 45% chiều rộng và 60% chiều cao khung, không phóng to quá cỡ gốc (docs/08 #14).
     Layer trỏ tới ảnh gốc đã lưu, không sao chép hay sửa ảnh gốc; nguồn gốc ghi "Your
     photo". Máy chủ chỉ nhận ảnh gốc của dự án và không nhận mask gửi kèm.
+    - **Place with AI · <giá> (thêm 12/2026, `docs/12` #15):** ngay khi một ảnh được đặt thành
+      layer mới (chọn, tải lên, và cả dán hoặc kéo thả khi có), một dòng mời hiện dưới thanh trên:
+      "Place with AI" và "Dismiss". Không có gì tự chạy. Bấm thì Layout agent đề xuất chỗ đặt và
+      cỡ cho riêng layer đó (có thể thêm mờ dần hoặc kẹp cho chính nó), thành một đề xuất thường
+      để bạn giữ hoặc bỏ ở cột AI team; các layer khác không đổi. Giá là giá Layout agent. Dòng
+      mời mất khi bạn bấm, bỏ qua, xoá layer đó hoặc đổi phương án.
   - **Mở file PSD:** trình duyệt đọc file (bằng `ag-psd`, trong Web Worker), tối đa 300 MB
     và 200 layer. Nhóm được mở ra (nhóm ẩn thì layer bên trong ẩn); layer mask áp vào độ
     trong suốt của layer. Mỗi layer ảnh thành một PNG và được lưu làm ảnh gốc: layer dưới
@@ -482,6 +517,17 @@ Bố cục từ trái sang phải:
 - **Vùng làm việc (nền xám #222222):** canvas 1280 × 720, thu nhỏ vừa khung. Layer đang
   chọn có khung và 4 tay nắm (layer hình có 8 tay nắm để đổi riêng chiều rộng, chiều cao). Bên dưới là dải "AI options" gồm ba phương án A, B, C để
   chuyển qua lại, và một ô xem trước cỡ điện thoại cập nhật trực tiếp.
+  - **More like this · <giá> (thêm 12/2026, `docs/12` #10):** nút ở đầu dải. Idea agent làm hai
+    biến thể của phương án đang mở, mỗi biến thể đổi một thứ khác nhau (chữ, bố cục lật trái
+    phải, hoặc màu chữ), và thêm thành phương án mới với nhãn kế tiếp. Phương án bạn đang làm
+    giữ nguyên và vẫn được chọn. Giá là giá Idea agent. Dự án đã đủ 24 phương án (A đến X) thì
+    nút tắt và ghi lý do; còn một nhãn thì chỉ thêm một biến thể.
+  - **Draft score · <giá> (thêm 12/2026, `docs/12` #13):** nút cạnh More like this. Critic chấm
+    nhanh phương án đang mở trên ảnh nhỏ (640 px và cỡ điện thoại, không kèm ảnh tham chiếu),
+    mức suy nghĩ thấp, bằng model nháp nếu trang Agents có đặt. Giá riêng "Draft score", rẻ hơn
+    Score. Cạnh nút là điểm hiện tại có chấm và nhãn: "68/100 · Draft score" hoặc
+    "80/100 · Full score". Điểm nháp không bao giờ dùng để duyệt. Bản đã có điểm đầy đủ được
+    giữ thì nút tắt.
 - **Cột Layers (300 px; 264 px khi cửa sổ hẹp hơn 1440 px):** danh sách layer, layer trên cùng ở đầu. Mỗi dòng có ảnh thu nhỏ
   của riêng layer đó (vẽ bằng cùng bộ vẽ với canvas, nền ô cờ là chỗ trong suốt, góc ảnh có
   biểu tượng loại layer), nút mắt để ẩn hiện, nút khoá, tên và nguồn gốc (You, AI cut-out,
@@ -651,6 +697,19 @@ tiêu chí khác (mục 3a):
 | 8 | Technical (kích thước, dung lượng, vùng an toàn) | 5 | |
 
 Ngưỡng duyệt: **75/100**. Dưới ngưỡng thì nút chính bị khoá, hiện "Approve · needs 75".
+
+**Điểm nháp (thêm 12/2026, `docs/12` #13):**
+- Điểm nháp hiện với nhãn "Draft score" (cột trái, nút chọn phương án ghi "Draft", bảng so
+  sánh ghi "· Draft score") và một dòng nhắc ở bảng tiêu chí. Nút chính hiện "Approve · needs a
+  full score"; API từ chối duyệt bằng `SCORE_DRAFT` dù điểm nháp từ 75 trở lên. Nút "Score
+  again" đổi thành "Full score".
+- Màn hiện điểm đầy đủ mới nhất khi nó còn hiệu lực, để một điểm nháp chấm sau không che nó;
+  không có thì hiện điểm mới nhất, nháp hay đầy đủ.
+- Tự chấm khi mở Evaluate: khi chấm không tốn credit (một người dùng, hoặc Critic giả lập),
+  phương án đang mở chưa có điểm đầy đủ cho bản hiện tại thì Critic chấm đầy đủ một lần. Điểm
+  nháp không tính là đã có điểm. Khi chấm tốn credit thì không tự chấm: bạn bấm Score, nút ghi giá.
+- Sau khi bạn giữ một lần sửa ("Fix with AI"), Critic chấm lại. Nếu Critic có model nháp ở trang
+  Agents thì lần chấm lại này là điểm nháp; bạn bấm Full score trước khi duyệt.
 
 **Điểm ổn định và gắn với brief (docs/08 #9 đến #12):**
 - Mỗi lần chấm ghi phiên bản thiết kế, phiên bản bộ tiêu chí và mã băm nội dung brief. Điểm

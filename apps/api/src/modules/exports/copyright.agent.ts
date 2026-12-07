@@ -22,9 +22,10 @@ import { readFileBytes, saveFile } from '../files/files.service.js';
 import { countHumanWork, listProjectEvents, verifyChain, type EventRow } from '../history/history.service.js';
 import { findChannel, findIdeaReferences } from '../projects/projects.queries.js';
 import { listUsers } from '../projects/projects.service.js';
-import { findLatestEvaluationForVersion, isSimulatedEvaluation } from '../evaluations/evaluations.queries.js';
+import { findLatestFullEvaluationForVersion, isSimulatedEvaluation } from '../evaluations/evaluations.queries.js';
 import { findOption } from '../design/design.queries.js';
 import { findExport, updateExport } from './exports.queries.js';
+import { artworkNotices } from './artwork-notices.js';
 import { renderPdf } from './pdf.js';
 
 const fmt = (d: Date) => d.toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
@@ -77,7 +78,7 @@ export const copyrightAgent = defineAgent({
     const project = ctx.project;
     const option = await findOption(ctx.tx, exportRow.optionId);
     if (!option || project.approvedDocumentVersion === null) throw new AgentFailure('Thiết kế chưa được duyệt.');
-    const evaluation = await findLatestEvaluationForVersion(ctx.tx, option.id, project.approvedDocumentVersion);
+    const evaluation = await findLatestFullEvaluationForVersion(ctx.tx, option.id, project.approvedDocumentVersion);
     if (!evaluation) throw new AgentFailure('Thiếu điểm của bản đã duyệt.');
     // The ownership statement and the manifest print this score as a fact about the design.
     if (await isSimulatedEvaluation(ctx.tx, evaluation.id)) throw new AgentFailure('Điểm của bản đã duyệt là điểm giả lập nên không ghi vào hồ sơ. Bạn chấm lại bằng Critic agent thật rồi duyệt lại.');
@@ -207,6 +208,7 @@ export const copyrightAgent = defineAgent({
           w.heading('Cảnh báo: khuôn mặt đã bị AI sửa');
           w.paragraph(`${aiFaces} ảnh trong thumbnail có khuôn mặt người đã bị AI sửa (đổi biểu cảm hoặc ánh sáng). Khuôn mặt trong thumbnail không còn đúng như ảnh chụp gốc. Người duyệt đã đồng ý với thay đổi này.`);
         }
+        for (const notice of artworkNotices(approvedDocument)) w.paragraph(notice);
         w.paragraph('Mỗi layer trong design.psd ghi nguồn gốc trong tên layer: ảnh gốc của người dùng, phần người làm, hoặc phần AI làm kèm người duyệt. Phần AI làm không bị ghi thành người làm.');
         w.heading('AI agents đã tham gia');
         w.paragraph(agentsUsed.map((a) => AGENT_META[a].label).join(', ') || '—');

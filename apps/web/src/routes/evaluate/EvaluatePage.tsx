@@ -74,7 +74,9 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
   const total = isCurrent ? (evaluation?.total ?? null) : null;
   // A simulated score is shown but never opens the gate; the API refuses it too.
   const isSimulated = Boolean(isCurrent && evaluation?.isSimulated);
-  const isPass = total !== null && total >= APPROVAL_THRESHOLD && !isSimulated;
+  // A draft score (docs/12 #13) is shown as such and never opens the gate either.
+  const isDraft = Boolean(isCurrent && evaluation?.isDraft);
+  const isPass = total !== null && total >= APPROVAL_THRESHOLD && !isSimulated && !isDraft;
   // A real score kept for this version: scoring again waits for a change to the design, brief or criteria.
   const isKept = Boolean(current?.isKept);
   const missing = isCurrent && evaluation ? missingMustHaves(evaluation) : [];
@@ -82,14 +84,16 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
   const isApproved = Boolean(option && bundle.project.approvedOptionId === option.id && bundle.project.approvedDocumentVersion === option.documentVersion && bundle.project.approvedAt);
   const fixable = evaluation && isCurrent ? evaluation.criteria.filter((c) => c.fixAgent && !isCriterionGood(c)) : [];
 
-  // Score the open option once when it has no score for its current version. The other options
-  // wait for their "Score" button: with a real critic every score is a slow model call.
+  // Score the open option once when it has no full score for its current version (a draft score
+  // does not count). The other options wait for their "Score" button: with a real critic every
+  // score is a slow model call.
   // When scoring costs credits it waits for the Score button, which shows the price.
   const isScoreCharged = priceOf(credits.data, ['critic']) > 0;
   useEffect(() => {
     if (!option || !evaluations.data || isBusy || pending || credits.isPending || isScoreCharged) return;
     const key = `${option.id}:${option.documentVersion}`;
-    if (evaluations.data.find((e) => e.optionId === option.id)?.isCurrent || autoScored.current.has(key)) return;
+    const shown = evaluations.data.find((e) => e.optionId === option.id);
+    if ((shown?.isCurrent && !shown.evaluation?.isDraft) || autoScored.current.has(key)) return;
     autoScored.current.add(key);
     score.mutate(option.id);
   }, [option, evaluations.data, isBusy, pending, score, credits.isPending, isScoreCharged]);
@@ -137,6 +141,8 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
       title={
         isSimulated
           ? 'Điểm giả lập không dùng để duyệt. Cần điểm thật.'
+          : isDraft
+            ? 'Điểm nháp không dùng để duyệt. Bạn bấm Full score để Critic chấm đầy đủ.'
           : !isPass
             ? `Cần từ ${APPROVAL_THRESHOLD} điểm`
             : missing.length > 0 && !acceptsMissing
@@ -144,7 +150,7 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
               : undefined
       }
     >
-      {isPass ? 'Approve and export' : isSimulated ? 'Approve · needs a real score' : `Approve · needs ${APPROVAL_THRESHOLD}`}
+      {isPass ? 'Approve and export' : isSimulated ? 'Approve · needs a real score' : isDraft ? 'Approve · needs a full score' : `Approve · needs ${APPROVAL_THRESHOLD}`}
       {isPass && <ArrowRight className="h-4 w-4" aria-hidden />}
     </Button>
   );
@@ -209,7 +215,9 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
                 ) : total === null ? (
                   <StatusDot tone="muted" label={evaluation ? 'Score out of date' : 'Not scored yet'} />
                 ) : isSimulated ? (
-                  <StatusDot tone="warning" label="Simulated score" />
+                  <StatusDot tone="warning" label={isDraft ? 'Draft score · simulated' : 'Simulated score'} />
+                ) : isDraft ? (
+                  <StatusDot tone="warning" label="Draft score" />
                 ) : (
                   <StatusDot tone={isPass ? 'success' : 'danger'} label={isPass ? 'Pass' : `Below ${APPROVAL_THRESHOLD}`} />
                 )}
@@ -222,7 +230,7 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
             ) : (
               <Button size="sm" variant="outline" onClick={() => score.mutate(option.id)} disabled={!canAct}>
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden />
-                {evaluation ? 'Score again' : 'Score'}
+                {isDraft ? 'Full score' : evaluation ? 'Score again' : 'Score'}
                 {priceSuffix(credits.data, ['critic'])}
               </Button>
             )}
@@ -261,6 +269,7 @@ export function EvaluatePage({ bundle }: { bundle: ProjectBundle }) {
                     <span className="shrink-0">Option {o.label}</span>
                     {s ? (
                       <span className="flex min-w-0 items-center gap-2">
+                        {s.isDraft && <StatusDot tone="warning" label="Draft" className="text-[11px]" />}
                         {s.isSimulated && <StatusDot tone="warning" label="Simulated" className="text-[11px]" />}
                         <span className={cn('num text-xs', s.total < APPROVAL_THRESHOLD && 'text-danger')}>{s.total}</span>
                       </span>

@@ -18,11 +18,11 @@ const MODE_HELP: Record<AgentMode, string> = {
   simulated: 'Luôn chạy giả lập, không gọi AI. Hợp để thử giao diện mà không tốn lượt.',
 };
 
-type Draft = { mode: AgentMode; textModel: string; imageModel: string; instructions: string; examples: TrainingExample[]; promptOverrides: Record<string, string> };
+type Draft = { mode: AgentMode; textModel: string; imageModel: string; draftModel: string; instructions: string; examples: TrainingExample[]; promptOverrides: Record<string, string> };
 
 function draftOf(agent: AgentConfig): Draft {
   const s = agent.settings;
-  return { mode: s.mode, textModel: s.textModel ?? '', imageModel: s.imageModel ?? '', instructions: s.instructions, examples: s.examples, promptOverrides: s.promptOverrides };
+  return { mode: s.mode, textModel: s.textModel ?? '', imageModel: s.imageModel ?? '', draftModel: s.draftModel ?? '', instructions: s.instructions, examples: s.examples, promptOverrides: s.promptOverrides };
 }
 
 function textModelHelp(overview: AgentsOverview, agent: AgentConfig): string {
@@ -135,6 +135,17 @@ export function AgentSettingsForm({ overview, agent, onDirtyChange }: { overview
               </Label>
               <Input id="image-model" className="max-w-md font-mono text-xs" value={draft.imageModel} maxLength={120} placeholder={agent.defaults.imageModel ?? 'Server default'} onChange={(e) => set('imageModel', e.target.value)} />
               <p className="mt-1 text-xs text-text-2">{imageModelHelp(overview, agent)}</p>
+            </div>
+          )}
+          {agent.usesDraftModel && (
+            <div>
+              <Label htmlFor="draft-model" hint="optional">
+                Draft score model
+              </Label>
+              <Input id="draft-model" className="max-w-md font-mono text-xs" value={draft.draftModel} maxLength={120} placeholder="Same as the language model" onChange={(e) => set('draftModel', e.target.value)} />
+              <p className="mt-1 text-xs text-text-2">
+                Model rẻ hơn cho "Draft score": chấm nhanh trên ảnh nhỏ, không dùng để duyệt. Để trống là dùng model ở trên. Khi có model này, Critic chấm lại sau khi bạn giữ một lần sửa bằng điểm nháp; bạn bấm Score để có điểm đầy đủ trước khi duyệt.
+              </p>
             </div>
           )}
         </div>

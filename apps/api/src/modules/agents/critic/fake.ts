@@ -9,11 +9,12 @@ import { findLatestEvaluation } from '../../evaluations/evaluations.queries.js';
 import { briefHashOf, scoreChange, scoreChangeNote } from '../../evaluations/score-state.js';
 import { scoreDocument, simulatedMustHaves } from './scoring.js';
 
-const inputSchema = z.object({ mode: z.enum(['check', 'score']).default('check') }).passthrough();
+const inputSchema = z.object({ mode: z.enum(['check', 'score']).default('check'), isDraft: z.boolean().optional() }).passthrough();
 
 /**
  * Fake critic. "check" (Design screen): phone-size check, may propose a bigger text.
- * "score" (Evaluate screen): scores the topic's criteria with a reason each and stores an evaluation.
+ * "score" (Evaluate screen): scores the topic's criteria with a reason each and stores an evaluation;
+ * with `isDraft` the evaluation is a draft score (docs/12 #13).
  * The run output marks that evaluation as simulated; the approval gate reads the mark
  * (evaluations.queries.ts) and refuses the score, whatever its total.
  */
@@ -43,14 +44,15 @@ export const criticAgent = defineAgent({
         total,
         briefHash: briefHashOf(ctx.project.brief),
         mustHaves,
+        isDraft: input.isDraft === true,
         updatedBy: 'system',
       });
       const missing = mustHaves.filter((m) => !m.isShown).map((m) => m.item);
       return {
-        resultNote: `Option ${ctx.option.label}: ${total}/100 (điểm giả lập)`,
+        resultNote: `Option ${ctx.option.label}: ${total}/100 (${input.isDraft ? 'điểm nháp, ' : ''}điểm giả lập)`,
         output: { evaluationId: row.id, total, isSimulated: true },
         event: {
-          summary: `Scored option ${ctx.option.label}: ${total} of 100 on ${criteria.length} criteria (${rubricName(rubric)}, simulated score)${missing.length > 0 ? `; must-haves not seen: ${missing.join(', ')}` : ''}${scoreChangeNote(scoreChange(previous, row))}`,
+          summary: `${input.isDraft ? 'Draft-scored' : 'Scored'} option ${ctx.option.label}: ${total} of 100 on ${criteria.length} criteria (${rubricName(rubric)}, simulated score)${missing.length > 0 ? `; must-haves not seen: ${missing.join(', ')}` : ''}${scoreChangeNote(scoreChange(previous, row))}`,
           optionId: ctx.option.id,
         },
       };

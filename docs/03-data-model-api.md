@@ -74,12 +74,19 @@ type TextLayer = LayerBase & PixelLayerFields & {
 // Hình vẽ. Hình lấp đầy hộp width × height (đơn vị riêng của layer, trước transform); mũi tên
 // chỉ từ cạnh trái sang cạnh phải, hướng là rotation. Đổi cỡ là đổi width và height, không đổi scale.
 type ShapeLayer = LayerBase & PixelLayerFields & {
-  kind: 'shape'; shape: 'rectangle' | 'ellipse' | 'arrow' | 'polygon'; width: number; height: number;
+  kind: 'shape'; shape: 'rectangle' | 'ellipse' | 'arrow' | 'polygon' | 'icon' | 'emoji' | 'curvedArrow';
+  width: number; height: number;
   isFilled: boolean; fill: string; strokeColor: string; strokeWidth: number; // 0 = không viền
-  points?: number[]; // chỉ với polygon: các đỉnh, mỗi toạ độ là phần của hộp (0..1)
+  points?: number[]; // polygon: các đỉnh, mỗi toạ độ là phần của hộp (0..1); curvedArrow: đầu, giữa, cuối
   cuts?: Cut[];      // phần xoá tay, toạ độ là phần của hộp (x theo width, y theo height)
   fillGradient?: Gradient;
+  glyphId?: string;  // icon (Lucide) hoặc emoji (Twemoji), id trong lib/elements; icon vẽ bằng strokeColor/strokeWidth, emoji giữ màu gốc
+  thickness?: number;     // curvedArrow: độ dày nét (2..200), bắt buộc với curvedArrow
+  isHandDrawn?: boolean;  // curvedArrow: nét vẽ tay, dày mỏng không đều
 };
+// Thêm 12/2026 (docs/12 #7, #14): icon, emoji và mũi tên cong là hình thường, không cần migration.
+// Nhãn (NEW, FREE, LIVE, 99K, TOP 1, SALE), "Magnify this area" và "Before / after split" là
+// các layer thường gom thành nhóm.
 // Nét cọ vẽ tay. Nét tẩy (isEraser) chỉ xoá các nét đứng trước nó trong cùng layer.
 type PaintLayer = LayerBase & PixelLayerFields & {
   kind: 'paint'; width: number; height: number;
@@ -137,9 +144,9 @@ là của người dùng, và không được mang mask hay trỏ tới file ngo
 | `merged_pictures` | `project_id`, `option_id`, `layer_id`, `layer_kind` (`image` \| `text` \| `shape` \| `paint`, loại layer trước khi gộp), `from_file_id` (ảnh layer đang hiện trước khi gộp; trống với chữ, hình, nét vẽ), `mask_file_id`, `result_file_id`, `marks_merged` | Mỗi lần gộp nét sửa tay thành file mới. File cũ không đổi. Thiết kế chỉ trỏ được tới `result_file_id` qua lần gộp ghi ở đây; thao tác tay không đặt được `editedFileId` hay thêm layer bằng file này |
 | `design_events` | `option_id`, `seq`, `actor_type` (`user` \| `agent`), `actor_user_id`, `agent_id`, `action`, `summary`, `patch` (jsonb), `approved_by`, `prev_hash`, `hash` | Chỉ thêm, không sửa, không xoá |
 | `agent_runs` | `project_id`, `agent_id`, `status` (`idle` \| `running` \| `done` \| `failed`), `input` (jsonb), `output` (jsonb), `proposal` (jsonb), `decision` (`kept` \| `discarded`), `decided_by`, `error_message`, `started_at`, `finished_at`, `lesson_ids` (jsonb: các bài học có trong prompt của lần chạy), `settings_version` (version của `agent_settings` lúc chạy; 0 là cài đặt gốc; null ở lần chạy cũ), `model`, `input_tokens`, `output_tokens`, `cache_read_tokens` (tổng các lần gọi Claude của lần chạy; cổng MCP không có số token), `cost_micro_usd` (chi phí thật theo bảng giá model của admin, phần triệu USD; null khi model chưa có giá), `credit_mc` (credit đã trừ; null khi không trừ), `uses_own_key` (chạy bằng khoá AI của tổ chức: chi phí mô hình không tính vào chi phí của DIGINOVATE) | Mỗi lần agent chạy. Migration 0020 thêm các cột chi phí |
-| `agent_settings` | `agent_id`, `version` (duy nhất theo agent), `mode` (`auto` \| `real` \| `simulated`), `text_model`, `image_model`, `instructions`, `examples` (jsonb: `{ situation, goodAnswer }[]`, tối đa 8), `prompt_overrides` (jsonb: id khung lệnh → bản sửa; thiếu id là dùng khung gốc) | Cài đặt của từng agent ở trang Agents. Chỉ thêm, không sửa; version cao nhất đang có hiệu lực |
+| `agent_settings` | `agent_id`, `version` (duy nhất theo agent), `mode` (`auto` \| `real` \| `simulated`), `text_model`, `image_model`, `instructions`, `examples` (jsonb: `{ situation, goodAnswer }[]`, tối đa 8), `prompt_overrides` (jsonb: id khung lệnh → bản sửa; thiếu id là dùng khung gốc), `draft_model` (chỉ Critic: model của điểm nháp; null là dùng `text_model`; migration 0023) | Cài đặt của từng agent ở trang Agents. Chỉ thêm, không sửa; version cao nhất đang có hiệu lực |
 | `agent_lessons` | `channel_id` hoặc `standard_id` (đúng một trong hai, có ràng buộc trong cơ sở dữ liệu), `agent_id` (null là mọi agent thiết kế), `text`, `evidence`, `origin` (`agent` \| `user`), `status` (`proposed` \| `kept` \| `discarded`), `decided_by`, `decided_at`, `source_project_id`, `source_run_id`, `deleted_at` | Bài học của vòng học (`docs/02`, mục 8). Chỉ bài `kept` chưa cho nghỉ mới vào prompt. Không sửa nội dung; cho nghỉ bằng xoá mềm |
-| `evaluations` | `option_id`, `document_version`, `rubric_version`, `standard_version_id`, `criteria` (jsonb), `total`, `brief_hash`, `must_haves` (jsonb) | Mỗi lần chấm là một dòng mới. Điểm chỉ còn hiệu lực khi `document_version`, `standard_version_id` và `brief_hash` khớp với hiện tại (`brief_hash` null ở dòng cũ được coi là khớp). Migration 0017 |
+| `evaluations` | `option_id`, `document_version`, `rubric_version`, `standard_version_id`, `criteria` (jsonb), `total`, `brief_hash`, `must_haves` (jsonb), `is_draft` (điểm nháp, không dùng để duyệt; migration 0023) | Mỗi lần chấm là một dòng mới. Cổng duyệt, YouTube test và hồ sơ xuất chỉ đọc dòng `is_draft = false`. Điểm chỉ còn hiệu lực khi `document_version`, `standard_version_id` và `brief_hash` khớp với hiện tại (`brief_hash` null ở dòng cũ được coi là khớp). Migration 0017 |
 | `ab_tests` | `project_id`, `method` (`take_turns` \| `youtube_test`), `option_a_id`, `option_b_id`, `option_c_id`, `duration_days`, `status`, `is_simulated`, `started_at`, `finished_at`, `winner_option_id`, `results_entered_at` | |
 | `ab_test_arms` | `ab_test_id`, `option_id`, `image_file_id`, `watch_time_share_bp`, `impressions`, `ctr_bp` | YouTube test: ảnh cho từng phương án và kết quả người dùng nhập |
 | `ab_test_days` | `ab_test_id`, `day`, `option_id`, `impressions`, `ctr_bp`, `watch_time_share_bp` | Số liệu từng ngày |
@@ -273,9 +280,9 @@ tải lại rồi áp lại.
 
 | Phương thức | Đường dẫn | Việc |
 |---|---|---|
-| POST | `/design-options/:id/evaluations` | Chấm điểm (chạy `critic`); 409 `ALREADY_SCORED` khi phương án đã có điểm thật còn hiệu lực và đã kiểm tra must-have |
-| GET | `/design-options/:id/evaluations/latest` | `{ evaluation, isCurrent, isKept }`; `evaluation` có `mustHaves`, `briefHash` và `change: { previousTotal, cause: 'brief' \| 'criteria' } \| null` |
-| POST | `/projects/:id/approve` | Body `{ acceptMissingMustHaves?: boolean }`. Duyệt để xuất; lỗi `EVALUATION_MISSING` nếu chưa chấm bản hiện tại hoặc brief đã đổi sau lần chấm, `SCORE_SIMULATED` nếu điểm do critic giả lập chấm, `SCORE_BELOW_THRESHOLD` nếu dưới 75, 422 `MUST_HAVE_MISSING` (kèm danh sách thiếu) nếu còn thiếu điều brief yêu cầu mà không gửi `acceptMissingMustHaves: true` |
+| POST | `/design-options/:id/evaluations` | Body `{ isDraft?: boolean }`. Chấm điểm (chạy `critic`); `isDraft: true` là điểm nháp, giá `critic_draft`; 409 `ALREADY_SCORED` khi phương án đã có điểm thật đầy đủ còn hiệu lực và đã kiểm tra must-have |
+| GET | `/design-options/:id/evaluations/latest` | `{ evaluation, isCurrent, isKept }`: điểm đầy đủ mới nhất khi còn hiệu lực, không thì điểm mới nhất; `evaluation` có `isDraft`, `mustHaves`, `briefHash` và `change: { previousTotal, cause: 'brief' \| 'criteria' } \| null` |
+| POST | `/projects/:id/approve` | Body `{ acceptMissingMustHaves?: boolean }`. Duyệt để xuất; lỗi `EVALUATION_MISSING` nếu chưa chấm bản hiện tại hoặc brief đã đổi sau lần chấm, `SCORE_SIMULATED` nếu điểm do critic giả lập chấm, 422 `SCORE_DRAFT` nếu bản hiện tại chỉ có điểm nháp (điểm nháp không bao giờ được tính), `SCORE_BELOW_THRESHOLD` nếu dưới 75, 422 `MUST_HAVE_MISSING` (kèm danh sách thiếu) nếu còn thiếu điều brief yêu cầu mà không gửi `acceptMissingMustHaves: true` |
 | POST | `/projects/:id/ab-tests` | Bắt đầu test: `{ method, optionAId, optionBId, optionCId?, durationDays, compositeFileIds? }`; YouTube test lỗi `SCORE_BELOW_THRESHOLD` nếu có phương án dưới 75 |
 | GET | `/ab-tests/:id` | Trạng thái và số liệu từng ngày |
 | POST | `/ab-tests/:id/stop` | Dừng test (YouTube test: huỷ, không có bản thắng) |

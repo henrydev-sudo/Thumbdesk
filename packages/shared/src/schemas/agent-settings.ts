@@ -36,6 +36,8 @@ export const agentSettingsSchema = z.object({
   mode: agentModeSchema,
   textModel: z.string().nullable(),
   imageModel: z.string().nullable(),
+  /** Critic only: the cheaper model a draft score uses (docs/12 #13); null when draft scores use the agent's model. */
+  draftModel: z.string().nullable(),
   /** Added after the built-in system prompt; it outranks everything but the user's request. */
   instructions: z.string(),
   examples: z.array(trainingExampleSchema),
@@ -52,6 +54,8 @@ export const saveAgentSettingsRequestSchema = z.object({
   mode: agentModeSchema,
   textModel: modelIdSchema,
   imageModel: modelIdSchema,
+  /** Critic only. Left out, the saved draft model is cleared like an empty field. */
+  draftModel: modelIdSchema.optional(),
   instructions: z.string().trim().max(MAX_AGENT_INSTRUCTIONS),
   examples: z.array(trainingExampleSchema).max(MAX_TRAINING_EXAMPLES),
   /** Replacements for the agent's system prompts, by prompt id. Leave a prompt out to use the built-in one. */
@@ -72,6 +76,8 @@ export const agentConfigSchema = z.object({
   usesTextModel: z.boolean(),
   /** Image agent: the drawing model on fal.ai; Cutout agent: the background removal model. */
   usesImageModel: z.boolean(),
+  /** Critic: a second, cheaper model for draft scores. */
+  usesDraftModel: z.boolean(),
   readsLessons: z.boolean(),
   /** What an empty model field means on this server. */
   defaults: z.object({ textModel: z.string().nullable(), imageModel: z.string().nullable() }),

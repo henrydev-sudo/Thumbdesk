@@ -171,6 +171,11 @@ export function CriteriaComparison({
           )}
         </div>
       </header>
+      {evaluation?.isDraft && isCurrent && (
+        <Banner tone="warning" className="mt-3">
+          Đây là điểm nháp: Critic chấm nhanh trên ảnh nhỏ để bạn xem hướng sửa. Điểm nháp không dùng để duyệt. Bạn bấm Full score để có điểm đầy đủ.
+        </Banner>
+      )}
       {isSimulated && (
         <Banner tone="warning" className="mt-3">
           Đây là điểm giả lập, không phải điểm chấm từ thiết kế của bạn, nên chưa duyệt được. Người cài ThumbDesk cho bạn có thể bật Critic agent thật. Khi đó bạn chấm lại để có điểm thật.

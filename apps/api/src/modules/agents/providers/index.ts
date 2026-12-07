@@ -35,7 +35,7 @@ function ownKeyed<T extends TextProvider | ImageProvider | ImageGenerator | Phot
 
 /**
  * Inside an agent run, each request carries that agent's settings from the Agents page: its
- * model and, after its system prompt (`systemPrompt`, built-in or edited), its instructions
+ * model (its draft model for a draft request, when set) and, after its system prompt (`systemPrompt`, built-in or edited), its instructions
  * and examples.
  */
 function withAgentSettings(base: TextProvider): TextProvider {
@@ -44,7 +44,8 @@ function withAgentSettings(base: TextProvider): TextProvider {
       const agentId = runScope.getStore()?.agentId;
       if (!agentId) return base.generate(request);
       const settings = currentSettings(agentId);
-      return base.generate({ ...request, system: withTraining(request.system, settings), model: settings.textModel ?? request.model });
+      const model = (request.isDraft ? settings.draftModel : null) ?? settings.textModel ?? request.model;
+      return base.generate({ ...request, system: withTraining(request.system, settings), model });
     },
   };
 }

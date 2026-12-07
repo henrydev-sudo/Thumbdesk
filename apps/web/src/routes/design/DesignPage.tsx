@@ -1,10 +1,13 @@
-import { applyPatch, CANVAS_HEIGHT, CANVAS_WIDTH, clampRegion, groupPatch, isPhotoEditLayer, isPixelLayer, leaveGroupPatch, penLine, selectionFor, stepPatch, ungroupPatch, wholeGroupOf, withEmptyGroupsRemoved, provenanceLabel, simplifyPoints, uuidv7, type PenAnchor, type DesignDocument, type DocumentPatch, type Layer, type PatchOp, type LayerChanges, type ProjectBundle, type Region, type SourceImage, type Transform } from '@thumbdesk/shared';
-import { ArrowRight, Clock, History, Minus, Plus, Redo2, Trash2, Type, Undo2 } from 'lucide-react';
+import { applyPatch, CANVAS_HEIGHT, CANVAS_WIDTH, APPROVAL_THRESHOLD, OPTION_LABELS, bendCurvedArrow, clampRegion, curvedArrowHandle, groupPatch, isPhotoEditLayer, isPixelLayer, leaveGroupPatch, penLine, selectionFor, stepPatch, ungroupPatch, wholeGroupOf, withEmptyGroupsRemoved, provenanceLabel, simplifyPoints, uuidv7, type PenAnchor, type DesignDocument, type DocumentPatch, type ElementKind, type ImageLayer, type LabelPreset, type Layer, type PatchOp, type LayerChanges, type ProjectBundle, type Region, type SourceImage, type Transform } from '@thumbdesk/shared';
+import { ArrowRight, Clock, History, Minus, Plus, Redo2, Sparkles, Trash2, Type, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { navigate, screenPath } from '@/lib/router';
 import { layerBox } from '@/canvas/render';
 import { useDocumentAssets } from '@/canvas/use-document-assets';
-import { useAgentState } from '@/data/use-agent-state';
+import { useAgentState, useRunAgent } from '@/data/use-agent-state';
+import { useEvaluations } from '@/data/use-evaluations';
+import { useDraftScore } from './use-draft-score';
+import { priceSuffix, useCreditSummary } from '@/components/use-credits';
 import { selectedOption, useNameMaps } from '@/data/use-project';
 import { Button } from '@/components/ui/button';
 import { Banner, EmptyState, ErrorState, Skeleton } from '@/components/ui/feedback';
@@ -26,6 +29,9 @@ import { CompareOptions } from './compare-options';
 import { OptionsStrip } from './options-strip';
 import { pendingProposal } from '@/data/pending-proposal';
 import { PhotoPicker } from './photo-picker';
+import { ElementsPicker } from './elements-picker';
+import { buildElementLayer, labelPatch } from './element-layers';
+import { magnifyPatch, splitLabels, splitPatch, type RingColor } from './photo-actions';
 import { useOpenPsd } from './use-open-psd';
 import { PropertiesPanel } from './properties-panel';
 import { SaveAsTemplate } from './save-as-template';
@@ -102,6 +108,11 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
   const agentState = useAgentState(projectId);
   const events = useProjectEvents(projectId);
   const select = useSelectOption(projectId);
+  const runAgent = useRunAgent(projectId);
+  const placeRun = useRunAgent(projectId);
+  const draftScoring = useDraftScore(projectId);
+  const evaluations = useEvaluations(projectId);
+  const credits = useCreditSummary().data;
   const names = useNameMaps(bundle);
   const [tool, setTool] = useState<ToolId>('move');
   const [zoomIndex, setZoomIndex] = useState(2);
@@ -115,6 +126,11 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
   const [area, setArea] = useState<Region | null>(null);
   const [shapeVariant, setShapeVariant] = useState<ShapeVariant>('arrow');
   const [shapeColor, setShapeColor] = useState(DEFAULT_SHAPE_COLOR);
+  const [isHandDrawn, setIsHandDrawn] = useState(false);
+  const [isElementsOpen, setIsElementsOpen] = useState(false);
+  const [ringColor, setRingColor] = useState<RingColor>('white');
+  /** "Place with AI": offered right after a photo layer is added, until it is used or dismissed. */
+  const [placeOffer, setPlaceOffer] = useState<{ layerId: string; name: string } | null>(null);
   const [pickedColor, setPickedColor] = useState<string | null>(null);
   const [hoverColor, setHoverColor] = useState<string | null>(null);
   const [brushSize, setBrushSize] = useState(24);
@@ -156,10 +172,43 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
   }, [doc, pending]);
   const workingDoc = doc ? withLive(doc, live) : null;
   // The shape being drawn is shown through the same renderer as the saved design.
-  const draftShape = tool === 'shape' && drag ? buildShape(shapeVariant, shapeColor, drag, DRAFT_SHAPE_ID) : null;
+  const draftShape = tool === 'shape' && drag ? buildShape(shapeVariant, shapeColor, drag, DRAFT_SHAPE_ID, isHandDrawn) : null;
   const shownDoc = previewDoc ?? (workingDoc && draftShape ? { ...workingDoc, layers: [draftShape, ...workingDoc.layers] } : workingDoc);
   const { assets, error: assetError, retry: retryAssets } = useDocumentAssets(shownDoc);
   const isReadOnly = Boolean(previewDoc) || agentState.isWorking;
+  // More like this: the project keeps at most OPTION_LABELS.length options (A to X).
+  const isOptionsFull = bundle.options.length + bundle.olderOptionCount >= OPTION_LABELS.length;
+  const moreLikeThis = {
+    label: `More like this${priceSuffix(credits, ['idea'])}`,
+    isDisabled: !optionId || isOptionsFull || agentState.isWorking || runAgent.isPending || Boolean(pending) || editor.pendingCount > 0,
+    reason: isOptionsFull
+      ? `Dự án đã có ${OPTION_LABELS.length} phương án, là mức tối đa nên không thêm biến thể được.`
+      : pending
+        ? 'Giữ hoặc bỏ đề xuất trước'
+        : runAgent.error
+          ? errorMessage(runAgent.error)
+          : null,
+    onRun: () => optionId && runAgent.mutate({ agentId: 'idea', optionId, input: { mode: 'variants' } }),
+  };
+  // Draft score (docs/12 #13): the score the open option has now, draft or full, and a quick draft.
+  const shownScore = evaluations.data?.find((e) => e.optionId === optionId);
+  const shownEvaluation = shownScore?.isCurrent ? shownScore.evaluation : null;
+  const isDraftScoring = draftScoring.isPending || Boolean(agentState.data?.latest.some((r) => r.id === draftScoring.data?.id && r.status === 'running'));
+  const draftScore = {
+    label: `Draft score${priceSuffix(credits, ['critic_draft'])}`,
+    isDisabled: !optionId || Boolean(shownScore?.isKept) || agentState.isWorking || draftScoring.isPending || Boolean(pending) || editor.pendingCount > 0,
+    reason: shownScore?.isKept ? null : draftScoring.error ? errorMessage(draftScoring.error) : null,
+    onRun: () => optionId && draftScoring.mutate(optionId),
+    status: isDraftScoring
+      ? { tone: 'accent' as const, label: 'Scoring…', isPulsing: true }
+      : shownEvaluation
+        ? {
+            tone: shownEvaluation.isDraft || shownEvaluation.isSimulated ? ('warning' as const) : shownEvaluation.total >= APPROVAL_THRESHOLD ? ('success' as const) : ('danger' as const),
+            label: `${shownEvaluation.total}/100 · ${shownEvaluation.isDraft ? 'Draft score' : shownScore?.isKept ? 'Full score, kept' : 'Full score'}${shownEvaluation.isSimulated ? ', simulated' : ''}`,
+            isPulsing: false,
+          }
+        : null,
+  };
   const selectedLayers = useMemo(() => (doc ? doc.layers.filter((l) => selectedIds.includes(l.id)) : []), [doc, selectedIds]);
   /** The one selected layer; undefined when none or several are selected. */
   const selected = selectedLayers.length === 1 ? selectedLayers[0] : undefined;
@@ -414,11 +463,51 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
       return;
     }
     if (tool !== 'shape') return;
-    const layer = buildShape(shapeVariant, shapeColor, line, uuidv7());
+    const layer = buildShape(shapeVariant, shapeColor, line, uuidv7(), isHandDrawn);
     if (!layer) return;
     const label = SHAPE_VARIANTS.find((v) => v.id === shapeVariant)?.label.toLowerCase() ?? 'shape';
-    edit([{ op: 'addLayer', layer, index: 0 }], `Drew ${label === 'arrow' ? 'an' : 'a'} ${label}`);
+    edit([{ op: 'addLayer', layer, index: 0 }], `Drew ${label === 'arrow' ? 'an' : 'a'} ${isHandDrawn && shapeVariant === 'curved' ? 'hand-drawn ' : ''}${label}`);
     setSelectedId(layer.id);
+    setTool('move');
+  };
+
+  /** Magnify this area (docs/12 #9): the selected photo again, twice as big, in a circle beside the area. */
+  const magnifyArea = () => {
+    if (!doc || !area) return;
+    if (selected?.kind !== 'image') {
+      setNotice('Bạn chọn layer ảnh cần phóng to ở cột Layers, rồi khoanh vùng trên ảnh đó.');
+      return;
+    }
+    const { patch, ids } = magnifyPatch(doc, selected, area, ringColor);
+    edit(patch, `Magnified a ${area.width} × ${area.height} area of ${selected.name}`);
+    setSelectedIds(ids);
+    setTool('move');
+  };
+
+  /** Before / after split (docs/12 #9): the two selected photos, else the two added last. */
+  const splitPhotos = () => {
+    if (!doc) return;
+    const chosen = selectedLayers.filter((l): l is ImageLayer => l.kind === 'image');
+    // Layer ids are time-ordered, so the largest ids are the photos added last.
+    const latest = doc.layers.filter((l): l is ImageLayer => l.kind === 'image' && l.isVisible).sort((a, b) => (a.id < b.id ? 1 : -1));
+    const pair = chosen.length === 2 ? chosen : latest.slice(0, 2);
+    const [first, second] = [...pair].sort((a, b) => (a.id < b.id ? -1 : 1));
+    if (!first || !second) {
+      setNotice('Before / after cần hai layer ảnh. Bạn thêm ảnh bằng Add image rồi thử lại.');
+      return;
+    }
+    if (pair.some((l) => l.isLocked)) {
+      setNotice('Một trong hai ảnh đang khoá. Bạn mở khoá ở cột Layers rồi thử lại.');
+      return;
+    }
+    if (pair.some((l) => !assets?.get(l.fileId))) {
+      setNotice('Ảnh chưa tải xong. Bạn đợi một chút rồi thử lại.');
+      return;
+    }
+    const labels = splitLabels(`${bundle.project.videoTitle} ${bundle.project.description}`, bundle.channel.identity?.textCase ?? 'upper');
+    const { patch, ids } = splitPatch(doc, first, second, labels, (l) => layerBox(l, assets ?? new Map()));
+    edit(patch, `Made a before / after split of ${first.name} and ${second.name}`);
+    setSelectedIds(ids);
     setTool('move');
   };
 
@@ -442,12 +531,59 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
     }, 0);
   };
 
+  /** Adds a ready-made icon or emoji (docs/12 #7) in the middle of the design. Icons take the shape colour. */
+  const addElement = (kind: ElementKind, glyphId: string) => {
+    const layer = buildElementLayer(kind, glyphId, shapeColor);
+    if (!layer) return;
+    edit([{ op: 'addLayer', layer, index: 0 }], `Added ${kind === 'icon' ? 'the icon' : 'the emoji'} ${layer.name.split(' · ')[1] ?? glyphId}`);
+    setSelectedId(layer.id);
+    setTool('move');
+  };
+
+  /** Adds a ready-made label: a box and its words, grouped. */
+  const addLabel = (preset: LabelPreset) => {
+    if (!doc) return;
+    const { patch, ids } = labelPatch(doc, preset, (text) => layerBox(text, new Map()));
+    edit(patch, `Added the label ${preset.text}`);
+    setSelectedIds(ids);
+    setTool('move');
+  };
+
+  /** Bends the selected curved arrow: shown live while its middle handle moves, saved on release. */
+  const bendArrow = (point: { x: number; y: number }, isDone: boolean) => {
+    if (selected?.kind !== 'shape' || selected.shape !== 'curvedArrow') return;
+    const changes = bendCurvedArrow(selected, point);
+    if (!isDone) {
+      setLive([{ layerId: selected.id, changes }]);
+      return;
+    }
+    setLive(null);
+    edit([{ op: 'updateLayer', layerId: selected.id, changes }], `Bent ${selected.name}`);
+  };
+  const liveSelected = selected && workingDoc ? workingDoc.layers.find((l) => l.id === selected.id) : undefined;
+  const bendHandle =
+    tool === 'move' && !isReadOnly && liveSelected?.kind === 'shape' && liveSelected.shape === 'curvedArrow' && !liveSelected.isLocked && liveSelected.isVisible
+      ? { point: curvedArrowHandle(liveSelected), onBend: bendArrow }
+      : null;
+
   /** Places an original as a new layer. A picture just uploaded keeps the panel open for the next one. */
+  /**
+   * The one place a new photo layer is added (picked, uploaded, and later pasted or dropped).
+   * It also offers "Place with AI" for that layer; nothing runs until the user asks.
+   */
   const addPhoto = (source: SourceImage, isKeepingPanel = false) => {
     const layer = buildPhotoLayer(source);
     edit([{ op: 'addLayer', layer, index: 0 }], `Placed photo ${source.originalFileName} as a new layer`);
     setSelectedId(layer.id);
+    setPlaceOffer({ layerId: layer.id, name: layer.name });
+    placeRun.reset();
     if (!isKeepingPanel) setTool('move');
+  };
+  // The offer goes when its layer is no longer on the open option (deleted, undone, other option).
+  const placeTarget = placeOffer && doc?.layers.some((l) => l.id === placeOffer.layerId && l.kind === 'image') ? placeOffer : null;
+  const placeWithAi = () => {
+    if (!optionId || !placeTarget) return;
+    placeRun.mutate({ agentId: 'layout', optionId, input: { focusLayerId: placeTarget.layerId } }, { onSuccess: () => setPlaceOffer(null) });
   };
 
   // Copy and paste of layers and pictures, and image files dropped on the canvas (docs/12 #6).
@@ -462,6 +598,8 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
       const layer = point ? buildPhotoLayerAt(source, point) : buildPhotoLayer(source);
       edit([{ op: 'addLayer', layer, index: 0 }], `Placed photo ${source.originalFileName} as a new layer${point ? ', where it was dropped' : ', pasted from the clipboard'}`);
       setSelectedId(layer.id);
+      setPlaceOffer({ layerId: layer.id, name: layer.name });
+      placeRun.reset();
     },
     onPasted: (ids) => {
       setSelectedIds(ids);
@@ -779,6 +917,17 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
                 Move adjustment here
               </Button>
             )}
+            <span className="mx-1 h-4 w-px bg-border" aria-hidden />
+            <Button size="sm" variant="outline" onClick={magnifyArea} disabled={!area} title="Chọn layer ảnh rồi khoanh vùng: phần đó hiện to gấp đôi trong một vòng tròn bên cạnh, có mũi tên chỉ vào.">
+              Magnify this area
+            </Button>
+            <select aria-label="Magnifier ring color" className="h-7 rounded border border-border-strong bg-surface-2 px-1.5 text-xs" value={ringColor} onChange={(e) => setRingColor(e.target.value === 'red' ? 'red' : 'white')}>
+              <option value="white">White ring</option>
+              <option value="red">Red ring</option>
+            </select>
+            <Button size="sm" variant="outline" onClick={splitPhotos} title="Hai ảnh đặt cạnh nhau, có vạch chia và nhãn Trước / Sau. Chọn hai ảnh ở cột Layers (giữ Shift); không chọn thì dùng hai ảnh thêm sau cùng.">
+              Before / after split
+            </Button>
             <Button size="sm" variant="ghost" onClick={() => setArea(null)} disabled={!area}>
               Clear
             </Button>
@@ -791,7 +940,18 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
                 {v.label}
               </TextButton>
             ))}
+            {shapeVariant === 'curved' && (
+              <label className="flex h-7 items-center gap-1.5 rounded border border-border-strong px-1.5 text-xs text-text-2" title="Nét không đều như vẽ tay bằng bút dạ.">
+                <input type="checkbox" className="accent-accent" checked={isHandDrawn} onChange={(e) => setIsHandDrawn(e.target.checked)} />
+                Hand-drawn
+              </label>
+            )}
             {colorField('Shape color')}
+            <span className="mx-1 h-4 w-px bg-border" aria-hidden />
+            <Button size="sm" variant="outline" aria-pressed={isElementsOpen} onClick={() => setIsElementsOpen((on) => !on)} title="Biểu tượng, emoji và nhãn có sẵn">
+              <Sparkles className="h-3.5 w-3.5" aria-hidden />
+              Elements
+            </Button>
           </div>
         )}
         {tool === 'brush' && !isReadOnly && (
@@ -971,6 +1131,33 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
           {notice}
         </Banner>
       )}
+      {placeTarget && (
+        <Banner
+          tone="info"
+          className="rounded-none border-x-0 border-t-0"
+          action={
+            <div className="flex items-center gap-1">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={placeWithAi}
+                disabled={isReadOnly || Boolean(pending) || editor.pendingCount > 0 || placeRun.isPending}
+                title={pending ? 'Giữ hoặc bỏ đề xuất trước' : editor.pendingCount > 0 ? 'Đang lưu thao tác của bạn' : undefined}
+              >
+                <Sparkles className="h-3.5 w-3.5" aria-hidden />
+                Place with AI{priceSuffix(credits, ['layout'])}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setPlaceOffer(null)}>
+                Dismiss
+              </Button>
+            </div>
+          }
+        >
+          {placeRun.error
+            ? errorMessage(placeRun.error)
+            : `Đã thêm ${placeTarget.name}. Layout agent có thể đề xuất chỗ đặt và cỡ cho riêng ảnh này; bạn giữ hoặc bỏ như mọi đề xuất.`}
+        </Banner>
+      )}
       {psd.progress && (
         <Banner tone="info" className="rounded-none border-x-0 border-t-0">
           {psd.progress.step === 'reading' ? `Đang đọc ${psd.progress.fileName}…` : `Đang lưu layer ảnh ${psd.progress.done + 1} / ${psd.progress.total} của ${psd.progress.fileName}…`}
@@ -1011,6 +1198,9 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
           }}
           onDrop={dropOnCanvas}
         >
+          {tool === 'shape' && isElementsOpen && (
+            <ElementsPicker isDisabled={isReadOnly || !doc} onPickGlyph={addElement} onPickLabel={addLabel} onClose={() => setIsElementsOpen(false)} />
+          )}
           {tool === 'photo' && (
             <PhotoPicker
               bundle={bundle}
@@ -1062,6 +1252,7 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
               onPenHandle={pullPenHandle}
               onPenClose={closePen}
               showDurationLabel={showDurationLabel}
+              bend={bendHandle}
               area={shownArea}
               onDrag={setDrag}
               onDragEnd={finishDrag}
@@ -1087,6 +1278,8 @@ export function DesignPage({ bundle }: { bundle: ProjectBundle }) {
               phoneDocument={previewDoc ?? workingDoc}
               isDisabled={select.isPending || agentState.isWorking || editor.pendingCount > 0}
               onCompare={() => setIsComparing(true)}
+              moreLikeThis={moreLikeThis}
+              draftScore={draftScore}
             />
           )}
           {workingDoc && isComparing && (

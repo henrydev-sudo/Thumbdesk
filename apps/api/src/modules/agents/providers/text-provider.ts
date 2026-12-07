@@ -16,6 +16,8 @@ export type TextRequest<T> = {
   maxTokens?: number;
   /** Overrides the provider's default model (claude-api only; the MCP bridge's session picks its own). */
   model?: string;
+  /** A quick draft (docs/12 #13): the agent's draft model answers it when one is set on the Agents page. */
+  isDraft?: boolean;
 };
 
 /**

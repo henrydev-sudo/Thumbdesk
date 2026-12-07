@@ -9,10 +9,11 @@ import { isFaceEdit, photoEditOf } from '../lib/photo-edits.js';
 export const MC_PER_CREDIT = 1000;
 
 /**
- * What a price is for: an AI agent's run, a topic analysis on the Standards page, or an AI edit
- * of a photo by the Image agent (photo_edit: expand, remove, sharpen; face_edit: expression, light).
+ * What a price is for: an AI agent's run, a draft score (critic_draft), a topic analysis on the
+ * Standards page, or an AI edit of a photo by the Image agent (photo_edit: expand, remove,
+ * sharpen; face_edit: expression, light).
  */
-export const PRICE_KEYS = ['brief', 'cutout', 'research', 'idea', 'layout', 'text', 'retouch', 'color', 'critic', 'image', 'coach', 'standard_analysis', 'photo_edit', 'face_edit'] as const;
+export const PRICE_KEYS = ['brief', 'cutout', 'research', 'idea', 'layout', 'text', 'retouch', 'color', 'critic', 'critic_draft', 'image', 'coach', 'standard_analysis', 'photo_edit', 'face_edit'] as const;
 export type PriceKey = (typeof PRICE_KEYS)[number];
 export const priceKeySchema = z.enum(PRICE_KEYS);
 
@@ -27,6 +28,7 @@ export const DEFAULT_PRICES_MC: Record<PriceKey, number> = {
   retouch: 10,
   color: 10,
   critic: 20,
+  critic_draft: 10,
   image: 50,
   coach: 10,
   standard_analysis: 30,
@@ -44,6 +46,7 @@ export const PRICE_LABELS: Record<PriceKey, string> = {
   retouch: 'Retouch',
   color: 'Color',
   critic: 'Score',
+  critic_draft: 'Draft score',
   image: 'Draw a new picture',
   coach: 'Coach',
   standard_analysis: 'Topic analysis',
@@ -56,10 +59,14 @@ export function priceKeyOf(agentId: AgentId): PriceKey | null {
   return (PRICE_KEYS as readonly string[]).includes(agentId) ? (agentId as PriceKey) : null;
 }
 
-/** The price of one run: an Image agent run with a photo edit in its input is priced as that edit. */
+/**
+ * The price of one run with its input: an Image agent run with a photo edit is priced as that
+ * edit, a draft score (docs/12 #13) has its own, lower price; every other run costs its agent's price.
+ */
 export function priceKeyOfRun(agentId: AgentId, input?: unknown): PriceKey | null {
   const edit = agentId === 'image' ? photoEditOf(input) : null;
   if (edit) return isFaceEdit(edit.kind) ? 'face_edit' : 'photo_edit';
+  if (agentId === 'critic' && typeof input === 'object' && input !== null && (input as { isDraft?: unknown }).isDraft === true) return 'critic_draft';
   return priceKeyOf(agentId);
 }
 
